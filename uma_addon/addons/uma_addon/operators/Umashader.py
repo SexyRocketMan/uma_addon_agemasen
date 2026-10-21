@@ -36,6 +36,13 @@ try:
 except ImportError:  # pragma: no cover - only when that file is deleted
     apply_face_normals = None
 
+# The facial show/hide morphs (operators/MorphDrivers.py): not a shader setting, but they hang off the same
+# locator bones and are rebuilt at the same moment, so a freshly shaded character has them without a click.
+try:
+    from .MorphDrivers import build as build_morph_drivers
+except ImportError:  # pragma: no cover - only when that file is deleted
+    build_morph_drivers = None
+
 # The world-light patch and the sun aiming (operators/WorldLight.py). Optional in the same way the control is: the
 # add-on still shades if the file is gone, it just leaves upstream's world-light option as it ships.
 try:
@@ -762,6 +769,13 @@ class ApplyShader(bpy.types.Operator):
         # docs/SHADER_LOOK.md). This reads the scene setting rather than operator input for the same reason
         # `fix_outlines` does: an operator property has nowhere to be seen until the operator has run.
         control = bool(getattr(getattr(context.scene, "uma_scene", None), "shader_control", True))
+        if build_morph_drivers is not None:
+            # the manga and static-tear objects are shown and hidden by their locators, which no shader
+            # setting covers; rebuilding is idempotent, so a re-shade restores rather than stacks them
+            morph_report = build_morph_drivers(context)
+            if morph_report.get('drivers'):
+                self.report({'INFO'}, '%s: %d morph driver(s)' % (
+                    morph_report.get('tag'), morph_report['drivers']))
         if control and hook_shader_control is not None:
             report = hook_shader_control(context)
             verification = report.get("verified") or {}
