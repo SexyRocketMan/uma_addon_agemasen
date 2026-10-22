@@ -36,12 +36,14 @@ try:
 except ImportError:  # pragma: no cover - only when that file is deleted
     apply_face_normals = None
 
-# The facial show/hide morphs (operators/MorphDrivers.py): not a shader setting, but they hang off the same
-# locator bones and are rebuilt at the same moment, so a freshly shaded character has them without a click.
+# The facial extra morphs (operators/MorphDrivers.py). The parts they drive are deploy shape keys now, so a
+# shading pass does not build anything for them - what it does need from that module is which materials belong
+# to those parts, because a decal must not be shaded like a body surface.
 try:
-    from .MorphDrivers import build as build_morph_drivers
+    from .MorphDrivers import decal_materials, report_export
 except ImportError:  # pragma: no cover - only when that file is deleted
-    build_morph_drivers = None
+    decal_materials = None
+    report_export = None
 
 # The world-light patch and the sun aiming (operators/WorldLight.py). Optional in the same way the control is: the
 # add-on still shades if the file is gone, it just leaves upstream's world-light option as it ships.
@@ -629,8 +631,21 @@ class ApplyShader(bpy.types.Operator):
         recipes = manifest.get("textures") or {}
         # Only the slots this run will actually touch are counted, so the status line's "3 of 7" is true rather than
         # a number that includes slots the manifest skips.
+        # The slots this run will touch: a material the manifest has a rule for *and* that is not a decal part
+        # of the face rig. A decal (the cheek blush, the eye manga, the static tears) is an overlay with its own
+        # texture, shown by deploying it with a vertex morph - shading one would wrap it in the character's
+        # outline and paint it with a body-part shader, which is how `mtl_eff_chr_emo_eye_*` came to look like
+        # an extra pair of eyes. The names come from the exporter's own tokens, not from a guess at the pattern.
+        decal = decal_materials() if decal_materials is not None else set()
+
+        def is_decal(name):
+            return any(name == entry or name.startswith(entry + ".") for entry in decal)
+
         touched = [slot for slot in obj.material_slots
-                   if slot.material is not None and part_rule(manifest, slot.material.name) is not None]
+                   if slot.material is not None and part_rule(manifest, slot.material.name) is not None
+                   and not is_decal(slot.material.name)]
+        if decal:
+            steps and steps.note("leaving %d decal material(s) alone" % len(decal))
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
         for index, slot in enumerate(touched, start=1):
@@ -769,13 +784,12 @@ class ApplyShader(bpy.types.Operator):
         # docs/SHADER_LOOK.md). This reads the scene setting rather than operator input for the same reason
         # `fix_outlines` does: an operator property has nowhere to be seen until the operator has run.
         control = bool(getattr(getattr(context.scene, "uma_scene", None), "shader_control", True))
-        if build_morph_drivers is not None:
-            # the manga and static-tear objects are shown and hidden by their locators, which no shader
-            # setting covers; rebuilding is idempotent, so a re-shade restores rather than stacks them
-            morph_report = build_morph_drivers(context)
-            if morph_report.get('drivers'):
-                self.report({'INFO'}, '%s: %d morph driver(s)' % (
-                    morph_report.get('tag'), morph_report['drivers']))
+        if report_export is not None:
+            # nothing to build for the extra morphs any more - the parts are deploy shape keys, which MMD
+            # shows on its own - but a file whose parts did not survive the round trip is worth saying out loud
+            morph_report = report_export()
+            if morph_report.get("notes"):
+                self.report({'WARNING'}, "%s: %s" % (morph_report.get("tag"), "; ".join(morph_report["notes"])))
         if control and hook_shader_control is not None:
             report = hook_shader_control(context)
             verification = report.get("verified") or {}

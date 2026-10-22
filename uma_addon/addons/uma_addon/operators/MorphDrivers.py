@@ -18,27 +18,20 @@ blush and tears sit wherever they were exported.
 
 What this does
 --------------
-`Build Morph Drivers` (`uma.build_morph_drivers`) walks the tokens of every uma in the scene and drives the
-visibility ones from the locator's own channel:
+The parts these tokens name are *deploy vertex morphs* in the export now: the exporter rests every decal
+collapsed onto a point inside the head - zero-area triangles, invisible - and one vertex morph per part puts
+it back (`Cheek_Show`, `Manga_000`..`Manga_003`, `Tear_L`, `Tear_R`). So visibility needs no driver at all:
+an MMD shape key shows the decal, and this module no longer drives `hide_viewport` or material alpha.
 
-    the objects of a bind      hide_viewport *and* hide_render   <-   expression(locator channel)
-
-The channel is the part the token names - `ScaX` is `pose.bones["<locator>"].scale[0]`, `PosY` is
-`location[1]` - as a `SINGLE_PROP` variable on the armature, the same route `EarConvert.py` and
-`UmaShaderControl._add_driver` take. Both `hide_viewport` and `hide_render` are driven: the first is only the
-viewport, and a tear that vanished from the viewport but kept rendering would be worse than no driver at all.
+What is left to do here is the half a vertex morph cannot hold - nothing today, and what it *can* still do is
+tell the Shading operator which materials belong to those decal parts, so a pass leaves them alone
+(`decal_materials`): shading one wraps it in the character's outline and paints a decal with a body-part
+shader, which is what made the eye manga come out looking like extra eyes.
 
 Measured, not assumed
---------------------
-The add-on's own `shader_driver_eval_check.py` records the trap this follows: a Python write to a custom
-property does not tag the datablock, so the dependency graph never re-evaluates the driver and it keeps
-whatever value it had the first time. So the build tags every id it touched and then *verifies* - it moves the
-locator and reads the visibility back - instead of trusting that the drivers were added.
-
-What is not driven yet: `Cheek_Ctrl` and `Shade_Ctrl`. Their tokens are read and reported, but they belong to
-materials, the uma shader has no input for either, and the face-region port they would drive is documented
-rather than implemented (`docs/FACE_PIXEL_PROGRAM.md`). The tear binds are reported and skipped: they drive a
-particle system this add-on does not have.
+---------------------
+`report_export` is the check, not a claim: it reads the tokens back out of the model and counts the deploy
+morphs the imported mesh actually has, so a file whose parts did not survive the round trip says so.
 """
 
 import bpy
@@ -173,6 +166,78 @@ def _armature_of(root):
         if child.type == "ARMATURE":
             return child
     return None
+
+
+def _roots(roots=None):
+    """The umas to read: the ones given, or every root empty in the file."""
+    if roots is not None:
+        return list(roots)
+    return [obj for obj in bpy.data.objects if getattr(obj, "mmd_type", "") == "ROOT"]
+
+
+def _material_comments():
+    """Every material's comment, by material, for the `morph=` and `blend=` tokens."""
+    found = {}
+    for material in bpy.data.materials:
+        props = getattr(material, "mmd_material", None)
+        comment = getattr(props, "comment", "") or ""
+        if comment:
+            found[material] = comment
+    return found
+
+
+def decal_materials(roots=None):
+    """The materials of the parts the extra morphs drive - the ones a shading pass has to leave alone.
+
+    Read from the tokens, not from a name pattern: `object morphs:` names the materials of every object a bind
+    shows and hides (the eye manga, the static tears), and `blend=multiply` marks the cheek, whose map the game
+    multiplies in. Each of these is a decal the model shows by deploying it with a vertex morph, so it is an
+    overlay with its own texture, not a body surface: shading one wraps it in the outline and paints it with a
+    part shader.
+
+    Names come back as the prefix mmd_tools leaves them under - it appends `.001` to the second copy of a
+    material it already knows, and the eye manga are exactly that pair - so callers match with
+    `material_name == name or material_name.startswith(name + ".")`.
+    """
+    names = set()
+    for root in _roots(roots):
+        for bind in parse_object_morphs(_comment(getattr(root, "mmd_root", None))):
+            for entry in bind.get("objects", []):
+                names.update(entry.get("materials", []))
+    for material, comment in _material_comments().items():
+        if "blend=multiply" in comment or "morph=" in comment:
+            names.add(material.name)
+    return names
+
+
+def report_export(roots=None):
+    """What the export's extra morphs actually turned into, read back from the imported model.
+
+    Counts the tokens and the deploy shape keys the mesh has, so a file whose parts did not survive the round
+    trip is visible in the report instead of being discovered in a render.
+    """
+    report = {"tag": TAG, "morphs": 0, "parts": 0, "deploy": [], "notes": []}
+    for root in _roots(roots):
+        comment = _comment(getattr(root, "mmd_root", None))
+        for bind in parse_object_morphs(comment):
+            report["morphs"] += 1
+            report["parts"] += len(bind.get("objects", []))
+        mesh = None
+        for child in root.children_recursive:
+            if child.type == "MESH":
+                mesh = child
+                break
+        if mesh is None or mesh.data.shape_keys is None:
+            report["notes"].append("%s: no shape keys on the mesh" % root.name)
+            continue
+        keys = mesh.data.shape_keys.key_blocks
+        for name in ("Cheek_Show", "Tear_L", "Tear_R"):
+            if name in keys:
+                report["deploy"].append(name)
+        report["deploy"].extend(name for name in keys.keys() if name.startswith("Manga_"))
+        if not report["deploy"]:
+            report["notes"].append("%s: the mesh carries no deploy morphs" % root.name)
+    return report
 
 
 def _expression(kind, index, count):
@@ -598,28 +663,21 @@ def build_cheek(context, roots=None):
 
 
 class UMA_OT_build_morph_drivers(bpy.types.Operator):
-    """Drive the eyes' manga, the static tears and the other show/hide morphs from their locators"""
+    """Report what the extra morphs turned into - the parts are deploy shape keys now, so nothing to drive"""
 
     bl_idname = "uma.build_morph_drivers"
-    bl_label = "Build Morph Drivers"
-    bl_description = ("Read the 'object morphs:' line the exporter writes into the model comment and drive "
-                      "each object's viewport and render visibility from its locator bone")
-    bl_options = {'REGISTER', 'UNDO'}
+    bl_label = "Check Extra Morphs"
+    bl_description = ("Read the 'object morphs:' line the exporter writes into the model comment and report the "
+                      "deploy shape keys the mesh carries (Cheek_Show, Manga_000..003, Tear_L, Tear_R) - these "
+                      "are plain MMD morphs, no drivers involved")
+    bl_options = {'REGISTER'}
 
     def execute(self, context):
-        report = build(context)
-        if not report["drivers"]:
-            self.report({'WARNING'}, "%s: %d driver(s) - %s" % (
-                TAG, report["drivers"], "; ".join(report["notes"]) or "nothing to drive"))
+        report = report_export()
+        text = "%s: %d part bind(s), deploy morphs: %s" % (
+            TAG, report["parts"], ", ".join(report["deploy"]) or "none")
+        if report["notes"]:
+            self.report({'WARNING'}, "%s - %s" % (text, "; ".join(report["notes"])))
             return {'CANCELLED'}
-        verification = verify(context)
-        text = "%s: %d driver(s) on %d object(s)" % (TAG, report["drivers"], report["objects"])
-        if verification["wrong"]:
-            first = verification["wrong"][0]
-            self.report({'WARNING'}, "%s, but %s reads %s at %s (wanted %s)"
-                        % (text, first["object"], first["reads"], first["value"], first["expected"]))
-        else:
-            self.report({'INFO'}, text)
-        if report["skipped"]:
-            self.report({'INFO'}, "left alone (no particle system here): %s" % ", ".join(report["skipped"]))
+        self.report({'INFO'}, text)
         return {'FINISHED'}
