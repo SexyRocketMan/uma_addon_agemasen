@@ -345,6 +345,92 @@ class ControllerPanel(BasePanel, bpy.types.Panel):
         if CollapseRig is not None:
             layout.operator(CollapseRig.bl_idname, icon='ARMATURE_DATA')
 
+
+def _uma_root_of(context):
+    """The uma this panel acts on: the active object's root empty, or the only one in the scene."""
+    active = getattr(context, "active_object", None)
+    if active is not None:
+        if getattr(active, "mmd_type", "") == "ROOT":
+            return active
+        for parent in active.parent_recursive:
+            if getattr(parent, "mmd_type", "") == "ROOT":
+                return parent
+    roots = [obj for obj in context.scene.objects if getattr(obj, "mmd_type", "") == "ROOT"]
+    return roots[0] if len(roots) == 1 else None
+
+
+def _uma_mesh_of(root):
+    for child in root.children_recursive:
+        if child.type == "MESH":
+            return child
+    return None
+
+
+#: The shape keys the advanced morphs add, and how the panel labels them. The eye manga are listed by the face
+#: they draw rather than by their key name, because the face is the thing a user is looking for.
+DEPLOY_LABELS = (
+    ("Blush", "Blush"),
+    ("@_@_L", "@_@ left"), ("@_@_R", "@_@ right"),
+    ("✦_✦_L", "✦_✦ left"), ("✦_✦_R", "✦_✦ right"),
+    (">_<_L", ">_< left"), (">_<_R", ">_< right"),
+    ("o_o_L", "o_o left"), ("o_o_R", "o_o right"),
+    ("Tear_L", "Static tears left"), ("Tear_R", "Static tears right"),
+)
+
+
+@reg_order(5)
+class MorphPanel(BasePanel, bpy.types.Panel):
+    """The advanced morphs: the deploy keys, and the two clocks that drive the animated decals.
+
+    The animated parts are not shape keys - the @_@ turn and the tear sheets are texture motion in the
+    material, driven by properties on the root empty (see operators/MorphDrivers.py) - so they are shown here
+    next to the keys rather than only in the object's custom properties, which is where they used to live.
+    """
+
+    bl_label = "Morphs"
+    bl_idname = "SCENE_PT_umaaddonpanel5"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context: bpy.types.Context):
+        layout = self.layout
+        root = _uma_root_of(context)
+        if root is None:
+            layout.label(text="Select a uma to see its morphs", icon='INFO')
+            return
+        mesh = _uma_mesh_of(root)
+
+        box = layout.box()
+        box.label(text="Animated decals", icon='PLAY')
+        for prop, label in (("Spin_Speed", "Spin of @_@ (turns/s)"),
+                            ("Spin", "Spin offset (turns)"),
+                            ("Tear_Scroll", "Tear sheet (frames/s)")):
+            if prop in root:
+                box.prop(root, '["%s"]' % prop, text=label)
+            else:
+                box.label(text="%s: run Set Up Advanced Morphs" % label, icon='ERROR')
+
+        keys = getattr(getattr(mesh, "data", None), "shape_keys", None) if mesh is not None else None
+        if keys is None:
+            return
+        box = layout.box()
+        box.label(text="Deploy morphs", icon='SHAPEKEY_DATA')
+        found = False
+        for name, label in DEPLOY_LABELS:
+            block = keys.key_blocks.get(name)
+            if block is None:
+                continue
+            box.prop(block, "value", text=label, slider=True)
+            found = True
+        tears = [block for block in keys.key_blocks if block.name.startswith("TearDrop")]
+        if tears:
+            column = box.column(align=True)
+            column.label(text="Animated tears")
+            for block in tears:
+                column.prop(block, "value", text=block.name, slider=True)
+            found = True
+        if not found:
+            box.label(text="No deploy morphs on this model", icon='INFO')
+
 def _draw_shading_switches(layout, scene_props):
     """The scene's look switches, drawn under the shader chooser rather than at the bottom of the panel.
 
