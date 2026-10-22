@@ -375,6 +375,13 @@ class UmaScene(bpy.types.PropertyGroup):
         description="Drive every material copy from one setting per value on the sun empty, with per-character "
                     "overrides. Off leaves the values per material, to be matched by hand")
 
+    advanced_morphs: BoolProperty(
+        name="Advanced morphs",
+        default=True,
+        description="Set up what the exporter's extra facial morphs need in Blender: the decal materials draw as "
+                    "blended overlays with clipped maps, and the @_@ eye manga turns from the character's Spin_Speed "
+                    "property. A step of its own, runnable without a Shading pass")
+
     # Which shader library this scene shades with: the id of a manifest in `operators/shaders/`, empty meaning the
     # add-on's default. A scene property rather than a preference, because the shader travels with the scene - and a
     # **StringProperty** rather than an EnumProperty, deliberately: an enum whose `items` is a callback cannot have a

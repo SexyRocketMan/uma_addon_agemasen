@@ -344,12 +344,19 @@ def setup_advanced_morphs(roots=None):
     """
     report = {"tag": TAG, "spin": build_spin(roots), "decal_materials": 0}
     for root in _roots(roots):
+        names = decal_materials([root])
         materials = [m for m in bpy.data.materials if any(
-            m.name == name or m.name.startswith(name + ".") for name in decal_materials([root]))]
+            m.name == name or m.name.startswith(name + ".") for name in names)]
         for material in materials:
             material.surface_render_method = "BLENDED"
             material.use_transparent_shadow = True
             material.use_backface_culling = False
+            # A decal map is clipped rather than repeated: the decal's UVs are the whole 0..1 square, and a turn
+            # or a scroll pushes the corners past it - repeated, the map's opposite edge shows up in the corners
+            # (measured on the @_@ spin). Clipping says "nothing outside the map", which is what an overlay wants,
+            # and it is a property of being a decal, not of one material.
+            for node in _texture_vector_inputs(material):
+                node.extension = "CLIP"
             material.update_tag()
             report["decal_materials"] += 1
     return report
