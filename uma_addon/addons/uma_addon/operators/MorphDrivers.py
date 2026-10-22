@@ -273,6 +273,9 @@ def build(context, roots=None):
             obj.update_tag()
         bpy.context.view_layer.update()
 
+    cheek = build_cheek(context, roots)
+    report['cheek'] = cheek['cheek']
+    report['notes'].extend(cheek['notes'])
     return report
 
 
@@ -316,6 +319,171 @@ def verify(context, roots=None):
                                                  'expected': expected_hidden})
             getattr(bone, data_path)[index] = 1.0
     return results
+
+
+def _add_driver(id_block, path, expression, variables):
+    """Add a scripted driver on id_block.path, with one SINGLE_PROP variable per (bone, data path, index).
+
+    Same route and same caveats as UmaShaderControl._add_driver: a Python write does not tag the datablock, so
+    the caller tags afterwards and erify reads the value back.
+    """
+    owner = id_block.id_data if hasattr(id_block, 'id_data') else id_block
+    if isinstance(id_block, bpy.types.NodeSocket):
+        curve = id_block.driver_add('default_value')
+    else:
+        curve = id_block.driver_add(path)
+    driver = curve.driver
+    driver.type = 'SCRIPTED'
+    driver.expression = expression
+    for name, armature, bone_name, data_path, index in variables:
+        variable = driver.variables.get(name) or driver.variables.new()
+        variable.name = name
+        variable.type = 'SINGLE_PROP'
+        target = variable.targets[0]
+        target.id_type = 'OBJECT'
+        target.id = armature
+        target.data_path = 'pose.bones["%s"].%s[%d]' % (bone_name, data_path, index)
+    return curve
+
+
+def _cheek_materials(root):
+    """Materials whose comment says they are a multiply decal driven by a cheek locator."""
+    found = []
+    for mesh in root.children_recursive:
+        if mesh.type != 'MESH' or not mesh.data.materials:
+            continue
+        for slot in mesh.data.materials:
+            comment = getattr(getattr(slot, 'mmd_material', None), 'comment', '') or ''
+            binds = parse_material_morphs(comment)
+            cheek = [b for b in binds if b['morph'].lower().startswith('cheek')]
+            if cheek and 'blend=multiply' in comment:
+                found.append((slot, cheek[0]))
+    return found
+
+
+def _shader_group(material):
+    tree = material.node_tree
+    if tree is None:
+        return None, None
+    for node in tree.nodes:
+        if node.type == 'GROUP' and node.node_tree and node.node_tree.name.startswith('MMDShader'):
+            return tree, node
+    return tree, None
+
+
+def build_cheek(context, roots=None):
+    """The cheek blush: a multiply decal whose rate and map are driven by Cheek_Ctrl's scale.
+
+    The game multiplies the decal into the face; a Blender material cannot multiply across two materials, so the
+    decal is made *transparent where its map is white* and opaque where the blush is - which is the same picture -
+    and the resulting alpha is scaled by the value the game calls _CheekRate.
+    """
+    report = {'tag': TAG, 'cheek': 0, 'notes': [], 'materials': []}
+    for root in (roots if roots is not None else _character_roots(context)):
+        armature = _armature_of(root)
+        if armature is None:
+            continue
+        for material, bind in _cheek_materials(root):
+            locator = bind['morph']
+            if locator not in armature.pose.bones:
+                report['notes'].append('%s: no "%s" bone, so %s stays as exported'
+                                       % (root.name, locator, material.name))
+                continue
+            pairs = dict(bind['pairs'])
+            if 'ScaX' not in pairs:
+                report['notes'].append('%s: %s binds no ScaX, nothing to drive' % (material.name, locator))
+                continue
+            tree, group = _shader_group(material)
+            if tree is None or group is None:
+                report['notes'].append('%s: no MMDShaderDev group, left alone' % material.name)
+                continue
+
+            # drop what an earlier run made, so a rebuild does not stack nodes
+            for node in [n for n in tree.nodes if n.name.startswith('Morph')]:
+                tree.nodes.remove(node)
+            base = next((n for n in tree.nodes if n.type == 'TEX_IMAGE' and getattr(n, 'image', None)), None)
+            if base is None:
+                report['notes'].append('%s: no base texture node, left alone' % material.name)
+                continue
+
+            # the second map: the texture the other bind names, next to the first
+            second = next((n for n in tree.nodes if n.type == 'TEX_IMAGE' and n != base), None)
+            if second is None:
+                image_path = bpy.path.abspath(base.image.filepath)
+                sibling = image_path.replace('cheek0', 'cheek1')
+                if sibling != image_path:
+                    try:
+                        image = bpy.data.images.load(sibling, check_existing=True)
+                    except RuntimeError:
+                        image = base.image
+                    second = tree.nodes.new('ShaderNodeTexImage')
+                    second.name = 'MorphTex1'
+                    second.label = 'cheek1'
+                    second.image = image
+                    second.location = (base.location.x, base.location.y - 320)
+
+            mix = tree.nodes.new('ShaderNodeMix')
+            mix.name = 'MorphMix'
+            mix.label = 'cheek map'
+            mix.data_type = 'RGBA'
+            mix.location = (base.location.x + 260, base.location.y)
+            # a mix node carries one socket set per data type; the colour pair is the two RGBA sockets named A/B
+            slots = [socket for socket in mix.inputs if socket.name in ('A', 'B') and socket.type == 'RGBA']
+            if len(slots) != 2:
+                report['notes'].append('%s: the mix node has no colour pair, left alone' % material.name)
+                for node in [n for n in tree.nodes if n.name.startswith('Morph')]:
+                    tree.nodes.remove(node)
+                continue
+            slot_a, slot_b = slots
+            tree.links.new(base.outputs['Color'], slot_a)
+            if second is not None:
+                tree.links.new(second.outputs['Color'], slot_b)
+
+            # white in the map means "no blush": alpha = 1 - luminance
+            lum = tree.nodes.new('ShaderNodeRGBToBW')
+            lum.name = 'MorphLum'
+            lum.location = (mix.location.x + 200, mix.location.y - 100)
+            tree.links.new(mix.outputs[0], lum.inputs[0])
+            invert = tree.nodes.new('ShaderNodeMath')
+            invert.name = 'MorphInvert'
+            invert.operation = 'SUBTRACT'
+            invert.inputs[0].default_value = 1.0
+            invert.location = (lum.location.x + 180, lum.location.y - 100)
+            tree.links.new(lum.outputs[0], invert.inputs[1])
+            rate = tree.nodes.new('ShaderNodeMath')
+            rate.name = 'MorphRate'
+            rate.operation = 'MULTIPLY'
+            rate.location = (invert.location.x + 180, invert.location.y - 100)
+            tree.links.new(invert.outputs[0], rate.inputs[0])
+
+            # plug into the shader group: the mixed map as the base texture, the scaled alpha as the alpha
+            tree.links.new(mix.outputs[0], group.inputs['Base Tex'])
+            for socket_name in ('Alpha', 'Base Alpha'):
+                socket = group.inputs.get(socket_name)
+                if socket is None:
+                    continue
+                for link in list(socket.links):
+                    tree.links.remove(link)
+                tree.links.new(rate.outputs[0], socket)
+
+            data_path, index = locator_channel(bind['pairs'][0][0])
+            _add_driver(mix.inputs['Factor'], 'default_value', 'var_y > var_x', [
+                ('var_x', armature, locator, 'scale', 0),
+                ('var_y', armature, locator, 'scale', 1),
+            ])
+            _add_driver(rate.inputs[1], 'default_value', 'max(var_x, var_y)', [
+                ('var_x', armature, locator, 'scale', 0),
+                ('var_y', armature, locator, 'scale', 1),
+            ])
+
+            material.blend_method = 'HASHED'
+            material.use_backface_culling = False
+            material.update_tag()
+            armature.update_tag()
+            bpy.context.view_layer.update()
+            report['cheek'] += 1
+            report['materials'].append(material.name)
+    return report
 
 
 class UMA_OT_build_morph_drivers(bpy.types.Operator):
