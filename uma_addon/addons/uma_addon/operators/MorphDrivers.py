@@ -205,7 +205,10 @@ def decal_materials(roots=None):
             for entry in bind.get("objects", []):
                 names.update(entry.get("materials", []))
     for material, comment in _material_comments().items():
-        if "blend=multiply" in comment or "morph=" in comment:
+        # a decal material is one the game paints as an overlay: the cheek is the multiply one. A material with
+        # a `morph=` token is *not* necessarily one - the face carries the Shade_Ctrl token and is the material
+        # shading has to work on - so the token alone says nothing about how to draw it.
+        if "blend=multiply" in comment:
             names.add(material.name)
     return names
 
