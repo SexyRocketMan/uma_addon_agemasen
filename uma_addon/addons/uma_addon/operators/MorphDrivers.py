@@ -459,221 +459,105 @@ def build_tear_scroll(roots=None):
     return report
 
 
-#: The properties the teary-eye highlights are driven by, on the character's root empty. `Hi_Show` is the
-#: opacity of the highlight layer, `Hi_Swirl` how fast it swings round the eye (turns per second) and `Hi_Jitter`
-#: how far it trembles on top of that.
+#: The properties the teary-eye highlights are driven by, on the character's root empty: `Hi_Swirl` is how far the
+#: highlights swing round the eye (in UV units), `Hi_Jitter` how hard they tremble and `Hi_Show` fades the layer.
 HIGHLIGHT_SHOW_PROPERTY = "Hi_Show"
 HIGHLIGHT_SWIRL_PROPERTY = "Hi_Swirl"
 HIGHLIGHT_JITTER_PROPERTY = "Hi_Jitter"
 
-#: The eye shader samples its highlight maps at this multiple of the eye UV (`UmaShaderEye.shader`: altUv).
-HIGHLIGHT_UV_SCALE = (4.0, 2.0)
 
-#: Name of the layer's material. Deliberately not one the shader manifest matches (`bdy`, `hair`, `face`,
-#: `mayu`, `tail`, `eye`), so a Shading run leaves it alone and a re-shade keeps the highlights.
-HIGHLIGHT_MATERIAL = "uma_Highlight"
+def _highlight_texture_nodes(material):
+    """The image nodes the shader put the `eyehi` maps into.
 
-#: How far the duplicated eye faces are pushed along their normals, so the layer sits on the eye instead of in it.
-HIGHLIGHT_LIFT = 0.01
-
-
-def _eye_layer(mesh_obj):
-    """The mesh's eye material slot and the `eyehi` images beside its diffuse, or (None, [])."""
-    import os
-
-    mesh = mesh_obj.data
-    for index, slot in enumerate(mesh.materials):
-        if slot is None or slot.node_tree is None:
-            continue
-        diffuse = None
-        for node in slot.node_tree.nodes:
-            if node.type == "TEX_IMAGE" and node.image and "eye0" in node.image.name:
-                diffuse = node.image
-                break
-        if diffuse is None:
-            continue
-        folder = os.path.dirname(bpy.path.abspath(diffuse.filepath)) if diffuse.filepath else ""
-        stem = diffuse.name.split("_eye0")[0]
-        images = []
-        for number in (0, 1, 2):
-            name = "%s_eyehi%02d" % (stem, number)
-            path = os.path.join(folder, name + ".png") if folder else ""
-            if not path or not os.path.exists(path):
-                continue
-            images.append(bpy.data.images.get(name) or bpy.data.images.load(path))
-        return index, images
-    return None, []
-
-
-def _highlight_material(images):
-    """The layer's material: the eyehi maps added over the eye, at the game's own UV multiple."""
-    material = bpy.data.materials.get(HIGHLIGHT_MATERIAL)
-    if material is None:
-        material = bpy.data.materials.new(HIGHLIGHT_MATERIAL)
-        material.use_nodes = True
+    The shaded eye material already draws the game's highlights: the umashader manifest's eye recipe binds
+    eyehi00, eyehi01 and eyehi02 into three image nodes (each replacing `eye0` in the diffuse's name). So there
+    is no layer to build - only the sampling to animate.
+    """
     tree = material.node_tree
-    if any(node.label == "UMA Highlight" for node in tree.nodes):
-        return material
-    output = next((node for node in tree.nodes if node.type == "OUTPUT_MATERIAL"), None)
-    if output is None:
-        output = tree.nodes.new("ShaderNodeOutputMaterial")
-    surface = output.inputs["Surface"].links[0].from_socket if output.inputs["Surface"].links else None
-    uv = tree.nodes.new("ShaderNodeUVMap")
-    uv.location = (-900, 0)
-    uv.uv_map = "UVMap"
-    last_color = None
-    for index, image in enumerate(images):
-        mapping = tree.nodes.new("ShaderNodeMapping")
-        mapping.name = "UMA Highlight %d" % index
-        mapping.label = "UMA Highlight"
-        mapping.location = (-700, -180 * index)
-        mapping.inputs["Scale"].default_value = (HIGHLIGHT_UV_SCALE[0], HIGHLIGHT_UV_SCALE[1], 1.0)
-        tex = tree.nodes.new("ShaderNodeTexImage")
-        tex.name = "UMA Highlight Tex %d" % index
-        tex.location = (-450, -180 * index)
-        tex.image = image
-        tex.extension = "CLIP"
-        tree.links.new(uv.outputs["UV"], mapping.inputs["Vector"])
-        tree.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
-        if last_color is None:
-            last_color = tex.outputs["Color"]
-        else:
-            add = tree.nodes.new("ShaderNodeMix")
-            add.data_type = "RGBA"
-            add.blend_type = "ADD"
-            add.label = "UMA Highlight"
-            add.location = (-220, -180 * index)
-            tree.links.new(last_color, add.inputs[6])
-            tree.links.new(tex.outputs["Color"], add.inputs[7])
-            last_color = add.outputs[2]
-    if last_color is not None:
-        # the layer is a *highlight*, not a second eye: it draws with the highlight maps and no base colour of
-        # its own, so the eye underneath is the one that was already shaded. Emission keeps it additive-ish
-        # (a highlight is light, not paint) and the map's own alpha is what shapes it.
-        principled = next((node for node in tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
-        if principled is not None:
-            for name in ("Base Color",):
-                if name in [socket.name for socket in principled.inputs]:
-                    principled.inputs[name].default_value = (0.0, 0.0, 0.0, 1.0)
-            if "Emission Color" in [socket.name for socket in principled.inputs]:
-                tree.links.new(last_color, principled.inputs["Emission Color"])
-            if "Emission Strength" in [socket.name for socket in principled.inputs]:
-                principled.inputs["Emission Strength"].default_value = 1.0
-        last_alpha = None
-        for image in images:
-            tex = next((node for node in tree.nodes
-                        if node.type == "TEX_IMAGE" and node.image == image), None)
-            if tex is None:
-                continue
-            if last_alpha is None:
-                last_alpha = tex.outputs["Alpha"]
-            else:
-                mix = tree.nodes.new("ShaderNodeMix")
-                mix.data_type = "RGBA"
-                mix.blend_type = "ADD"
-                mix.location = (0, -400)
-                tree.links.new(last_alpha, mix.inputs[6])
-                tree.links.new(tex.outputs["Alpha"], mix.inputs[7])
-                last_alpha = mix.outputs[2]
-        if principled is not None and last_alpha is not None and "Alpha" in [s.name for s in principled.inputs]:
-            tree.links.new(last_alpha, principled.inputs["Alpha"])
-    material.blend_method = "BLEND"
-    material.surface_render_method = "BLENDED"
-    material.use_backface_culling = False
-    material.use_transparent_shadow = True
-    return material
-
-
-def _highlight_drivers(material, root):
-    """Swing the highlight round the eye and tremble on top of it, from the two properties."""
-    tree = material.node_tree
-    nodes = [node for node in tree.nodes if node.label == "UMA Highlight" and node.type == "MAPPING"]
-    for mapping in nodes:
-        path = 'nodes["%s"].inputs["Location"].default_value' % mapping.name
-        if tree.animation_data is not None:
-            for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
-                tree.animation_data.drivers.remove(curve)
-        for axis, expression in (
-            (0, "sin(frame * var * 0.2617993877991494) * amp + sin(frame * jit * 1.7) * jit * 0.01"),
-            (1, "cos(frame * var * 0.2617993877991494) * amp + cos(frame * jit * 2.3) * jit * 0.01"),
-        ):
-            driver = mapping.inputs["Location"].driver_add("default_value", axis).driver
-            driver.type = "SCRIPTED"
-            driver.expression = expression
-            for name, prop in (("var", HIGHLIGHT_SWIRL_PROPERTY), ("amp", HIGHLIGHT_SWIRL_PROPERTY),
-                               ("jit", HIGHLIGHT_JITTER_PROPERTY)):
-                variable = driver.variables.new()
-                variable.name = name
-                variable.type = "SINGLE_PROP"
-                variable.targets[0].id_type = "OBJECT"
-                variable.targets[0].id = root
-                variable.targets[0].data_path = '["%s"]' % prop
+    if tree is None:
+        return []
+    found = []
+    for node in tree.nodes:
+        if node.type != "TEX_IMAGE" or node.image is None:
+            continue
+        if "eyehi" in node.image.name.lower():
+            found.append(node)
+    return found
 
 
 def build_highlights(roots=None):
-    """The teary-eye highlights: a copy of the eye faces that carries the `eyehi` maps and swings them.
+    """Make the eye highlights swing and tremble, by moving the sampling of the shader's own highlight nodes.
 
-    An imported pmx has no highlight layer at all - an MMD material holds one texture, and the game composites
-    three more in its eye shader at `uv * (4, 2)`. So the layer is built here, as its own geometry: the eye
-    material's faces are duplicated (which keeps their vertex groups, so the copy is skinned to `Eye_L`/`Eye_R`
-    exactly like the eye), pushed a hair along their normals, and given a material named so that no shader
-    manifest matches it - a Shading run leaves it alone and it survives a re-shade.
+    The highlights are not animated by anything in the material: the shader samples each `eyehi` map and adds
+    it, which is a still picture. They swing here by offsetting that sampling - a Mapping node with a driven
+    location - so a wobbling eye reads as a wet one. The turn is a small circle rather than a rotation because
+    the maps are a tiled sheet and a rotation would drag the sample across the neighbouring cells.
 
-    The swing is a texture offset rather than a rotation: the highlights are a tiled sheet, and a rotation about
-    the sheet's centre would drag the sample across the neighbouring cells, while a small offset just moves the
-    highlight around its own spot.
+    Runs after Shading has put the three image nodes in place, and is idempotent: the Mapping node is found by
+    label and its driver replaced, never stacked.
     """
-    import bmesh
-
-    report = {"tag": TAG, "layers": 0, "images": 0, "notes": []}
+    report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
     for root in _roots(roots):
-        mesh_obj = next((child for child in root.children_recursive if child.type == "MESH"), None)
-        if mesh_obj is None:
-            continue
-        eye_index, images = _eye_layer(mesh_obj)
-        if eye_index is None or not images:
-            report["notes"].append("%s: no eye layer to build" % root.name)
+        materials = []
+        for material in bpy.data.materials:
+            nodes = _highlight_texture_nodes(material)
+            if nodes:
+                materials.append((material, nodes))
+        if not materials:
+            report["notes"].append("%s: no highlight nodes yet - run Shading first" % root.name)
             continue
         _ensure_property(root, HIGHLIGHT_SHOW_PROPERTY, 1.0, 0.0, 1.0,
-                         "Opacity of the teary-eye highlights")
-        _ensure_property(root, HIGHLIGHT_SWIRL_PROPERTY, 0.25, 0.0, 4.0,
-                         "How far the teary-eye highlights swing round the eye, in UV units")
-        _ensure_property(root, HIGHLIGHT_JITTER_PROPERTY, 0.2, 0.0, 10.0,
+                         "Opacity of the teary-eye highlights (the shader's own highlight nodes)")
+        _ensure_property(root, HIGHLIGHT_SWIRL_PROPERTY, 0.03, 0.0, 0.4,
+                         "How far the teary-eye highlights swing round the eye, in UV units. 0 holds them still")
+        _ensure_property(root, HIGHLIGHT_JITTER_PROPERTY, 1.0, 0.0, 10.0,
                          "Tremor of the teary-eye highlights")
-        material = _highlight_material(images)
-        if material.name not in [slot.name for slot in mesh_obj.data.materials if slot is not None]:
-            mesh_obj.data.materials.append(material)
-        slot_index = list(mesh_obj.data.materials).index(material)
-
-        # only duplicated once: the layer is identified by its own material slot being used by any face
-        if any(poly.material_index == slot_index for poly in mesh_obj.data.polygons):
-            report["notes"].append("%s: highlight layer already there" % root.name)
-            _highlight_drivers(material, root)
-            continue
-
-        mesh = mesh_obj.data
-        faces = [poly.index for poly in mesh.polygons if poly.material_index == eye_index]
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        bm.faces.ensure_lookup_table()
-        target = [bm.faces[index] for index in faces]
-        result = bmesh.ops.duplicate(bm, geom=target)
-        lifted = 0
-        for geometry in result["geom"]:
-            if not isinstance(geometry, bmesh.types.BMVert):
-                continue
-            geometry.co += geometry.normal * HIGHLIGHT_LIFT
-            lifted += 1
-        for geometry in result["geom"]:
-            if isinstance(geometry, bmesh.types.BMFace):
-                geometry.material_index = slot_index
-        bm.to_mesh(mesh)
-        bm.free()
-        mesh.update()
-        _highlight_drivers(material, root)
-        report["layers"] += 1
-        report["images"] += len(images)
-        report["notes"].append("%s: %d eye faces copied to %s" % (root.name, len(faces), material.name))
+        for material, nodes in materials:
+            tree = material.node_tree
+            for index, texture in enumerate(nodes):
+                mapping = next((node for node in tree.nodes
+                                if node.type == "MAPPING" and node.label == "UMA Hi %d" % index), None)
+                if mapping is None:
+                    mapping = tree.nodes.new("ShaderNodeMapping")
+                    mapping.name = "UMA Hi %d" % index
+                    mapping.label = "UMA Hi %d" % index
+                    mapping.location = (texture.location.x - 200, texture.location.y)
+                    source = texture.inputs["Vector"]
+                    if source.links:
+                        tree.links.new(source.links[0].from_socket, mapping.inputs["Vector"])
+                    else:
+                        uv = next((n for n in tree.nodes if n.type == "UVMAP"), None)
+                        if uv is None:
+                            uv = tree.nodes.new("ShaderNodeUVMap")
+                            uv.location = (mapping.location.x - 200, mapping.location.y)
+                            uv.uv_map = "UVMap"
+                        tree.links.new(uv.outputs["UV"], mapping.inputs["Vector"])
+                    tree.links.new(mapping.outputs["Vector"], source)
+                path = 'nodes["%s"].inputs["Location"].default_value' % mapping.name
+                if tree.animation_data is not None:
+                    for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
+                        tree.animation_data.drivers.remove(curve)
+                for axis, expression in (
+                    (0, "sin(frame * amp * 0.2617993877991494) * amp + sin(frame * jit * 1.7) * jit * 0.002"),
+                    (1, "cos(frame * amp * 0.2617993877991494) * amp + cos(frame * jit * 2.3) * jit * 0.002"),
+                ):
+                    driver = mapping.inputs["Location"].driver_add("default_value", axis).driver
+                    driver.type = "SCRIPTED"
+                    driver.expression = expression
+                    for name, prop in (("amp", HIGHLIGHT_SWIRL_PROPERTY),
+                                       ("jit", HIGHLIGHT_JITTER_PROPERTY)):
+                        variable = driver.variables.new()
+                        variable.name = name
+                        variable.type = "SINGLE_PROP"
+                        variable.targets[0].id_type = "OBJECT"
+                        variable.targets[0].id = root
+                        variable.targets[0].data_path = '["%s"]' % prop
+                    report["drivers"] += 1
+            report["materials"] += 1
+        root.update_tag()
+        if armature := _armature_of(root):
+            armature.update_tag()
+        bpy.context.view_layer.update()
     return report
 
 
