@@ -20,7 +20,7 @@ What this does
 --------------
 The parts these tokens name are *deploy vertex morphs* in the export now: the exporter rests every decal
 collapsed onto a point inside the head - zero-area triangles, invisible - and one vertex morph per part puts
-it back (`Cheek_Show`, `Manga_000`..`Manga_003`, `Tear_L`, `Tear_R`). So visibility needs no driver at all:
+it back (`Blush`, the eight eye manga, `Tear_L`, `Tear_R`). So visibility needs no driver at all:
 an MMD shape key shows the decal, and this module no longer drives `hide_viewport` or material alpha.
 
 What is left to do here is the half a vertex morph cannot hold - nothing today, and what it *can* still do is
@@ -234,7 +234,7 @@ def report_export(roots=None):
             report["notes"].append("%s: no shape keys on the mesh" % root.name)
             continue
         keys = mesh.data.shape_keys.key_blocks
-        for name in ("Cheek_Show", "Tear_L", "Tear_R"):
+        for name in ("Blush", "Tear_L", "Tear_R"):
             if name in keys:
                 report["deploy"].append(name)
         report["deploy"].extend(name for name in keys.keys() if name.startswith("Manga_"))
@@ -671,7 +671,7 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
     bl_idname = "uma.build_morph_drivers"
     bl_label = "Check Extra Morphs"
     bl_description = ("Read the 'object morphs:' line the exporter writes into the model comment and report the "
-                      "deploy shape keys the mesh carries (Cheek_Show, Manga_000..003, Tear_L, Tear_R) - these "
+                      "deploy shape keys the mesh carries (Blush, the eye manga, Tear_L, Tear_R) - these "
                       "are plain MMD morphs, no drivers involved")
     bl_options = {'REGISTER'}
 

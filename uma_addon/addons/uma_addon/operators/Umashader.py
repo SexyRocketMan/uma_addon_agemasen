@@ -646,6 +646,20 @@ class ApplyShader(bpy.types.Operator):
                    and not is_decal(slot.material.name)]
         if decal:
             steps and steps.note("leaving %d decal material(s) alone" % len(decal))
+            # A decal is drawn *over* a surface, so it must not shade it: a blended material with transparent
+            # shadows is the whole of it. Without this the blush is close enough to the cheek to self shadow it
+            # and comes out as shadow acne across the face, whichever surface wins the depth test.
+            touched_decals = 0
+            for material in bpy.data.materials:
+                if not is_decal(material.name):
+                    continue
+                material.surface_render_method = 'BLENDED'
+                material.use_transparent_shadow = True
+                material.use_backface_culling = False
+                material.update_tag()
+                touched_decals += 1
+            if touched_decals and steps:
+                steps.note("blended %d decal material(s), no shadow" % touched_decals)
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
         for index, slot in enumerate(touched, start=1):
