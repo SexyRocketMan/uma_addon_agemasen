@@ -95,7 +95,14 @@ def parse_object_morphs(comment):
         if len(fields) < 3:
             continue
         name, kind, part = fields[0].strip(), fields[1].strip(), fields[2].strip()
-        objects = [name_ for name_ in (fields[3].split(",") if len(fields) > 3 else []) if name_]
+        objects = []
+        for entry in (fields[3].split(",") if len(fields) > 3 else []):
+            entry = entry.strip()
+            if not entry:
+                continue
+            object_name, _, materials = entry.partition(">")
+            objects.append({"name": object_name.strip(),
+                            "materials": [part for part in materials.split("+") if part]})
         if not name or not kind or not part:
             continue
         binds.append({"morph": name, "type": kind, "part": part, "objects": objects})
@@ -171,10 +178,9 @@ def _armature_of(root):
 def _expression(kind, index, count):
     """The driver expression for one object of a bind, as a function of the locator value `var`."""
     if kind == "EyeSelect":
-        # the game shows object i and i + count/2 for value i: one pair, left and right
-        half = count // 2 if count % 2 == 0 else count
-        variant = index if index < half else index - half
-        return "abs(var - %d) < 0.5" % variant
+        # the game shows object i and i + count/2 for value i - one pair, left and right per eye - but a token
+        # lists one entry per variant with the pair's two materials on it, so here the index *is* the variant
+        return "abs(var - %d) < 0.5" % index
     if kind == "Select":
         return "abs(var - %d) < 0.5" % index
     return "var > 0.5"
@@ -234,6 +240,10 @@ def build(context, roots=None):
                     entry['morphs'].append('%s(%s, not driven yet)' % (bind['morph'], bind['type']))
 
         for bind in binds:
+            # a bind whose objects carry materials is driven on the materials (build_material_visibility), which
+            # is what an imported pmx actually has; only the binds without any fall through to hiding objects
+            if any(entry['materials'] for entry in bind['objects']):
+                continue
             kind = bind["type"]
             if kind in SKIPPED_TYPES:
                 report["skipped"].append("%s (%s)" % (bind["morph"], kind))
@@ -252,7 +262,7 @@ def build(context, roots=None):
                 report["notes"].append("%s: locator part '%s' is not one this file knows"
                                        % (root.name, bind["part"]))
                 continue
-            objects = [bpy.data.objects.get(name) for name in bind["objects"]]
+            objects = [bpy.data.objects.get(entry['name']) for entry in bind['objects']]
             objects = [obj for obj in objects if obj is not None]
             if not objects:
                 report["notes"].append("%s: %s names no object that is in the file"
@@ -273,6 +283,10 @@ def build(context, roots=None):
             obj.update_tag()
         bpy.context.view_layer.update()
 
+    visible = build_material_visibility(context, roots)
+    report['drivers'] += visible['drivers']
+    report['objects'] += visible['materials']
+    report['notes'].extend(visible['notes'])
     cheek = build_cheek(context, roots)
     report['cheek'] = cheek['cheek']
     report['notes'].extend(cheek['notes'])
@@ -300,7 +314,7 @@ def verify(context, roots=None):
             if data_path is None:
                 continue
             bone = armature.pose.bones[bind['morph']]
-            objects = [obj for obj in (bpy.data.objects.get(name) for name in bind['objects']) if obj]
+            objects = [obj for obj in (bpy.data.objects.get(entry['name']) for entry in bind['objects']) if obj]
             if not objects:
                 continue
             for value in (0.0, 1.0):
@@ -369,6 +383,103 @@ def _shader_group(material):
         if node.type == 'GROUP' and node.node_tree and node.node_tree.name.startswith('MMDShader'):
             return tree, node
     return tree, None
+
+
+def _drive_socket(socket, expression, variables):
+    """Drive one shader input from any number of bone channels, rebuilding rather than stacking.
+
+    A node socket has no animation data of its own - the drivers live on the node *tree* - so the curve for a
+    socket is found by its path and removed before a new one is added.
+    """
+    owner = socket.id_data
+    path = socket.path_from_id('default_value')
+    if owner is not None and owner.animation_data is not None:
+        for curve in list(owner.animation_data.drivers):
+            if curve.data_path == path:
+                owner.animation_data.drivers.remove(curve)
+    _add_driver(socket, 'default_value', expression, variables)
+
+
+def build_material_visibility(context, roots=None):
+    """Show and hide the effect parts by their materials, which is what an exported model actually has.
+
+    mmd_tools imports a pmx as one mesh, so an object cannot be hidden per part - but every part keeps its own
+    material, and an mmd_tools material has an Alpha input on its MMDShaderDev group. The token names the
+    materials (object>materials), so the driver goes there; alpha is what makes a HASHED or BLEND material
+    invisible, and it works whatever the geometry's winding is.
+
+    A material is driven by *one* driver that conjoins every bind naming it, because several binds can land on
+    the same material - the eye manga have an `Enable` and an `EyeSelect` - and two drivers on one socket would
+    simply overwrite each other.
+    """
+    report = {'tag': TAG, 'drivers': 0, 'materials': 0, 'notes': []}
+    for root in (roots if roots is not None else _character_roots(context)):
+        armature = _armature_of(root)
+        props = getattr(root, 'mmd_root', None)
+        if armature is None:
+            continue
+        wanted = {}
+        for bind in parse_object_morphs(_comment(props)):
+            kind, locator = bind['type'], bind['morph']
+            if kind in SKIPPED_TYPES or kind not in VISIBILITY_TYPES:
+                continue
+            if locator not in armature.pose.bones:
+                report['notes'].append('%s: no "%s" bone, it stays as exported' % (root.name, locator))
+                continue
+            data_path, index = locator_channel(bind['part'])
+            if data_path is None:
+                report['notes'].append('%s: locator part "%s" is not one this file knows'
+                                       % (root.name, bind['part']))
+                continue
+            count = len(bind['objects'])
+            for position, entry in enumerate(bind['objects']):
+                for material_name in entry['materials']:
+                    # grouped per *object* as well as per material: two objects can share a material (the two
+                    # static tears do), and then either one showing has to show it, not both
+                    wanted.setdefault(material_name, {}).setdefault(entry['name'], []).append(
+                        (locator, kind, data_path, index, position, count))
+
+        for material_name, per_object in wanted.items():
+            groups = []
+            variables = []
+            for object_name, items in per_object.items():
+                terms = []
+                for (locator, kind, data_path, index, position, count) in items:
+                    name = 'var%d' % len(variables)
+                    variables.append((name, armature, locator, data_path, index))
+                    if kind == 'Enable':
+                        terms.append('(%s > 0.5)' % name)
+                    else:
+                        terms.append('(abs(%s - %d) < 0.5)' % (name, position))
+                if terms:
+                    # every bind on one object has to agree - the eye manga need Enable *and* the right variant
+                    groups.append('(' + ' * '.join(terms) + ')')
+            # ...while the objects themselves are alternatives: either tear showing shows the shared material
+            expression = 'max(%s)' % ', '.join(groups) if groups else '1.0'
+
+            # Blender renames the second copy of a material it already knows (...001), and the model has exactly
+            # that for the pair of eyes, so a prefix match finds both
+            for material in bpy.data.materials:
+                if material.name != material_name and not material.name.startswith(material_name + '.'):
+                    continue
+                tree = material.node_tree
+                group = None
+                if tree is not None:
+                    group = next((node for node in tree.nodes
+                                  if node.type == 'GROUP' and node.node_tree
+                                  and node.node_tree.name.startswith('MMDShader')), None)
+                if group is None or group.inputs.get('Alpha') is None:
+                    report['notes'].append('%s: no MMDShaderDev alpha input, left alone' % material.name)
+                    continue
+                _drive_socket(group.inputs['Alpha'], expression, variables)
+                material.blend_method = 'HASHED'
+                material.use_backface_culling = False
+                material.update_tag()
+                report['drivers'] += len(variables)
+                report['materials'] += 1
+        armature.update_tag()
+        bpy.context.view_layer.update()
+    return report
 
 
 def build_cheek(context, roots=None):
