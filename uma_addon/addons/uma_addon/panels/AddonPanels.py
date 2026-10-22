@@ -378,7 +378,7 @@ DEPLOY_LABELS = (
 )
 
 
-@reg_order(5)
+@reg_order(4)
 class MorphPanel(BasePanel, bpy.types.Panel):
     """The advanced morphs: the deploy keys, and the two clocks that drive the animated decals.
 
@@ -388,7 +388,7 @@ class MorphPanel(BasePanel, bpy.types.Panel):
     """
 
     bl_label = "Morphs"
-    bl_idname = "SCENE_PT_umaaddonpanel5"
+    bl_idname = "SCENE_PT_umaaddonpanel_morphs"
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context: bpy.types.Context):
