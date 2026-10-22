@@ -40,12 +40,13 @@ except ImportError:  # pragma: no cover - only when that file is deleted
 # shading pass does not build anything for them - what it does need from that module is which materials belong
 # to those parts, because a decal must not be shaded like a body surface.
 try:
-    from .MorphDrivers import SPIN_PROPERTY, build_spin, decal_materials, report_export
+    from .MorphDrivers import SPIN_PROPERTY, build_spin, decal_materials, report_export, setup_advanced_morphs
 except ImportError:  # pragma: no cover - only when that file is deleted
     SPIN_PROPERTY = "Spin"
     build_spin = None
     decal_materials = None
     report_export = None
+    setup_advanced_morphs = None
 
 # The world-light patch and the sun aiming (operators/WorldLight.py). Optional in the same way the control is: the
 # add-on still shades if the file is gone, it just leaves upstream's world-light option as it ships.
@@ -648,25 +649,18 @@ class ApplyShader(bpy.types.Operator):
                    and not is_decal(slot.material.name)]
         if decal:
             steps and steps.note("leaving %d decal material(s) alone" % len(decal))
-            # A decal is drawn *over* a surface, so it must not shade it: a blended material with transparent
-            # shadows is the whole of it. Without this the blush is close enough to the cheek to self shadow it
-            # and comes out as shadow acne across the face, whichever surface wins the depth test.
-            touched_decals = 0
-            for material in bpy.data.materials:
-                if not is_decal(material.name):
-                    continue
-                material.surface_render_method = 'BLENDED'
-                material.use_transparent_shadow = True
-                material.use_backface_culling = False
-                material.update_tag()
-                touched_decals += 1
-            if touched_decals and steps:
-                steps.note("blended %d decal material(s), no shadow" % touched_decals)
-        # the dizzy eye manga turns its texture, which no UV layer can do in Blender (see MorphDrivers.build_spin)
-        if build_spin is not None:
-            spin = build_spin()
-            if spin.get("drivers"):
-                steps and steps.note("the @_@ eye manga turns from '%s'" % SPIN_PROPERTY)
+        # The advanced morphs are a step of their own (operators/MorphDrivers.py) rather than part of the shader
+        # setup - the decal materials' blend and shadow behaviour and the @_@ turn do not need a shader at all.
+        # The switch under the shader chooser runs it as part of a Shading pass, which is what most users want.
+        advanced = bool(getattr(getattr(context.scene, "uma_scene", None), "advanced_morphs", True))
+        if advanced and setup_advanced_morphs is not None:
+            advanced_report = setup_advanced_morphs()
+            if steps:
+                if advanced_report.get("decal_materials"):
+                    steps.note("advanced morphs: %d decal material(s) blended, no shadow"
+                               % advanced_report["decal_materials"])
+                if advanced_report.get("spin", {}).get("drivers"):
+                    steps.note("advanced morphs: the @_@ eye manga turns")
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
         for index, slot in enumerate(touched, start=1):

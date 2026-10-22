@@ -217,12 +217,24 @@ def decal_materials(roots=None):
 #: of the manga are still pictures.
 SPIN_MATERIAL = "mtl_eff_chr_emo_eye_000"
 
-#: The property the turn is driven by, on the character's root empty: 0 is the orientation the decal is drawn
-#: in, 1 is one full turn. One property for both eyes, because the game spins them together.
-SPIN_PROPERTY = "Spin"
+#: The two properties the turn is driven by, on the character's root empty. `Spin_Speed` is the rate in turns per
+#: second (0 stops it, which is why it is the switch) and `Spin` is a manual offset in turns, for posing a still
+#: frame at a chosen angle. One pair for both eyes, because the game spins them together.
+SPIN_SPEED_PROPERTY = "Spin_Speed"
+SPIN_OFFSET_PROPERTY = "Spin"
+SPIN_PROPERTY = SPIN_SPEED_PROPERTY
+
+#: The centre of the decal's UV space. The exported quad's UVs are the full 0..1 square, so the spirals' centre
+#: is the middle of that square - turning around the origin instead is what put the pivot in a corner.
+SPIN_CENTER = (0.5, 0.5, 0.0)
+
+#: vmd/mmd are 30 fps and Blender's frame number is scene-defined; the angle is per *second* so the rate is what
+#: the user asked for whatever the scene's frame rate is. 2*pi / 24 turns one full circle per 24 frames.
+SPIN_ANGLE_PER_TURN = 6.283185307179586
+SPIN_FRAMES_PER_SECOND = 24.0
 
 
-def _samples_texture(material):
+def _texture_vector_inputs(material):
     """The image texture nodes of a material whose sampling the turn has to go through."""
     tree = material.node_tree
     if tree is None:
@@ -235,9 +247,10 @@ def build_spin(roots=None):
 
     mmd_tools *imports* the exporter's UV morphs (`mmd_root.uv_morphs`, and the View/Apply UV Morph buttons can
     bake one into the mesh), but Blender cannot animate a UV layer - a shape key moves vertices, not texture
-    coordinates - so the spin has to live in the material. A Mapping node between the UV and the texture does
-    that, driven by one animatable property on the character's root empty: `Spin` 0..1 is one full turn, and
-    the vmd export of the same face is not affected (motions drive the pmx's UV morphs instead).
+    coordinates - so the spin has to live in the material: a Vector Rotate node between the UV and the texture,
+    centred on the middle of the decal's UV square, driven by two properties on the character's root empty -
+    `Spin_Speed` (turns per second, 0 stops it) and `Spin` (a manual offset in turns) - so it turns on its own
+    as the timeline plays and needs no setup from the user.
 
     Idempotent: a second run reuses the node and replaces the driver rather than stacking a second turn on top.
     """
@@ -247,60 +260,98 @@ def build_spin(roots=None):
                      if m.name == SPIN_MATERIAL or m.name.startswith(SPIN_MATERIAL + ".")]
         if not materials:
             continue
-        if SPIN_PROPERTY not in root:
-            root[SPIN_PROPERTY] = 0.0
-            try:
-                root.id_properties_ui(SPIN_PROPERTY).update(
-                    min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
-                    description="Turn of the @_@ eye manga: 0 is the rest orientation, 1 is a full turn")
-            except Exception:  # pragma: no cover - older Blender without id_properties_ui
-                pass
+        _ensure_property(root, SPIN_SPEED_PROPERTY, 0.5, 0.0, 20.0,
+                         "Turn rate of the @_@ eye manga, in turns per second. 0 holds it still")
+        _ensure_property(root, SPIN_OFFSET_PROPERTY, 0.0, 0.0, 1.0,
+                         "Manual offset of the @_@ eye manga, in turns on top of the speed")
         for material in materials:
             tree = material.node_tree
             if tree is None:
                 report["notes"].append("%s: no node tree" % material.name)
                 continue
-            mapping = next((node for node in tree.nodes
-                            if node.type == "MAPPING" and node.label == SPIN_PROPERTY), None)
-            if mapping is None:
-                mapping = tree.nodes.new("ShaderNodeMapping")
-                mapping.name = "UMA " + SPIN_PROPERTY
-                mapping.label = SPIN_PROPERTY
-                mapping.location = (-600, 0)
-                # remember what fed the texture before, so the turn goes *through* the existing chain rather
-                # than replacing it (a Shading run or a previous setup may have put a UV Map node there)
-                for node in _samples_texture(material):
+            rotate = next((node for node in tree.nodes
+                           if node.type == "VECTOR_ROTATE" and node.label == "Spin"), None)
+            if rotate is None:
+                rotate = tree.nodes.new("ShaderNodeVectorRotate")
+                rotate.name = "UMA Spin"
+                rotate.label = "Spin"
+                rotate.rotation_type = "Z_AXIS"
+                rotate.location = (-600, 0)
+                # the turn goes *through* whatever already feeds the texture (a Shading run leaves the decal on
+                # its own MMD shader group, whose Base UV output is the source) rather than replacing it
+                for node in _texture_vector_inputs(material):
                     source = node.inputs["Vector"]
                     if source.links:
-                        tree.links.new(source.links[0].from_socket, mapping.inputs["Vector"])
+                        tree.links.new(source.links[0].from_socket, rotate.inputs["Vector"])
                     else:
                         uv = next((n for n in tree.nodes if n.type == "UVMAP"), None)
                         if uv is None:
                             uv = tree.nodes.new("ShaderNodeUVMap")
                             uv.location = (-800, 0)
                             uv.uv_map = "UVMap"
-                        tree.links.new(uv.outputs["UV"], mapping.inputs["Vector"])
-                    tree.links.new(mapping.outputs["Vector"], source)
-            path = 'nodes["%s"].inputs["Rotation"].default_value' % mapping.name
+                        tree.links.new(uv.outputs["UV"], rotate.inputs["Vector"])
+                    tree.links.new(rotate.outputs["Vector"], source)
+            rotate.inputs["Center"].default_value = SPIN_CENTER
+            path = 'nodes["%s"].inputs["Angle"].default_value' % rotate.name
             if tree.animation_data is not None:
                 for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
                     tree.animation_data.drivers.remove(curve)
-            driver = mapping.inputs["Rotation"].driver_add("default_value", 2).driver
+            driver = rotate.inputs["Angle"].driver_add("default_value").driver
             driver.type = "SCRIPTED"
-            driver.expression = "var * 6.283185307179586"
+            # a driver expression may not read the scene's fps without auto-run, so the rate is a property and
+            # the frames-per-second is a constant: 24 frames per second is what an mmd timeline is
+            # angle = turns per second * frames / 24, plus the manual offset: one expression, no auto-run needed
+            driver.expression = "frame * var * %.16f + offset * %.16f" % (
+                SPIN_ANGLE_PER_TURN / SPIN_FRAMES_PER_SECOND, SPIN_ANGLE_PER_TURN)
             variable = driver.variables.new()
             variable.name = "var"
             variable.type = "SINGLE_PROP"
-            target = variable.targets[0]
-            target.id_type = "OBJECT"
-            target.id = root
-            target.data_path = '["%s"]' % SPIN_PROPERTY
+            variable.targets[0].id_type = "OBJECT"
+            variable.targets[0].id = root
+            variable.targets[0].data_path = '["%s"]' % SPIN_SPEED_PROPERTY
+            offset = driver.variables.new()
+            offset.name = "offset"
+            offset.type = "SINGLE_PROP"
+            offset.targets[0].id_type = "OBJECT"
+            offset.targets[0].id = root
+            offset.targets[0].data_path = '["%s"]' % SPIN_OFFSET_PROPERTY
             report["materials"] += 1
             report["drivers"] += 1
         root.update_tag()
         if armature := _armature_of(root):
             armature.update_tag()
         bpy.context.view_layer.update()
+    return report
+
+
+def _ensure_property(owner, name, default, minimum, maximum, description):
+    """A float custom property with the UI bounds set, created once and left alone after that."""
+    if name in owner:
+        return
+    owner[name] = default
+    try:
+        owner.id_properties_ui(name).update(min=minimum, max=maximum, soft_min=minimum, soft_max=maximum,
+                                            description=description)
+    except Exception:  # pragma: no cover - older Blender without id_properties_ui
+        pass
+
+
+def setup_advanced_morphs(roots=None):
+    """Everything the advanced morphs need that the shader setup does not: the turn, and the decal materials.
+
+    Kept apart from the Shading run so it can be done on its own - a model that is never shaded still gets a
+    turning `@_@` - and called from Shading only when the scene's `advanced_morphs` switch is on.
+    """
+    report = {"tag": TAG, "spin": build_spin(roots), "decal_materials": 0}
+    for root in _roots(roots):
+        materials = [m for m in bpy.data.materials if any(
+            m.name == name or m.name.startswith(name + ".") for name in decal_materials([root]))]
+        for material in materials:
+            material.surface_render_method = "BLENDED"
+            material.use_transparent_shadow = True
+            material.use_backface_culling = False
+            material.update_tag()
+            report["decal_materials"] += 1
     return report
 
 
@@ -760,14 +811,16 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
     """Report what the extra morphs turned into - the parts are deploy shape keys now, so nothing to drive"""
 
     bl_idname = "uma.build_morph_drivers"
-    bl_label = "Check Extra Morphs"
+    bl_label = "Set Up Advanced Morphs"
     bl_description = ("Read the 'object morphs:' line the exporter writes into the model comment and report the "
                       "deploy shape keys the mesh carries (Blush, the eye manga, Tear_L, Tear_R) - these "
                       "are plain MMD morphs, no drivers involved")
     bl_options = {'REGISTER'}
 
     def execute(self, context):
-        spin = build_spin()
+        # the whole advanced-morph step, on its own: it does not need a Shading run to have happened
+        advanced = setup_advanced_morphs()
+        spin = advanced.get("spin", {})
         report = report_export()
         text = "%s: %d part bind(s), deploy morphs: %s" % (
             TAG, report["parts"], ", ".join(report["deploy"]) or "none")
