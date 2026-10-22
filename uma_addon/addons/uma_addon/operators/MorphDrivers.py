@@ -207,10 +207,15 @@ def decal_materials(roots=None):
             for entry in bind.get("objects", []):
                 names.update(entry.get("materials", []))
     for material, comment in _material_comments().items():
-        # a decal material is one the game paints as an overlay: the cheek is the multiply one. A material with
-        # a `morph=` token is *not* necessarily one - the face carries the Shade_Ctrl token and is the material
-        # shading has to work on - so the token alone says nothing about how to draw it.
-        if "blend=multiply" in comment:
+        # A decal material is one the game paints as an overlay. Two tokens say so: `blend=multiply` is the
+        # cheek, and `scroll=<cols>x<rows>` is an animated tear's sprite sheet - a scrolling sheet is a decal
+        # like any other, and it needs the same draw settings (blended, no shadow, *no backface culling*: the
+        # right-eye instances are mirrored, which reverses their winding, and a culled backface makes the whole
+        # tear invisible in a rendered view while it still shows in the solid viewport).
+        #
+        # A material with a `morph=` token is *not* necessarily one - the face carries the Shade_Ctrl token and
+        # is the material shading has to work on - so that token alone says nothing about how to draw it.
+        if "blend=multiply" in comment or "scroll=" in comment:
             names.add(material.name)
     return names
 
@@ -402,8 +407,9 @@ def build_tear_scroll(roots=None):
                 materials.append((material, grid))
         if not materials:
             continue
-        _ensure_property(root, TEAR_SCROLL_PROPERTY, 12.0, 0.0, 60.0,
-                         "Tear scroll rate, in sprite-sheet frames per second. 0 holds the sheet still")
+        _ensure_property(root, TEAR_SCROLL_PROPERTY, 1.0, 0.0, 30.0,
+                         "Tear scroll rate, in sprite-sheet frames per second. 0 holds the sheet still; 1 is "
+                         "the speed the game runs them at")
         for material, (columns, rows) in materials:
             tree = material.node_tree
             if tree is None:
