@@ -103,24 +103,29 @@ def parse_object_morphs(comment):
 
 
 def parse_material_morphs(comment):
-    """`morph=name:kind:part:property[,part:property...]` to a list of dicts, or [] when there is none."""
+    """`morph=name:kind:part:property[,part:property...]` to a list of dicts, or [] when there is none.
+
+    The parts and their properties alternate after the first two fields and are separated by commas
+    (`Cheek_Ctrl:Texture:ScaX:_CheekRate,ScaY:_CheekRate`), so the tail has to be split on the commas first -
+    splitting the whole token on colons turns a two-bind morph into fields that are not pairs.
+    """
     binds = []
     if not comment:
         return binds
     at = comment.find("morph=")
     if at < 0:
         return binds
-    token = comment[at + len("morph="):].split()[0] if comment[at + len("morph="):].split() else ""
+    token = comment[at + len("morph="):].split()
+    token = token[0] if token else ""
     for chunk in token.split(";"):
         fields = chunk.split(":")
-        if len(fields) < 4:
+        if len(fields) < 3:
             continue
         name, kind = fields[0].strip(), fields[1].strip()
         pairs = []
-        for entry in fields[2:]:
-            for pair in entry.split(","):
-                parts = pair.split(":")
-                if len(parts) == 2:
+        for pair in ":".join(fields[2:]).split(","):
+            parts = pair.split(":")
+            if len(parts) == 2:
                     pairs.append((parts[0].strip(), parts[1].strip()))
         if name and kind and pairs:
             binds.append({"morph": name, "type": kind, "pairs": pairs})
