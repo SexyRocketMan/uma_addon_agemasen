@@ -213,6 +213,97 @@ def decal_materials(roots=None):
     return names
 
 
+#: The material of the dizzy eye manga - index 0 of the four, the `@_@` face. Only its texture turns; the rest
+#: of the manga are still pictures.
+SPIN_MATERIAL = "mtl_eff_chr_emo_eye_000"
+
+#: The property the turn is driven by, on the character's root empty: 0 is the orientation the decal is drawn
+#: in, 1 is one full turn. One property for both eyes, because the game spins them together.
+SPIN_PROPERTY = "Spin"
+
+
+def _samples_texture(material):
+    """The image texture nodes of a material whose sampling the turn has to go through."""
+    tree = material.node_tree
+    if tree is None:
+        return []
+    return [node for node in tree.nodes if node.type == "TEX_IMAGE" and node.inputs.get("Vector") is not None]
+
+
+def build_spin(roots=None):
+    """Make the `@_@` decal turn, the way the game does it: its texture is turned, the quad is not.
+
+    mmd_tools *imports* the exporter's UV morphs (`mmd_root.uv_morphs`, and the View/Apply UV Morph buttons can
+    bake one into the mesh), but Blender cannot animate a UV layer - a shape key moves vertices, not texture
+    coordinates - so the spin has to live in the material. A Mapping node between the UV and the texture does
+    that, driven by one animatable property on the character's root empty: `Spin` 0..1 is one full turn, and
+    the vmd export of the same face is not affected (motions drive the pmx's UV morphs instead).
+
+    Idempotent: a second run reuses the node and replaces the driver rather than stacking a second turn on top.
+    """
+    report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
+    for root in _roots(roots):
+        materials = [m for m in bpy.data.materials
+                     if m.name == SPIN_MATERIAL or m.name.startswith(SPIN_MATERIAL + ".")]
+        if not materials:
+            continue
+        if SPIN_PROPERTY not in root:
+            root[SPIN_PROPERTY] = 0.0
+            try:
+                root.id_properties_ui(SPIN_PROPERTY).update(
+                    min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
+                    description="Turn of the @_@ eye manga: 0 is the rest orientation, 1 is a full turn")
+            except Exception:  # pragma: no cover - older Blender without id_properties_ui
+                pass
+        for material in materials:
+            tree = material.node_tree
+            if tree is None:
+                report["notes"].append("%s: no node tree" % material.name)
+                continue
+            mapping = next((node for node in tree.nodes
+                            if node.type == "MAPPING" and node.label == SPIN_PROPERTY), None)
+            if mapping is None:
+                mapping = tree.nodes.new("ShaderNodeMapping")
+                mapping.name = "UMA " + SPIN_PROPERTY
+                mapping.label = SPIN_PROPERTY
+                mapping.location = (-600, 0)
+                # remember what fed the texture before, so the turn goes *through* the existing chain rather
+                # than replacing it (a Shading run or a previous setup may have put a UV Map node there)
+                for node in _samples_texture(material):
+                    source = node.inputs["Vector"]
+                    if source.links:
+                        tree.links.new(source.links[0].from_socket, mapping.inputs["Vector"])
+                    else:
+                        uv = next((n for n in tree.nodes if n.type == "UVMAP"), None)
+                        if uv is None:
+                            uv = tree.nodes.new("ShaderNodeUVMap")
+                            uv.location = (-800, 0)
+                            uv.uv_map = "UVMap"
+                        tree.links.new(uv.outputs["UV"], mapping.inputs["Vector"])
+                    tree.links.new(mapping.outputs["Vector"], source)
+            path = 'nodes["%s"].inputs["Rotation"].default_value' % mapping.name
+            if tree.animation_data is not None:
+                for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
+                    tree.animation_data.drivers.remove(curve)
+            driver = mapping.inputs["Rotation"].driver_add("default_value", 2).driver
+            driver.type = "SCRIPTED"
+            driver.expression = "var * 6.283185307179586"
+            variable = driver.variables.new()
+            variable.name = "var"
+            variable.type = "SINGLE_PROP"
+            target = variable.targets[0]
+            target.id_type = "OBJECT"
+            target.id = root
+            target.data_path = '["%s"]' % SPIN_PROPERTY
+            report["materials"] += 1
+            report["drivers"] += 1
+        root.update_tag()
+        if armature := _armature_of(root):
+            armature.update_tag()
+        bpy.context.view_layer.update()
+    return report
+
+
 def report_export(roots=None):
     """What the export's extra morphs actually turned into, read back from the imported model.
 
@@ -676,9 +767,12 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
     bl_options = {'REGISTER'}
 
     def execute(self, context):
+        spin = build_spin()
         report = report_export()
         text = "%s: %d part bind(s), deploy morphs: %s" % (
             TAG, report["parts"], ", ".join(report["deploy"]) or "none")
+        if spin["drivers"]:
+            text += "; @_@ turns from '%s' on the root" % SPIN_PROPERTY
         if report["notes"]:
             self.report({'WARNING'}, "%s - %s" % (text, "; ".join(report["notes"])))
             return {'CANCELLED'}

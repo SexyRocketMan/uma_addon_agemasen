@@ -40,8 +40,10 @@ except ImportError:  # pragma: no cover - only when that file is deleted
 # shading pass does not build anything for them - what it does need from that module is which materials belong
 # to those parts, because a decal must not be shaded like a body surface.
 try:
-    from .MorphDrivers import decal_materials, report_export
+    from .MorphDrivers import SPIN_PROPERTY, build_spin, decal_materials, report_export
 except ImportError:  # pragma: no cover - only when that file is deleted
+    SPIN_PROPERTY = "Spin"
+    build_spin = None
     decal_materials = None
     report_export = None
 
@@ -660,6 +662,11 @@ class ApplyShader(bpy.types.Operator):
                 touched_decals += 1
             if touched_decals and steps:
                 steps.note("blended %d decal material(s), no shadow" % touched_decals)
+        # the dizzy eye manga turns its texture, which no UV layer can do in Blender (see MorphDrivers.build_spin)
+        if build_spin is not None:
+            spin = build_spin()
+            if spin.get("drivers"):
+                steps and steps.note("the @_@ eye manga turns from '%s'" % SPIN_PROPERTY)
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
         for index, slot in enumerate(touched, start=1):
