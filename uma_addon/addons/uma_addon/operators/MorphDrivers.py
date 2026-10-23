@@ -386,26 +386,25 @@ def build_tear_roll(roots=None):
     """
     report = {"tag": TAG, "cards": 0, "drivers": 0, "notes": []}
     for root in _roots(roots):
-        mesh = None
-        for child in root.children_recursive:
-            if child.type == "MESH" and child.data.shape_keys is not None:
-                mesh = child
-                break
-        if mesh is None:
-            continue
-        key = mesh.data.shape_keys
-        keys = key.key_blocks
-
-        # group the sampled poses by card: "TearDrop1_L_roll2" -> ("TearDrop1_L", 2)
-        cards = {}
-        for name in keys.keys():
-            if "_roll" not in name:
-                continue
-            stem, _, suffix = name.rpartition("_roll")
-            if not suffix.isdigit():
-                continue
-            cards.setdefault(stem, {})[int(suffix)] = name
-        if not cards:
+        # Every mesh under the root, not the first one: a Shading run separates the face into its own object and
+        # the morphs are pruned between the two pieces, so the roll keys end up on whichever piece holds the tear
+        # card. Driving only the first mesh hooked the body's copy and left the card that moved unwired.
+        meshes = [child for child in root.children_recursive
+                  if child.type == "MESH" and getattr(child.data, "shape_keys", None) is not None]
+        # group the sampled poses by card, per mesh: "TearDrop1_L_roll2" -> ("TearDrop1_L", 2)
+        per_mesh = []
+        for mesh in meshes:
+            cards = {}
+            for name in mesh.data.shape_keys.key_blocks.keys():
+                if "_roll" not in name:
+                    continue
+                stem, _, suffix = name.rpartition("_roll")
+                if not suffix.isdigit():
+                    continue
+                cards.setdefault(stem, {})[int(suffix)] = name
+            if cards:
+                per_mesh.append((mesh, cards))
+        if not per_mesh:
             continue
 
         roll = None
@@ -444,31 +443,34 @@ def build_tear_roll(roots=None):
         phase_variable.targets[0].data_path = '["%s"]' % TEAR_ROLL_PROPERTY
         report["drivers"] += 1
 
-        for stem in sorted(cards):
-            poses = cards[stem]
-            order = sorted(poses)
-            if len(order) != len(times):
-                report["notes"].append(
-                    "%s: %d roll morphs but %d sampled times, leaving them alone"
-                    % (stem, len(order), len(times)))
-                continue
-            for position, index in enumerate(order):
-                name = poses[index]
-                path = 'key_blocks["%s"].value' % name
-                if key.animation_data is not None:
-                    for curve in [c for c in key.animation_data.drivers if c.data_path == path]:
-                        key.animation_data.drivers.remove(curve)
-                driver = key.driver_add(path).driver
-                driver.type = "SCRIPTED"
-                driver.expression = _roll_weight(times, position)
-                variable = driver.variables.new()
-                variable.name = "p"
-                variable.type = "SINGLE_PROP"
-                variable.targets[0].id_type = "OBJECT"
-                variable.targets[0].id = root
-                variable.targets[0].data_path = phase_path
-                report["drivers"] += 1
-            report["cards"] += 1
+        for mesh, cards in per_mesh:
+            key = mesh.data.shape_keys
+            for stem in sorted(cards):
+                poses = cards[stem]
+                order = sorted(poses)
+                if len(order) != len(times):
+                    report["notes"].append(
+                        "%s: %d roll morphs but %d sampled times, leaving them alone"
+                        % (stem, len(order), len(times)))
+                    continue
+                for position, index in enumerate(order):
+                    name = poses[index]
+                    path = 'key_blocks["%s"].value' % name
+                    if key.animation_data is not None:
+                        for curve in [c for c in key.animation_data.drivers if c.data_path == path]:
+                            key.animation_data.drivers.remove(curve)
+                    driver = key.driver_add(path).driver
+                    driver.type = "SCRIPTED"
+                    driver.expression = _roll_weight(times, position)
+                    variable = driver.variables.new()
+                    variable.name = "p"
+                    variable.type = "SINGLE_PROP"
+                    variable.targets[0].id_type = "OBJECT"
+                    variable.targets[0].id = root
+                    variable.targets[0].data_path = phase_path
+                    report["drivers"] += 1
+                report["cards"] += 1
+            key.update_tag()
         root.update_tag()
         if armature := _armature_of(root):
             armature.update_tag()

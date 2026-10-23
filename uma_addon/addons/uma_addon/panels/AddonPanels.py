@@ -366,6 +366,24 @@ def _uma_mesh_of(root):
     return None
 
 
+def _uma_meshes_of(root):
+    """Every mesh under the root that carries shape keys.
+
+    A shading run **separates the face into its own object** (operators/FaceNormals.py), and the morphs are then
+    pruned between the two: the face piece keeps the ones that move face vertices, the body keeps the rest. So
+    "the mesh" is not one object any more - the tear card, for one, stays on the body while the eye and mouth
+    morphs move to the face - and anything that lists morphs has to look at both.
+    """
+    meshes = []
+    for child in root.children_recursive:
+        if child.type != "MESH":
+            continue
+        keys = getattr(child.data, "shape_keys", None)
+        if keys is not None and len(keys.key_blocks) > 1:
+            meshes.append(child)
+    return meshes
+
+
 #: The shape keys the advanced morphs add, and how the panel labels them. The eye manga are listed by the face
 #: they draw rather than by their key name, because the face is the thing a user is looking for.
 DEPLOY_LABELS = (
@@ -437,24 +455,36 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         else:
             box.label(text="No highlight drivers: run Set Up Advanced Morphs", icon='INFO')
 
-        keys = getattr(getattr(mesh, "data", None), "shape_keys", None) if mesh is not None else None
-        if keys is None:
+        # the morphs are spread over every mesh under the root once a shading run has separated the face, so the
+        # rows come from all of them - the tear card, for one, stays on the body while the eye and mouth morphs
+        # move to the face piece
+        meshes = _uma_meshes_of(root)
+        if not meshes:
+            layout.box().label(text="No shape keys on this model", icon='INFO')
             return
         box = layout.box()
         box.label(text="Deploy morphs", icon='SHAPEKEY_DATA')
         found = False
-        for name, label in DEPLOY_LABELS:
-            block = keys.key_blocks.get(name)
-            if block is None:
-                continue
-            box.prop(block, "value", text=label, slider=True)
-            found = True
-        tears = [block for block in keys.key_blocks if block.name.startswith("TearDrop")]
+        drawn = set()
+        for mesh in meshes:
+            keys = mesh.data.shape_keys
+            for name, label in DEPLOY_LABELS:
+                block = keys.key_blocks.get(name)
+                if block is None or name in drawn:
+                    continue
+                box.prop(block, "value", text=label, slider=True)
+                drawn.add(name)
+                found = True
+        # `_roll*` keys are driven by Tear_Roll, so they are not offered as manual sliders - a hand-set value would
+        # simply be overwritten by the driver on the next frame
+        tears = [(mesh, block) for mesh in meshes for block in mesh.data.shape_keys.key_blocks
+                 if block.name.startswith("TearDrop") and "_roll" not in block.name and block.name not in drawn]
         if tears:
             column = box.column(align=True)
             column.label(text="Animated tears")
-            for block in tears:
+            for mesh, block in tears:
                 column.prop(block, "value", text=block.name, slider=True)
+                drawn.add(block.name)
             found = True
         if not found:
             box.label(text="No deploy morphs on this model", icon='INFO')
