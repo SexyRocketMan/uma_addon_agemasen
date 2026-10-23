@@ -587,21 +587,22 @@ def report_export(roots=None):
             report["parts"] += len(bind.get("objects", []))
         # both spellings: `<feature>_<what it does>_<side>` is the current exporter, the emoticons and `Tear_L`
         # are what models exported before 2.34 carry, and those are still in people's projects
-        mesh = None
-        for child in root.children_recursive:
-            if child.type == "MESH" and child.data.shape_keys is not None:
-                mesh = child
-                break
-        if mesh is None:
+        meshes = [child for child in root.children_recursive
+                  if child.type == "MESH" and child.data.shape_keys is not None]
+        if not meshes:
             report["notes"].append("%s: no mesh with shape keys" % root.name)
             continue
-        keys = mesh.data.shape_keys.key_blocks
-        for name in ("Cheek_Blush", "Blush", "Tear_Static_L", "Tear_Static_R", "Tear_L", "Tear_R"):
-            if name in keys:
-                report["deploy"].append(name)
-        for name in keys.keys():
-            if name.startswith(("Manga_", "@_@", "✦_✦", ">_<", "o_o", "Tear_Stream_", "Tear_Pool_", "TearDrop")):
-                report["deploy"].append(name)
+        # every mesh, not the first: a Shading run separates the face, and the deploy keys are split between the
+        # two pieces - the tear cards stay on the body while the eye manga move to the face
+        for mesh in meshes:
+            keys = mesh.data.shape_keys.key_blocks
+            for name in ("Cheek_Blush", "Blush", "Tear_Static_L", "Tear_Static_R", "Tear_L", "Tear_R"):
+                if name in keys and name not in report["deploy"]:
+                    report["deploy"].append(name)
+            for name in keys.keys():
+                if name.startswith(("Manga_", "@_@", "✦_✦", ">_<", "o_o", "Tear_Stream_", "Tear_Pool_",
+                                    "TearDrop")) and name not in report["deploy"]:
+                    report["deploy"].append(name)
         if not report["deploy"]:
             report["notes"].append("%s: the mesh carries no deploy morphs" % root.name)
     return report

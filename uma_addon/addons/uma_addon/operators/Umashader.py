@@ -652,15 +652,13 @@ class ApplyShader(bpy.types.Operator):
         # The advanced morphs are a step of their own (operators/MorphDrivers.py) rather than part of the shader
         # setup - the decal materials' blend and shadow behaviour and the @_@ turn do not need a shader at all.
         # The switch under the shader chooser runs it as part of a Shading pass, which is what most users want.
+        #
+        # It runs *after* the materials are copied, not before: `build_highlights` drives the `UMA Hi N` rotate
+        # nodes the shader library brings, and on a model that has not been shaded yet those nodes do not exist, so
+        # a first run created the `Hi_*` properties and then found no node to drive - the highlights only worked
+        # after a second Shading pass. The decal list above is computed first and stays first, because it decides
+        # which slots this loop must not touch.
         advanced = bool(getattr(getattr(context.scene, "uma_scene", None), "advanced_morphs", True))
-        if advanced and setup_advanced_morphs is not None:
-            advanced_report = setup_advanced_morphs()
-            if steps:
-                if advanced_report.get("decal_materials"):
-                    steps.note("advanced morphs: %d decal material(s) blended, no shadow"
-                               % advanced_report["decal_materials"])
-                if advanced_report.get("spin", {}).get("drivers"):
-                    steps.note("advanced morphs: the @_@ eye manga turns")
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
         for index, slot in enumerate(touched, start=1):
@@ -739,6 +737,18 @@ class ApplyShader(bpy.types.Operator):
                         set_group_input(nodes, spec)
         if steps:
             steps.mark("copy materials and bind textures")
+
+        # now the shader materials exist, so the advanced-morph drivers can be hooked against them
+        if advanced and setup_advanced_morphs is not None:
+            advanced_report = setup_advanced_morphs()
+            if steps:
+                if advanced_report.get("decal_materials"):
+                    steps.note("advanced morphs: %d decal material(s) blended, no shadow"
+                               % advanced_report["decal_materials"])
+                if advanced_report.get("spin", {}).get("drivers"):
+                    steps.note("advanced morphs: the @_@ eye manga turns")
+                if advanced_report.get("highlights", {}).get("drivers"):
+                    steps.note("advanced morphs: the eye highlights are driven")
 
         # 为选中模型加上 shader 手册里说的那个 outline 几何节点
         #
