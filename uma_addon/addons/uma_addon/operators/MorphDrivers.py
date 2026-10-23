@@ -451,6 +451,38 @@ def build_tear_scroll(roots=None):
                 variable.targets[0].id = root
                 variable.targets[0].data_path = '["%s"]' % TEAR_SCROLL_PROPERTY
                 report["drivers"] += 1
+            # The highlights' *size* is the threshold, not their UV: the game cuts them at `_Limit` (and scales
+            # them by each layer's intensity), so lowering the threshold grows them. The threshold nodes are the
+            # GREATER_THAN nodes fed by a highlight map - `Hi_Limit` sets the level and `Hi_Throb` wobbles it, so
+            # the shape can breathe while the eye stays teary.
+            for node in tree.nodes:
+                if node.type != "MATH" or node.operation != "GREATER_THAN":
+                    continue
+                source = node.inputs[0].links[0].from_node if node.inputs[0].links else None
+                if source is None or source.type != "TEX_IMAGE" or source.image is None:
+                    continue
+                if "eyehi" not in source.image.name.lower():
+                    continue
+                for socket_index in (1, 2):
+                    if socket_index >= len(node.inputs):
+                        continue
+                    path = 'nodes["%s"].inputs[%d].default_value' % (node.name, socket_index)
+                    if tree.animation_data is not None:
+                        for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
+                            tree.animation_data.drivers.remove(curve)
+                    driver = node.inputs[socket_index].driver_add("default_value").driver
+                    driver.type = "SCRIPTED"
+                    driver.expression = "limit + throb * sin(frame * rate)"
+                    for name, prop in (("limit", HIGHLIGHT_LIMIT_PROPERTY),
+                                       ("throb", HIGHLIGHT_THROB_PROPERTY),
+                                       ("rate", HIGHLIGHT_JITTER_RATE_PROPERTY)):
+                        variable = driver.variables.new()
+                        variable.name = name
+                        variable.type = "SINGLE_PROP"
+                        variable.targets[0].id_type = "OBJECT"
+                        variable.targets[0].id = root
+                        variable.targets[0].data_path = '["%s"]' % prop
+                    report["drivers"] += 1
             report["materials"] += 1
         root.update_tag()
         if armature := _armature_of(root):
@@ -465,6 +497,11 @@ def build_tear_scroll(roots=None):
 HIGHLIGHT_SWIRL_PROPERTY = "Hi_Swirl"
 HIGHLIGHT_JITTER_PROPERTY = "Hi_Jitter"
 HIGHLIGHT_JITTER_RATE_PROPERTY = "Hi_Jitter_Rate"
+
+#: The threshold the highlight maps are cut at - the game's `_Limit`. Lower makes the highlights bigger, which is
+#: what "teary eyed" looks like; `_High_Throb` wobbles it so the shape breathes.
+HIGHLIGHT_LIMIT_PROPERTY = "Hi_Limit"
+HIGHLIGHT_THROB_PROPERTY = "Hi_Throb"
 
 
 def build_highlights(roots=None):
@@ -499,6 +536,10 @@ def build_highlights(roots=None):
                          "Tremble of the eye highlights, in radians")
         _ensure_property(root, HIGHLIGHT_JITTER_RATE_PROPERTY, 0.5, 0.0, 3.0,
                          "How fast the eye highlights tremble (radians per frame, scaled)")
+        _ensure_property(root, HIGHLIGHT_LIMIT_PROPERTY, 0.5, 0.0, 1.0,
+                         "Threshold the highlights are cut at - lower is bigger. 0.5 is the eye's normal state")
+        _ensure_property(root, HIGHLIGHT_THROB_PROPERTY, 0.0, 0.0, 0.3,
+                         "Wobble of that threshold, so the highlight breathes")
         for material, nodes in materials:
             tree = material.node_tree
             for index, rotate in enumerate(nodes):
