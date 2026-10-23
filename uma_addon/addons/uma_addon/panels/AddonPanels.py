@@ -432,11 +432,16 @@ DEPLOY_LABELS = (
 TEAR_CARD_PREFIXES = ("Tear_Stream_", "Tear_Pool_", "TearDrop")
 
 
-def _matching_key(keys, names):
-    """The first of `names` present in a shape-key collection, or None."""
+def _matching_key(key_blocks, names):
+    """The first of `names` present in a shape-key collection, or None.
+
+    `key_blocks`, not the Key datablock: `name in shape_keys` is False for every name, so passing the wrong one
+    lists nothing and looks exactly like a model with no morphs.
+    """
     for name in names:
-        if name in keys:
-            return keys[name]
+        block = key_blocks.get(name)
+        if block is not None:
+            return block
     return None
 
 
@@ -514,7 +519,9 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         found = False
         drawn = set()
         for mesh in meshes:
-            keys = mesh.data.shape_keys
+            # `key_blocks`, not the Key datablock: `"Name" in shape_keys` is false for every name, which is a
+            # silent way to list nothing at all
+            keys = mesh.data.shape_keys.key_blocks
             for spellings, label in DEPLOY_LABELS:
                 block = _matching_key(keys, spellings)
                 if block is None or block.name in drawn:
