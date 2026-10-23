@@ -347,16 +347,45 @@ class ControllerPanel(BasePanel, bpy.types.Panel):
 
 
 def _uma_root_of(context):
-    """The uma this panel acts on: the active object's root empty, or the only one in the scene."""
-    active = getattr(context, "active_object", None)
-    if active is not None:
-        if getattr(active, "mmd_type", "") == "ROOT":
-            return active
-        for parent in active.parent_recursive:
-            if getattr(parent, "mmd_type", "") == "ROOT":
-                return parent
-    roots = [obj for obj in context.scene.objects if getattr(obj, "mmd_type", "") == "ROOT"]
+    """The character this panel acts on: the top of the parent chain of anything selected.
+
+    This borrows the robust resolution the shader-control panel uses (`operators/UmaShaderControl.py`,
+    `root_object` and `panel_character`): mmd_tools imports a model as a root empty with the armature and the
+    meshes under it, so selecting *any* of those has to resolve to the same character. Keying off the active
+    object alone is what made the Morphs panel say "select a uma" while the user had her mesh selected - Blender
+    keeps an active object after a deselect, and an active object is not necessarily a selected one.
+    """
+
+    def top_of(obj):
+        top = obj
+        seen = set()
+        while top is not None and top.parent is not None and top.name not in seen:
+            seen.add(top.name)
+            top = top.parent
+        return top
+
+    selected = [obj for obj in getattr(context, "selected_objects", []) if obj is not None]
+    view_layer = getattr(context, "view_layer", None)
+    active = getattr(getattr(view_layer, "objects", None), "active", None)
+    if active is None:
+        active = getattr(context, "active_object", None)
+    ordered = ([active] if active is not None and active not in selected else []) + selected
+    for obj in ordered:
+        root = top_of(obj)
+        if _is_uma_root(root):
+            return root
+    roots = [obj for obj in context.scene.objects if _is_uma_root(obj)]
     return roots[0] if len(roots) == 1 else None
+
+
+def _is_uma_root(obj):
+    """Whether an object can stand for a character: an mmd root empty, or anything shape keys hang under."""
+    if obj is None:
+        return False
+    if getattr(obj, "mmd_type", "") == "ROOT" or getattr(obj, "mmd_root", None) is not None:
+        return True
+    return any(child.type == "MESH" and getattr(child.data, "shape_keys", None) is not None
+               for child in obj.children_recursive)
 
 
 def _uma_mesh_of(root):
@@ -384,16 +413,35 @@ def _uma_meshes_of(root):
     return meshes
 
 
-#: The shape keys the advanced morphs add, and how the panel labels them. The eye manga are listed by the face
-#: they draw rather than by their key name, because the face is the thing a user is looking for.
+#: The shape keys the advanced morphs add, and how the panel labels them - new spelling first, old second.
+#:
+#: The exporter names its morphs `<feature>_<what it does>_<side>` (`Manga_Spin_L`, `Tear_Static_L`, `Cheek_Blush`,
+#: `Tear_Stream_L`). Before 2.34 they were the game's own spelling - the emoticons `@_@_L`, `✦_✦_L`, `>_<_L`, `o_o_L`,
+#: `Tear_L`/`Tear_R`, `Blush`, `TearDrop1_L` - and models exported then are still in people's projects, so both
+#: spellings are looked for everywhere a name is matched.
 DEPLOY_LABELS = (
-    ("Blush", "Blush"),
-    ("@_@_L", "@_@ left"), ("@_@_R", "@_@ right"),
-    ("✦_✦_L", "✦_✦ left"), ("✦_✦_R", "✦_✦ right"),
-    (">_<_L", ">_< left"), (">_<_R", ">_< right"),
-    ("o_o_L", "o_o left"), ("o_o_R", "o_o right"),
-    ("Tear_L", "Static tears left"), ("Tear_R", "Static tears right"),
+    (("Cheek_Blush", "Blush"), "Blush"),
+    (("Manga_Spin_L", "@_@_L"), "@_@ left"), (("Manga_Spin_R", "@_@_R"), "@_@ right"),
+    (("Manga_Star_L", "✦_✦_L"), "✦_✦ left"), (("Manga_Star_R", "✦_✦_R"), "✦_✦ right"),
+    (("Manga_Shut_L", ">_<_L"), ">_< left"), (("Manga_Shut_R", ">_<_R"), ">_< right"),
+    (("Manga_Wide_L", "o_o_L"), "o_o left"), (("Manga_Wide_R", "o_o_R"), "o_o right"),
+    (("Tear_Static_L", "Tear_L"), "Static tears left"), (("Tear_Static_R", "Tear_R"), "Static tears right"),
 )
+
+#: The prefixes an *animated* tear card's deploy key is found under, new spelling first.
+TEAR_CARD_PREFIXES = ("Tear_Stream_", "Tear_Pool_", "TearDrop")
+
+
+def _matching_key(keys, names):
+    """The first of `names` present in a shape-key collection, or None."""
+    for name in names:
+        if name in keys:
+            return keys[name]
+    return None
+
+
+def _is_tear_card(name):
+    return name.startswith(TEAR_CARD_PREFIXES) and "_roll" not in name and "_Sheet" not in name and "_scr" not in name
 
 
 #: The eye-highlight knobs on the root empty, made by `operators/MorphDrivers.build_highlights`. They are
@@ -467,17 +515,17 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         drawn = set()
         for mesh in meshes:
             keys = mesh.data.shape_keys
-            for name, label in DEPLOY_LABELS:
-                block = keys.key_blocks.get(name)
-                if block is None or name in drawn:
+            for spellings, label in DEPLOY_LABELS:
+                block = _matching_key(keys, spellings)
+                if block is None or block.name in drawn:
                     continue
                 box.prop(block, "value", text=label, slider=True)
-                drawn.add(name)
+                drawn.add(block.name)
                 found = True
         # morphs whose name marks them as driven rather than hand-set are left out of the sliders - a value the
         # user sets by hand would be overwritten by the driver on the next frame
         tears = [(mesh, block) for mesh in meshes for block in mesh.data.shape_keys.key_blocks
-                 if block.name.startswith("TearDrop") and block.name not in drawn]
+                 if _is_tear_card(block.name) and block.name not in drawn]
         if tears:
             column = box.column(align=True)
             column.label(text="Animated tears")

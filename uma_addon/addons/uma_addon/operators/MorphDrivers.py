@@ -585,19 +585,23 @@ def report_export(roots=None):
         for bind in parse_object_morphs(comment):
             report["morphs"] += 1
             report["parts"] += len(bind.get("objects", []))
+        # both spellings: `<feature>_<what it does>_<side>` is the current exporter, the emoticons and `Tear_L`
+        # are what models exported before 2.34 carry, and those are still in people's projects
         mesh = None
         for child in root.children_recursive:
-            if child.type == "MESH":
+            if child.type == "MESH" and child.data.shape_keys is not None:
                 mesh = child
                 break
-        if mesh is None or mesh.data.shape_keys is None:
-            report["notes"].append("%s: no shape keys on the mesh" % root.name)
+        if mesh is None:
+            report["notes"].append("%s: no mesh with shape keys" % root.name)
             continue
         keys = mesh.data.shape_keys.key_blocks
-        for name in ("Blush", "Tear_L", "Tear_R"):
+        for name in ("Cheek_Blush", "Blush", "Tear_Static_L", "Tear_Static_R", "Tear_L", "Tear_R"):
             if name in keys:
                 report["deploy"].append(name)
-        report["deploy"].extend(name for name in keys.keys() if name.startswith("Manga_"))
+        for name in keys.keys():
+            if name.startswith(("Manga_", "@_@", "✦_✦", ">_<", "o_o", "Tear_Stream_", "Tear_Pool_", "TearDrop")):
+                report["deploy"].append(name)
         if not report["deploy"]:
             report["notes"].append("%s: the mesh carries no deploy morphs" % root.name)
     return report
