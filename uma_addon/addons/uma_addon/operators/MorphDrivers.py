@@ -177,6 +177,41 @@ def _roots(roots=None):
     return [obj for obj in bpy.data.objects if getattr(obj, "mmd_type", "") == "ROOT"]
 
 
+def _character_materials(root):
+    """The materials this character's own meshes use - the scope every driver build has to work in.
+
+    Every builder used to take `bpy.data.materials` whole and then point its drivers at the root it was currently
+    iterating (`variable.targets[0].id = root`). In a file with two characters both passes matched both characters'
+    materials - they are named the same, and `mmd_tools` only disambiguates with a `.001` suffix - so the *last*
+    root iterated ended up owning every decal driver in the file, and the first character's decals followed the
+    second character's sliders. A driver has exactly one target, so the honest answer is a per-character scope:
+    this character's meshes, and a material is claimed by the first character that uses it (the caller reports it
+    when a later one needs it too).
+    """
+    found = []
+    seen = set()
+    for obj in root.children_recursive:
+        slots = getattr(obj, "material_slots", None)
+        if not slots:
+            continue
+        for slot in slots:
+            material = slot.material
+            if material is None or material in seen:
+                continue
+            seen.add(material)
+            found.append(material)
+    return found
+
+
+def _claim(candidates, claimed):
+    """Drop the materials another character already hooked, and claim the rest."""
+    if claimed is None:
+        return list(candidates)
+    fresh = [material for material in candidates if material not in claimed]
+    claimed.update(fresh)
+    return fresh
+
+
 def _material_comments():
     """Every material's comment, by material, for the `morph=` and `blend=` tokens."""
     found = {}
@@ -249,7 +284,7 @@ def _texture_vector_inputs(material):
     return [node for node in tree.nodes if node.type == "TEX_IMAGE" and node.inputs.get("Vector") is not None]
 
 
-def build_spin(roots=None):
+def build_spin(roots=None, claimed=None):
     """Make the `@_@` decal turn, the way the game does it: its texture is turned, the quad is not.
 
     mmd_tools *imports* the exporter's UV morphs (`mmd_root.uv_morphs`, and the View/Apply UV Morph buttons can
@@ -262,9 +297,10 @@ def build_spin(roots=None):
     Idempotent: a second run reuses the node and replaces the driver rather than stacking a second turn on top.
     """
     report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
+    claimed = set() if claimed is None else claimed
     for root in _roots(roots):
-        materials = [m for m in bpy.data.materials
-                     if m.name == SPIN_MATERIAL or m.name.startswith(SPIN_MATERIAL + ".")]
+        materials = _claim([m for m in _character_materials(root)
+                            if m.name == SPIN_MATERIAL or m.name.startswith(SPIN_MATERIAL + ".")], claimed)
         if not materials:
             continue
         _ensure_property(root, SPIN_SPEED_PROPERTY, 0.5, 0.0, 20.0,
@@ -351,11 +387,19 @@ def setup_advanced_morphs(roots=None):
     Kept apart from the Shading run so it can be done on its own - a model that is never shaded still gets a
     turning `@_@` - and called from Shading only when the scene's `advanced_morphs` switch is on.
     """
-    report = {"tag": TAG, "spin": build_spin(roots), "tear_scroll": build_tear_scroll(roots), "highlights": build_highlights(roots), "decal_materials": 0}
+    report = {"tag": TAG, "spin": None, "tear_scroll": None, "highlights": None, "decal_materials": 0}
+    # one claim set for the whole setup: a material can only follow one character, so the first character that
+    # uses it hooks it and a later one that shares it is left alone (rather than silently stealing the driver,
+    # which is what taking `bpy.data.materials` per character used to do)
+    claimed = set()
+    report["spin"] = build_spin(roots, claimed=claimed)
+    report["tear_scroll"] = build_tear_scroll(roots, claimed=claimed)
+    report["highlights"] = build_highlights(roots, claimed=claimed)
     for root in _roots(roots):
         names = decal_materials([root])
-        materials = [m for m in bpy.data.materials if any(
-            m.name == name or m.name.startswith(name + ".") for name in names)]
+        scoped = set(_character_materials(root))
+        materials = [m for m in bpy.data.materials
+                     if m in scoped and any(m.name == name or m.name.startswith(name + ".") for name in names)]
         for material in materials:
             material.surface_render_method = "BLENDED"
             material.use_transparent_shadow = True
@@ -390,7 +434,7 @@ def _grid_from_comment(comment):
     return None
 
 
-def build_tear_scroll(roots=None):
+def build_tear_scroll(roots=None, claimed=None):
     """Roll the tear sprite sheets the way the game does: the texture moves a sheet frame at a time.
 
     The pmx carries the roll as UV morphs (`_scrN`), which Blender cannot play, so the material gets a Mapping
@@ -401,12 +445,15 @@ def build_tear_scroll(roots=None):
     Only materials whose comment carries the grid are touched; the static tear decal has no grid and stays put.
     """
     report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
+    claimed = set() if claimed is None else claimed
     for root in _roots(roots):
-        materials = []
-        for material, comment in _material_comments().items():
-            grid = _grid_from_comment(comment)
-            if grid is not None:
-                materials.append((material, grid))
+        scoped = set(_character_materials(root))
+        found = [(material, _grid_from_comment(comment))
+                 for material, comment in _material_comments().items()
+                 if material in scoped]
+        found = [(material, grid) for material, grid in found if grid is not None]
+        keep = set(_claim([material for material, _grid in found], claimed))
+        materials = [(material, grid) for material, grid in found if material in keep]
         if not materials:
             continue
         _ensure_property(root, TEAR_SCROLL_PROPERTY, 1.0, 0.0, 30.0,
@@ -506,7 +553,7 @@ HIGHLIGHT_LIMIT_PROPERTY = "Hi_Limit"
 HIGHLIGHT_THROB_PROPERTY = "Hi_Throb"
 
 
-def build_highlights(roots=None):
+def build_highlights(roots=None, claimed=None):
     """Drive the highlight rotation the shader libraries carry, from the character's own properties.
 
     The eye masters in both shader libraries have a rotate-about-the-centre node per highlight map (`UMA Hi N`,
@@ -519,16 +566,20 @@ def build_highlights(roots=None):
     which is a spin, not the wet-eye tremor the game shows.
     """
     report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
+    claimed = set() if claimed is None else claimed
     for root in _roots(roots):
-        materials = []
-        for material in bpy.data.materials:
+        scoped = _character_materials(root)
+        candidates = []
+        for material in scoped:
             tree = material.node_tree
             if tree is None:
                 continue
             nodes = [node for node in tree.nodes
                      if node.type == "VECTOR_ROTATE" and node.label and node.label.startswith("UMA Hi")]
             if nodes:
-                materials.append((material, nodes))
+                candidates.append((material, nodes))
+        keep = set(_claim([material for material, _nodes in candidates], claimed))
+        materials = [(material, nodes) for material, nodes in candidates if material in keep]
         if not materials:
             report["notes"].append("%s: no UMA Hi nodes - run Shading with a patched library" % root.name)
             continue
