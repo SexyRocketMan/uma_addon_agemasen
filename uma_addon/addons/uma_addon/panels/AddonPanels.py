@@ -437,8 +437,7 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         box.label(text="Animated decals", icon='PLAY')
         for prop, label in (("Spin_Speed", "Spin of @_@ (turns/s)"),
                             ("Spin", "Spin offset (turns)"),
-                            ("Tear_Scroll", "Tear sheet (frames/s)"),
-                            ("Tear_Roll", "Tear card roll (1 = game rate)")):
+                            ("Tear_Scroll", "Tear sheet (frames/s)")):
             if prop in root:
                 box.prop(root, '["%s"]' % prop, text=label)
             else:
@@ -475,10 +474,10 @@ class MorphPanel(BasePanel, bpy.types.Panel):
                 box.prop(block, "value", text=label, slider=True)
                 drawn.add(name)
                 found = True
-        # `_roll*` keys are driven by Tear_Roll, so they are not offered as manual sliders - a hand-set value would
-        # simply be overwritten by the driver on the next frame
+        # morphs whose name marks them as driven rather than hand-set are left out of the sliders - a value the
+        # user sets by hand would be overwritten by the driver on the next frame
         tears = [(mesh, block) for mesh in meshes for block in mesh.data.shape_keys.key_blocks
-                 if block.name.startswith("TearDrop") and "_roll" not in block.name and block.name not in drawn]
+                 if block.name.startswith("TearDrop") and block.name not in drawn]
         if tears:
             column = box.column(align=True)
             column.label(text="Animated tears")

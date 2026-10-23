@@ -40,17 +40,13 @@ except ImportError:  # pragma: no cover - only when that file is deleted
 # shading pass does not build anything for them - what it does need from that module is which materials belong
 # to those parts, because a decal must not be shaded like a body surface.
 try:
-    from .MorphDrivers import (SPIN_PROPERTY, build_spin, build_tear_roll, decal_materials, report_export,
-                               setup_advanced_morphs)
+    from .MorphDrivers import SPIN_PROPERTY, build_spin, decal_materials, report_export, setup_advanced_morphs
 except ImportError:  # pragma: no cover - only when that file is deleted
     SPIN_PROPERTY = "Spin"
     build_spin = None
-    build_tear_roll = None
     decal_materials = None
     report_export = None
     setup_advanced_morphs = None
-
-tear_roll_hook = build_tear_roll
 
 # The world-light patch and the sun aiming (operators/WorldLight.py). Optional in the same way the control is: the
 # add-on still shades if the file is gone, it just leaves upstream's world-light option as it ships.
@@ -866,24 +862,5 @@ class ApplyShader(bpy.types.Operator):
             # The bar is closed by `execute`'s `finally` (`Progress.finish_running`), so this last step is only the
             # timing - the `timings:` line is printed when the run is closed, on every path out.
             steps.mark("the face-normal transfer")
-
-        # The advanced morphs ran at the top of this pass, *before* the face was separated into its own object, and
-        # a separated piece gets a copy of the shape-key datablock rather than the original - so any key driver on
-        # it is left behind on the piece that kept the original. The tear card's roll is a shape-key driver, and the
-        # card ends up on the body while the face keeps the eye and mouth morphs, so the hookup is repeated here by
-        # name. It is cheap (shape-key drivers only) and idempotent, and it puts the roll on whichever piece ended
-        # up with the keys.
-        if advanced and tear_roll_hook is not None:
-            try:
-                hook_report = tear_roll_hook()
-                for note in hook_report.get("notes", []):
-                    print("[uma_addon] %s: %s" % (hook_report.get("tag"), note))
-                if hook_report.get("cards"):
-                    steps and steps.note("advanced morphs: the tear card's roll re-hooked after the face step "
-                                         "(%d card(s), %d driver(s))"
-                                         % (hook_report["cards"], hook_report["drivers"]))
-            except Exception as error:  # noqa: BLE001 - never take the shading run down
-                print("[uma_addon] re-hooking the tear roll after the face step failed (%s: %s)"
-                      % (type(error).__name__, error))
         self.report({'INFO'}, "Uma shader applied")
         return {'FINISHED'}
