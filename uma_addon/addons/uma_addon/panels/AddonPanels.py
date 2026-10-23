@@ -419,7 +419,8 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         box.label(text="Animated decals", icon='PLAY')
         for prop, label in (("Spin_Speed", "Spin of @_@ (turns/s)"),
                             ("Spin", "Spin offset (turns)"),
-                            ("Tear_Scroll", "Tear sheet (frames/s)")):
+                            ("Tear_Scroll", "Tear sheet (frames/s)"),
+                            ("Tear_Roll", "Tear card roll (1 = game rate)")):
             if prop in root:
                 box.prop(root, '["%s"]' % prop, text=label)
             else:
