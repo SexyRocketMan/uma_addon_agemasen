@@ -326,14 +326,13 @@ def setup_advanced_morphs(roots=None):
     Kept apart from the Shading run so it can be done on its own - a model that is never shaded still gets a
     turning `@_@` - and called from Shading only when the scene's `advanced_morphs` switch is on.
     """
-    report = {"tag": TAG, "spin": None, "tear_scroll": None, "highlights": None, "decal_materials": 0}
+    report = {"tag": TAG, "spin": None, "tear_scroll": None, "decal_materials": 0}
     # one claim set for the whole setup: a material can only follow one character, so the first character that
     # uses it hooks it and a later one that shares it is left alone (rather than silently stealing the driver,
     # which is what taking `bpy.data.materials` per character used to do)
     claimed = set()
     report["spin"] = build_spin(roots, claimed=claimed)
     report["tear_scroll"] = build_tear_scroll(roots, claimed=claimed)
-    report["highlights"] = build_highlights(roots, claimed=claimed)
     for root in _roots(roots):
         names = decal_materials([root])
         scoped = set(_character_materials(root))
@@ -441,38 +440,6 @@ def build_tear_scroll(roots=None, claimed=None):
                 variable.targets[0].id = root
                 variable.targets[0].data_path = '["%s"]' % TEAR_SCROLL_PROPERTY
                 report["drivers"] += 1
-            # The highlights' *size* is the threshold, not their UV: the game cuts them at `_Limit` (and scales
-            # them by each layer's intensity), so lowering the threshold grows them. The threshold nodes are the
-            # GREATER_THAN nodes fed by a highlight map - `Hi_Limit` sets the level and `Hi_Throb` wobbles it, so
-            # the shape can breathe while the eye stays teary.
-            for node in tree.nodes:
-                if node.type != "MATH" or node.operation != "GREATER_THAN":
-                    continue
-                source = node.inputs[0].links[0].from_node if node.inputs[0].links else None
-                if source is None or source.type != "TEX_IMAGE" or source.image is None:
-                    continue
-                if "eyehi" not in source.image.name.lower():
-                    continue
-                for socket_index in (1, 2):
-                    if socket_index >= len(node.inputs):
-                        continue
-                    path = 'nodes["%s"].inputs[%d].default_value' % (node.name, socket_index)
-                    if tree.animation_data is not None:
-                        for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
-                            tree.animation_data.drivers.remove(curve)
-                    driver = node.inputs[socket_index].driver_add("default_value").driver
-                    driver.type = "SCRIPTED"
-                    driver.expression = "limit + throb * sin(frame * rate)"
-                    for name, prop in (("limit", HIGHLIGHT_LIMIT_PROPERTY),
-                                       ("throb", HIGHLIGHT_THROB_PROPERTY),
-                                       ("rate", HIGHLIGHT_JITTER_RATE_PROPERTY)):
-                        variable = driver.variables.new()
-                        variable.name = name
-                        variable.type = "SINGLE_PROP"
-                        variable.targets[0].id_type = "OBJECT"
-                        variable.targets[0].id = root
-                        variable.targets[0].data_path = '["%s"]' % prop
-                    report["drivers"] += 1
             report["materials"] += 1
         root.update_tag()
         if armature := _armature_of(root):
@@ -481,88 +448,6 @@ def build_tear_scroll(roots=None, claimed=None):
     return report
 
 
-#: The highlight motion, as properties on the character's root empty - the same route every other advanced
-#: morph's knobs take. `Hi_Swirl` is a steady turn (radians per second), `Hi_Jitter` a tremble (radians) and
-#: `Hi_Jitter_Rate` how fast that tremble runs (radians per frame at its own scale).
-HIGHLIGHT_SWIRL_PROPERTY = "Hi_Swirl"
-HIGHLIGHT_JITTER_PROPERTY = "Hi_Jitter"
-HIGHLIGHT_JITTER_RATE_PROPERTY = "Hi_Jitter_Rate"
-
-#: The threshold the highlight maps are cut at - the game's `_Limit`. Lower makes the highlights bigger, which is
-#: what "teary eyed" looks like; `_High_Throb` wobbles it so the shape breathes.
-HIGHLIGHT_LIMIT_PROPERTY = "Hi_Limit"
-HIGHLIGHT_THROB_PROPERTY = "Hi_Throb"
-
-
-def build_highlights(roots=None, claimed=None):
-    """Drive the highlight rotation the shader libraries carry, from the character's own properties.
-
-    The eye masters in both shader libraries have a rotate-about-the-centre node per highlight map (`UMA Hi N`,
-    the game's own maths - see docs/UMA_EYE_SHADER.md in the exporter repository), but they carry no drivers, so
-    on their own the highlights sit still. This is the motion, and it is deliberately *not* hardcoded in the
-    library: three properties on the root empty shape it, so a shot can hold the highlights still, tremble them,
-    or turn them at any rate without re-editing a shader.
-
-    A steady turn plus a tremble, not one expression: the first pass swept all three layers round together,
-    which is a spin, not the wet-eye tremor the game shows.
-    """
-    report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
-    claimed = set() if claimed is None else claimed
-    for root in _roots(roots):
-        scoped = _character_materials(root)
-        candidates = []
-        for material in scoped:
-            tree = material.node_tree
-            if tree is None:
-                continue
-            nodes = [node for node in tree.nodes
-                     if node.type == "VECTOR_ROTATE" and node.label and node.label.startswith("UMA Hi")]
-            if nodes:
-                candidates.append((material, nodes))
-        keep = set(_claim([material for material, _nodes in candidates], claimed))
-        materials = [(material, nodes) for material, nodes in candidates if material in keep]
-        if not materials:
-            report["notes"].append("%s: no UMA Hi nodes - run Shading with a patched library" % root.name)
-            continue
-        _ensure_property(root, HIGHLIGHT_SWIRL_PROPERTY, 0.0, -6.0, 6.0,
-                         "Steady turn of the eye highlights, in radians per second. 0 holds them still")
-        _ensure_property(root, HIGHLIGHT_JITTER_PROPERTY, 0.03, 0.0, 0.6,
-                         "Tremble of the eye highlights, in radians")
-        _ensure_property(root, HIGHLIGHT_JITTER_RATE_PROPERTY, 0.5, 0.0, 3.0,
-                         "How fast the eye highlights tremble (radians per frame, scaled)")
-        _ensure_property(root, HIGHLIGHT_LIMIT_PROPERTY, 0.5, 0.0, 1.0,
-                         "Threshold the highlights are cut at - lower is bigger. 0.5 is the eye's normal state")
-        _ensure_property(root, HIGHLIGHT_THROB_PROPERTY, 0.0, 0.0, 0.3,
-                         "Wobble of that threshold, so the highlight breathes")
-        for material, nodes in materials:
-            tree = material.node_tree
-            for index, rotate in enumerate(nodes):
-                # each layer gets its own phase, so the three highlights never tremble in lockstep
-                phase = index * 2.1
-                path = 'nodes["%s"].inputs["Angle"].default_value' % rotate.name
-                if tree.animation_data is not None:
-                    for curve in [c for c in tree.animation_data.drivers if c.data_path == path]:
-                        tree.animation_data.drivers.remove(curve)
-                driver = rotate.inputs["Angle"].driver_add("default_value").driver
-                driver.type = "SCRIPTED"
-                driver.expression = (
-                    "swirl * frame / 24.0 + jitter * sin(frame * rate + %.2f) + jitter * 0.35 * sin(frame * rate * 2.7 + %.2f)" % (phase, phase))
-                for name, prop in (("swirl", HIGHLIGHT_SWIRL_PROPERTY),
-                                   ("jitter", HIGHLIGHT_JITTER_PROPERTY),
-                                   ("rate", HIGHLIGHT_JITTER_RATE_PROPERTY)):
-                    variable = driver.variables.new()
-                    variable.name = name
-                    variable.type = "SINGLE_PROP"
-                    variable.targets[0].id_type = "OBJECT"
-                    variable.targets[0].id = root
-                    variable.targets[0].data_path = '["%s"]' % prop
-                report["drivers"] += 1
-            report["materials"] += 1
-        root.update_tag()
-        if armature := _armature_of(root):
-            armature.update_tag()
-        bpy.context.view_layer.update()
-    return report
 
 
 def report_export(roots=None):

@@ -670,7 +670,7 @@ class ApplyShader(bpy.types.Operator):
         # setup - the decal materials' blend and shadow behaviour and the @_@ turn do not need a shader at all.
         # The switch under the shader chooser runs it as part of a Shading pass, which is what most users want.
         #
-        # It runs *after* the materials are copied, not before: `build_highlights` drives the `UMA Hi N` rotate
+        # It runs *after* the materials are copied, not before: the advanced-morph step drives the `UMA Hi N` rotate
         # nodes the shader library brings, and on a model that has not been shaded yet those nodes do not exist, so
         # a first run created the `Hi_*` properties and then found no node to drive - the highlights only worked
         # after a second Shading pass. The decal list above is computed first and stays first, because it decides

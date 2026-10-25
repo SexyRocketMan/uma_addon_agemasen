@@ -449,29 +449,14 @@ def _is_tear_card(name):
     return name.startswith(TEAR_CARD_PREFIXES) and "_roll" not in name and "_Sheet" not in name and "_scr" not in name
 
 
-#: The eye-highlight knobs on the root empty, made by `operators/MorphDrivers.build_highlights`. They are
-#: properties rather than shape keys because they drive shader node values: `Hi_Limit` is the threshold the
-#: highlight maps are cut at (lower makes them bigger, which is what a teary eye looks like), `Hi_Throb` wobbles
-#: it, and the three below shape the tremble. Naming follows the properties so the panel and the object agree.
-HIGHLIGHT_LABELS = (
-    ("Hi_Limit", "Cut threshold (lower = bigger)"),
-    ("Hi_Throb", "Threshold wobble"),
-    ("Hi_Swirl", "Turn (rad/s)"),
-    ("Hi_Jitter", "Tremble (rad)"),
-    ("Hi_Jitter_Rate", "Tremble rate"),
-)
-
-
 @reg_order(4)
 class MorphPanel(BasePanel, bpy.types.Panel):
-    """The advanced morphs: the deploy keys, the two clocks that drive the animated decals, and the eye
-    highlights.
+    """The advanced morphs: the deploy keys and the two clocks that drive the animated decals.
 
     The animated parts are not shape keys - the @_@ turn and the tear sheets are texture motion in the
     material, driven by properties on the root empty (see operators/MorphDrivers.py) - so they are shown here
     next to the keys rather than only in the object's custom properties, which is where they used to live. The
-    eye highlights are the same arrangement one layer deeper: their size is a shader threshold, not a texture
-    offset, so `Hi_Limit` and `Hi_Throb` sit beside the clocks that drive the decals.
+    eye highlights used to sit here too; they animate themselves now, inside the shader library's own graph.
     """
 
     bl_label = "Morphs"
@@ -496,16 +481,6 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             else:
                 box.label(text="%s: run Set Up Advanced Morphs" % label, icon='ERROR')
 
-        box = layout.box()
-        box.label(text="Eye highlights", icon='MATERIAL')
-        # one missing property is worth showing on its own; all five missing means the step was never run, so
-        # say that once instead of five times
-        present = [(prop, label) for prop, label in HIGHLIGHT_LABELS if prop in root]
-        if present:
-            for prop, label in present:
-                box.prop(root, '["%s"]' % prop, text=label)
-        else:
-            box.label(text="No highlight drivers: run Set Up Advanced Morphs", icon='INFO')
 
         # the morphs are spread over every mesh under the root once a shading run has separated the face, so the
         # rows come from all of them - the tear card, for one, stays on the body while the eye and mouth morphs
