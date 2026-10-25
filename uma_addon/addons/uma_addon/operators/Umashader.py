@@ -26,10 +26,11 @@ from . import ShaderManifest
 # be removed on its own; the panel still draws and Shading still runs without it. Same for the face-normal step.
 try:
     from .UmaShaderControl import hook as hook_shader_control
-    from .UmaShaderControl import character_objects, TAG as SHADER_CONTROL_TAG
+    from .UmaShaderControl import character_objects, verify as verify_shader_control, TAG as SHADER_CONTROL_TAG
 except ImportError:  # pragma: no cover - only when that file is deleted
     hook_shader_control = None
     character_objects = None
+    verify_shader_control = None
     SHADER_CONTROL_TAG = "look-0"
 
 try:
@@ -677,6 +678,8 @@ class ApplyShader(bpy.types.Operator):
         advanced = bool(getattr(getattr(context.scene, "uma_scene", None), "advanced_morphs", True))
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
+        # per-slot problems that used to abort the run; they skip the slot and are summarised at the end
+        problems_seen = []
         for index, (mesh, slot) in enumerate(touched, start=1):
             old_mat = slot.material
             if not old_mat:
@@ -696,8 +699,14 @@ class ApplyShader(bpy.types.Operator):
                 img_node = next((n for n in old_mat.node_tree.nodes if n.name in source_nodes and n.image), None) \
                     or next((n for n in old_mat.node_tree.nodes if n.name in source_nodes), None)
                 if img_node is None or img_node.image is None:
-                    self.report({'ERROR'}, f"Cannot find a valid image node in material {old_mat.name} to determine texture path")
-                    return {'CANCELLED'}
+                    # skip *this slot* and carry on: a `return` here aborted the whole run mid-loop, leaving the
+                    # slots before it already re-materialed and the ones after it untouched - a half-shaded
+                    # character with no way to tell which half. The rest of the character is still shadeable.
+                    problem = ("%s: no source image node to derive the texture path from; that material is left "
+                               "as it was" % old_mat.name)
+                    problems_seen.append(problem)
+                    self.report({'WARNING'}, problem)
+                    continue
                 img_path = bpy.path.abspath(img_node.image.filepath)
                 tex_dir = os.path.dirname(img_path)
                 tex_diff = os.path.basename(img_path)
@@ -706,10 +715,12 @@ class ApplyShader(bpy.types.Operator):
                 role = rule.get("material")
                 uma_shader = masters.get(role)
                 if uma_shader is None:
-                    self.report({'ERROR'}, "the %s library carries no %r material (%s)"
-                                % (manifest["blend"], role,
-                                   (manifest.get("materials") or {}).get(role)))
-                    return {'CANCELLED'}
+                    problem = ("%s: the %s library carries no %r material (%s); that slot is left as it was"
+                               % (old_mat.name, manifest["blend"], role,
+                                  (manifest.get("materials") or {}).get(role)))
+                    problems_seen.append(problem)
+                    self.report({'WARNING'}, problem)
+                    continue
 
                 # 对材质进行深拷贝并替换
                 #
@@ -888,5 +899,35 @@ class ApplyShader(bpy.types.Operator):
             # The bar is closed by `execute`'s `finally` (`Progress.finish_running`), so this last step is only the
             # timing - the `timings:` line is printed when the run is closed, on every path out.
             steps.mark("the face-normal transfer")
+
+        # Slots that were skipped rather than aborting the run, said once at the end where they cannot be missed.
+        if problems_seen:
+            self.report({'WARNING'}, "%d material slot(s) were left as they were: %s"
+                        % (len(problems_seen), "; ".join(problems_seen)))
+            for problem in problems_seen:
+                print("[uma_addon] shading: %s" % problem)
+
+        # The shader control's own verification, re-run after the face step. The control resolves a value as
+        # `local if local >= 0 else glob`, so a variable that no longer resolves - a root empty replaced by the
+        # separation, a property deleted - evaluates to 0.0 and `0 >= 0` holds, which drives the socket to *zero*
+        # silently. `hook()` verifies what it just made, but nothing looked again after the later steps had moved
+        # objects around, and "all the shader drivers are 0" is exactly how that is reported by a user.
+        if verify_shader_control is not None:
+            try:
+                after = verify_shader_control(context)
+                wrong = after.get("wrong_count", 0)
+                if wrong:
+                    first = after.get("wrong", [{}])[0]
+                    self.report({'WARNING'}, "%s: %d of %d shader setting(s) no longer resolve after the run "
+                                "(%s / %s reads %s, expected %s) - run the shader control's Verify"
+                                % (SHADER_CONTROL_TAG, wrong, after.get("checked", 0),
+                                   first.get("material"), first.get("setting"),
+                                   first.get("actual"), first.get("expected")))
+                else:
+                    print("[uma_addon] %s: %d setting(s) still resolve after the run"
+                          % (SHADER_CONTROL_TAG, after.get("checked", 0)))
+            except Exception as error:  # noqa: BLE001 - reporting must never take the run down
+                print("[uma_addon] %s: post-run verification failed (%s: %s)"
+                      % (SHADER_CONTROL_TAG, type(error).__name__, error))
         self.report({'INFO'}, "Uma shader applied")
         return {'FINISHED'}
