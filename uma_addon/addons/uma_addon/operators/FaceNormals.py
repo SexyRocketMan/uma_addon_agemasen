@@ -715,6 +715,34 @@ def faces_in(context, objects=None):
     return found
 
 
+def warn_dead_key_drivers(pieces, trace=None):
+    """Say so if a piece came out of the separation with a shape-key driver that no longer resolves.
+
+    A driver on a shape key can be left pointing at a datablock the split replaced - the new object gets a **copy**
+    of the Key - and a dead driver is silent in the worst way: the key stays at whatever value the copy had, so a
+    driven morph simply stops following on one piece of the model.
+
+    Measured on Blender 5.2, `bpy.ops.mesh.separate` carries the driver data across correctly, *including* a driver
+    whose variable reads its own Key - so nothing is repaired here. A repair was written and taken back out for being
+    complexity aimed at a failure this version does not have. The cheap half is kept: if a Blender leaves one dead,
+    the run says which key on which piece instead of freezing at zero.
+    """
+    dead = []
+    for piece in pieces:
+        key = getattr(getattr(piece, "data", None), "shape_keys", None)
+        animation = getattr(key, "animation_data", None)
+        if animation is None:
+            continue
+        for curve in animation.drivers:
+            if not curve.driver.is_valid:
+                dead.append("%s: %s" % (piece.name, curve.data_path))
+    if dead and trace is not None:
+        trace.warn("%d shape-key driver(s) no longer resolve after the separation - those morphs stay where the "
+                   "copy left them: %s" % (len(dead), ", ".join(dead[:6])))
+    return len(dead)
+
+
+
 def split_off_face(context, face_obj, trace=None):
     """Separate `face_obj`'s face polygons into their own object and prune both pieces' dead morphs.
 
@@ -735,11 +763,15 @@ def split_off_face(context, face_obj, trace=None):
         piece = split_face_into_object(context, face_obj, trace)
     if piece is None:
         return None, "the face could not be separated"
+    # checked before the pruning, because pruning deletes keys - and their drivers - from the side that loses them
+    dead_drivers = warn_dead_key_drivers([face_obj, piece], trace)
     if steps:
         with steps.phase("the face step: prune the dead morphs"):
             morphs = prune_split_morphs(face_obj, piece, trace)
     else:
         morphs = prune_split_morphs(face_obj, piece, trace)
+    if isinstance(morphs, dict):
+        morphs["key_drivers_dead"] = dead_drivers
     return piece, morphs
 
 
