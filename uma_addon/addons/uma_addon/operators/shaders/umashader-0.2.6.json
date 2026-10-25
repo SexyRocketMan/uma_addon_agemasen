@@ -8,6 +8,7 @@
     "default": "Uma Shader",
     "brows": "Uma Brows",
     "eye": "Uma Eyes",
+    "decal": "Uma Decal",
     "outline": "Uma Outline Material"
   },
   "source_image_nodes": [
@@ -42,6 +43,9 @@
       {"node": "Image Texture.001", "replace": ["eye0", "eyehi00"], "colorspace": "Non-Color", "optional": true},
       {"node": "Image Texture.002", "replace": ["eye0", "eyehi01"], "colorspace": "Non-Color", "optional": true},
       {"node": "Image Texture.003", "replace": ["eye0", "eyehi02"], "colorspace": "Non-Color", "optional": true}
+    ],
+    "decal": [
+      {"node": "Image Texture", "source": true, "colorspace": "sRGB"}
     ]
   },
   "part_inputs": [
@@ -118,6 +122,12 @@
      "description": "Tint multiplied into the first highlight layer (the library's `Color` node). White leaves the map alone; a dimmer colour makes that highlight fainter without touching the threshold that gates it"},
     {"key": "uma_shader_eye_color_hi1", "material": "eye", "target": {"node": "Color.001", "socket": "Color"},
      "name": "Second highlight colour", "section": "Eye highlights", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
-     "description": "Tint multiplied into the second highlight layer (`Color.001`), the same way as the first"}
+     "description": "Tint multiplied into the second highlight layer (`Color.001`), the same way as the first"},
+    {"key": "uma_shader_decal_opacity", "material": "decal", "target": {"node": "UMA Decal Opacity", "socket": "Value"},
+     "name": "Decal opacity", "section": "Decals", "kind": "number", "default": 1.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
+     "description": "How strongly every decal is painted - the blush, the eye manga, the tears. It multiplies the map's own alpha, so 1 is the map as drawn and 0 hides them all. One value for all of them"},
+    {"key": "uma_shader_decal_tint", "material": "decal", "target": {"node": "UMA Decal Tint", "socket": "Color"},
+     "name": "Decal tint", "section": "Decals", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
+     "description": "Colour multiplied into every decal's map. White leaves the art alone; dimming it pulls the whole set back without touching their alpha"}
   ]
 }

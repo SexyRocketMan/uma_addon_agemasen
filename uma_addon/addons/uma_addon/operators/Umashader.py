@@ -200,6 +200,70 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
     return True
 
 
+def apply_decal_material(manifest, masters, decal_names, meshes):
+    """Give every decal slot the library's unlit material, bound to that slot's own map.
+
+    A decal is not a body surface - it is an overlay with its own texture, which is why the shading loop skips it (a
+    part shader on it wraps it in the outline and paints it with the character's skin). But leaving it to mmd_tools'
+    material is not neutral either: that material lights from the *scene's* lights while everything around it lights
+    from the `Uma Sun` empty, so a decal is always a different brightness from the face it sits on. The play is the
+    library's `Uma Decal` - map x tint into an Emission, alpha-blended, no lighting at all, which is also what the
+    game does.
+
+    **Not** a copy of the shader's `default` material: the eyes and brows taught that lesson the hard way, and a decal
+    with a `Uma Shader` group on it is the "extra pair of eyes" bug with a new cause.
+
+    Idempotent: a slot already wearing this shader's decal copy is left alone, so a second Shading run does not stack
+    copies. The copy keeps the decal's name and its `mmd_material.comment` - the comment is what the tear scroll and
+    the spin find their grid and their material by, and those steps run *after* this one.
+    """
+    report = {"materials": 0, "bound": 0, "notes": []}
+    master = (masters or {}).get("decal")
+    if master is None:
+        return report
+    recipes = manifest.get("textures") or {}
+    recipe = recipes.get("decal") or recipes.get("default") or []
+
+    def is_decal(name):
+        return any(name == entry or name.startswith(entry + ".") for entry in decal_names)
+
+    for mesh in meshes:
+        for slot in mesh.material_slots:
+            old = slot.material
+            if old is None or old.node_tree is None or not is_decal(old.name):
+                continue
+            if (old.get(ShaderManifest.ROLE_PROPERTY) == "decal"
+                    and old.get(ShaderManifest.SOURCE_PROPERTY) == manifest["id"]):
+                continue
+            source = next((node for node in old.node_tree.nodes
+                           if node.type == 'TEX_IMAGE' and node.image), None)
+            if source is None:
+                report["notes"].append("%s: no map to bind, so it keeps the material it has" % old.name)
+                continue
+            image_path = bpy.path.abspath(source.image.filepath)
+            tex_dir = os.path.dirname(image_path)
+            tex_diff = os.path.basename(image_path)
+            name = old.name
+            users = old.users
+            comment = getattr(getattr(old, "mmd_material", None), "comment", "") or ""
+            new = master.copy()
+            slot.material = new
+            if users <= 1:
+                bpy.data.materials.remove(old)
+            new.name = name
+            new[ShaderManifest.SOURCE_PROPERTY] = manifest["id"]
+            new[ShaderManifest.ROLE_PROPERTY] = "decal"
+            try:
+                new.mmd_material.comment = comment
+            except AttributeError:
+                pass
+            for rule in recipe:
+                if bind_texture(new.node_tree.nodes, rule, tex_dir, tex_diff, image_path, "decal"):
+                    report["bound"] += 1
+            report["materials"] += 1
+    return report
+
+
 # --- optional: contain the outline ---------------------------------------------------------------------
 #
 # Off by default, so shading behaves exactly as upstream unless it is switched on. What it is for:
@@ -769,6 +833,18 @@ class ApplyShader(bpy.types.Operator):
                         set_group_input(nodes, spec)
         if steps:
             steps.mark("copy materials and bind textures")
+
+        # The decals get their own material rather than a copy of a body part's: unlit, because their lighting model
+        # is mmd_tools' (the scene's lights) while everything around them lights from the `Uma Sun` empty. This runs
+        # before the advanced morphs on purpose - the spin and the tear scroll put their own nodes on these very
+        # materials, so the copies have to exist first.
+        decal_report = apply_decal_material(manifest, masters, decal, character_meshes)
+        if decal_report["materials"]:
+            steps and steps.note("decal materials: %d unlit %r copy(ies), %d map(s) bound"
+                                 % (decal_report["materials"],
+                                    (manifest.get("materials") or {}).get("decal"), decal_report["bound"]))
+        for note in decal_report["notes"]:
+            print(f"[uma_addon] {note}")
 
         # now the shader materials exist, so the advanced-morph drivers can be hooked against them
         if advanced and setup_advanced_morphs is not None:
