@@ -554,6 +554,90 @@ def follow_head(copy, armature, head):
     return "bone-parented to the head bone %s" % head.name
 
 
+#: The two shape keys the static copy keeps, and follows from the main face (2.34). They move the **eyelid**, and the
+#: eyeball that closes with it is part of the face piece since 2.33.13 - so a blink moves lid polygons and eyeball
+#: polygons together, and a copy frozen at rest feeds the transfer a lid shape the destination no longer has. Driving
+#: these two from the face's own `Key` datablock is what keeps the donor deforming like the surface its normals are
+#: transferred onto. Everything else on the copy is still removed: being *static* is the property the feature rests on.
+KEPT_COPY_KEYS = ("Eye_EyeHideA_L", "Eye_EyeHideA_R")
+
+
+def kept_key_blocks(obj):
+    """The shape keys `obj` has whose name is one the copy keeps."""
+    keys = getattr(getattr(obj, "data", None), "shape_keys", None)
+    if keys is None:
+        return []
+    wanted = {name.lower() for name in KEPT_COPY_KEYS}
+    return [block for block in keys.key_blocks if block.name.lower() in wanted]
+
+
+def keep_face_keys(copy, face_obj, trace=None):
+    """Leave only the eyelid keys on the copy, and drive them from the main face's own shape keys.
+
+    Returns a short note for the trace. `copy.shape_key_clear()` was the whole of this step until 2.34: the copy kept
+    no shape key at all, which is right for every key except the two that close the eye over the eyeball.
+
+    **Driven, not copied.** The driver's variable targets the face's `Key` datablock and reads
+    `key_blocks["..."].value`, so the copy follows whatever the animator does to the face - a slider, a keyframe, a
+    driver of its own. Copying values would have to be redone at every frame and would still be one frame behind.
+    (Measured in the earlier session: this mechanism survives `mesh.separate`, which is where the face piece comes
+    from.)
+
+    A model without those keys is not an error: the copy goes back to being fully static, which is what it was.
+    """
+    keys = getattr(getattr(copy, "data", None), "shape_keys", None)
+    if keys is None:
+        return "no shape keys to keep"
+    keep = {block.name for block in kept_key_blocks(copy)}
+    if not keep:
+        copy.shape_key_clear()
+        return "no %s key on the face, so the copy stays fully static" % "/".join(KEPT_COPY_KEYS)
+    for block in list(keys.key_blocks):
+        if block.name == "Basis" or block.name in keep:
+            continue
+        copy.shape_key_remove(block)
+
+    source = getattr(getattr(face_obj, "data", None), "shape_keys", None)
+    if source is None:
+        copy.shape_key_clear()
+        return "the face has no Key datablock to follow, so the copy stays fully static"
+
+    driven = []
+    for block in kept_key_blocks(copy):
+        block.value = 0.0
+        path = 'key_blocks["%s"].value' % block.name
+        for curve in [curve for curve in keys.animation_data.drivers if curve.data_path == path] \
+                if keys.animation_data is not None else []:
+            keys.animation_data.drivers.remove(curve)
+        curve = keys.driver_add(path)
+        driver = curve.driver
+        driver.type = 'SCRIPTED'
+        variable = driver.variables.new()
+        variable.name = "face"
+        variable.type = 'SINGLE_PROP'
+        target = variable.targets[0]
+        # the target is the face's **Key** datablock, not the face object - and the id type has to be set *before* the
+        # id, or the assignment is refused for a Key (measured: assigning it to a variable still typed OBJECT leaves
+        # `target.id` None, and a variable with no target evaluates to 0, so the keys silently never followed). A file
+        # opened by a Blender that refuses the KEY type falls back to reading through the object.
+        target.data_path = path
+        try:
+            target.id_type = 'KEY'
+            target.id = source
+        except (TypeError, ValueError):
+            pass
+        if target.id is None:
+            target.id_type = 'OBJECT'
+            target.id = face_obj
+            target.data_path = 'data.shape_keys.%s' % path
+        driver.expression = "face"
+        driven.append(block.name)
+    if trace is not None:
+        trace.info("%r keeps %s, driven from %r's own keys"
+                   % (copy.name, ", ".join(driven), face_obj.name))
+    return "keeps %s, driven from the face" % ", ".join(driven)
+
+
 def make_copy(context, face_obj, armature, head, trace=None):
     """The static copy: same mesh, no shape keys, not skinned, turning with the head, hidden."""
     copy = face_obj.copy()
@@ -570,8 +654,9 @@ def make_copy(context, face_obj, armature, head, trace=None):
         if key in copy.keys():
             del copy[key]
 
-    # static with respect to *morphs*: the shape keys go, so nothing moves the copy's geometry.
-    copy.shape_key_clear()
+    # static with respect to *morphs*, except the two that close the eye: those stay, driven from the face's own keys
+    # (see `keep_face_keys`). Every other key goes, so nothing else moves the copy's geometry.
+    kept = keep_face_keys(copy, face_obj, trace)
     # **every** modifier goes, not only the armature one. The copy is made *after* `Shading` has put its own
     # `Uma Outlines` geometry-nodes modifier on the face, so a copy that kept it would be the *shelled* mesh - twice
     # the face corners - while the destination at the transfer's position is the plain one. That is the reported
@@ -614,8 +699,8 @@ def make_copy(context, face_obj, armature, head, trace=None):
         # keep it in the same place as the object it copies, without inheriting what makes that object move
         copy.matrix_world = face_obj.matrix_world
     if trace is not None:
-        trace.info("static copy %r: no shape keys, no armature modifier, %s, hidden (FaceNormalsReveal shows it)"
-                   % (copy.name, follow))
+        trace.info("static copy %r: %s, no armature modifier, %s, hidden (FaceNormalsReveal shows it)"
+                   % (copy.name, kept, follow))
     return copy
 
 
@@ -681,8 +766,14 @@ def copy_topology_mismatch(copy, face_obj):
                                                             len(face_obj.data.vertices))
     if len(copy.data.loops) != len(face_obj.data.loops):
         return "%d copy corners against %d on the face" % (len(copy.data.loops), len(face_obj.data.loops))
-    if copy.data.shape_keys is not None:
-        return "the copy has shape keys again"
+    # the copy keeps the eyelid keys on purpose (see `keep_face_keys`), so only keys beyond those two mean the mesh
+    # has been replaced under it - the keys do not change topology, which is what this function is about
+    keys = getattr(copy.data, "shape_keys", None)
+    if keys is not None:
+        allowed = {"basis"} | {name.lower() for name in KEPT_COPY_KEYS}
+        unexpected = [block.name for block in keys.key_blocks if block.name.lower() not in allowed]
+        if unexpected:
+            return "the copy has shape keys again (%s)" % ", ".join(unexpected[:3])
     return ""
 
 
@@ -694,7 +785,9 @@ def refresh_copy_data(copy, face_obj):
     """
     copy.data = face_obj.data.copy()
     copy.data.name = copy.name
-    copy.shape_key_clear()
+    # the same keep-and-drive as a fresh copy: the refresh brings the face's *whole* key set back, and a copy running
+    # around with all of them is exactly the "not static any more" state this feature must never be in
+    keep_face_keys(copy, face_obj)
     for modifier in list(copy.modifiers):
         copy.modifiers.remove(modifier)
     return copy
