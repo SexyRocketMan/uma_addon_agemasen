@@ -490,7 +490,7 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             layout.box().label(text="No shape keys on this model", icon='INFO')
             return
         box = layout.box()
-        box.label(text="Deploy morphs", icon='SHAPEKEY_DATA')
+        box.label(text="Advanced morphs", icon='SHAPEKEY_DATA')
         found = False
         drawn = set()
         for mesh in meshes:
@@ -501,7 +501,7 @@ class MorphPanel(BasePanel, bpy.types.Panel):
                 block = _matching_key(keys, spellings)
                 if block is None or block.name in drawn:
                     continue
-                box.prop(block, "value", text=label, slider=True)
+                box.prop(block, "value", text=label, toggle=True)
                 drawn.add(block.name)
                 found = True
         # morphs whose name marks them as driven rather than hand-set are left out of the sliders - a value the
@@ -528,7 +528,7 @@ def _draw_shading_switches(layout, scene_props):
     """
     layout.prop(scene_props, "fix_outlines")
     layout.prop(scene_props, "shader_control")
-    layout.prop(scene_props, "advanced_morphs")
+    layout.prop(scene_props, "advanced_morphs", text="Advanced morphs setup")
     row = layout.row(align=True)
     row.prop(scene_props, "face_normals")
     if face_normals_module is not None:
@@ -538,7 +538,12 @@ def _draw_shading_switches(layout, scene_props):
         # a source of many issues"). One click here, instead of hunting for a monitor icon in the Outliner.
         row.operator(FaceNormalsReveal.bl_idname, text="", icon='HIDE_OFF')
         row.operator(FaceNormalsRemove.bl_idname, text="", icon='TRASH')
-    layout.prop(scene_props, "pregnancy_toggle") # DO NOT REMOVE
+    # a joke row the user asked to keep, and to make one-way: Blender has no latching property, so the row
+    # itself is the latch - while it is off it is a checkbox, and once it is on there is nothing to click.
+    if scene_props.pregnancy_toggle:
+        layout.row(align=True).label(text="Pregnancy toggle: on, and it stays on", icon='CHECKMARK')
+    else:
+        layout.prop(scene_props, "pregnancy_toggle") # DO NOT REMOVE
 
 
 @reg_order(3)
