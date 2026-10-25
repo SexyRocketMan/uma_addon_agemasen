@@ -459,10 +459,31 @@ def prune_split_morphs(body, piece, trace=None):
 
 
 def find_copy(face_obj):
-    """The copy this step made for `face_obj` before, if it is still in the file."""
+    """The copy this step made for `face_obj` before, if it is still in the file.
+
+    The marker names the face it was made for, and a **name is not an identity**: rename the face object and the
+    marker points at nothing, so the step made a second static copy - and a third after the next rename, every one of
+    them hidden in the copy collection. The file grows a copy per rename and nothing removes the old ones.
+
+    So a copy whose marker names an object that no longer exists, and whose topology is still this face's, *is* this
+    face's copy: it is re-tagged rather than duplicated. A marker that still resolves to another object is left alone
+    - that object is a real, different face (a second character, for one) and its copy is not this one.
+    """
+    stale = []
     for obj in bpy.data.objects:
-        if obj.get(COPY_MARKER) and obj.get("uma_face_normals_for") == face_obj.name:
-            return obj
+        if not obj.get(COPY_MARKER):
+            continue
+        stored = obj.get("uma_face_normals_for")
+        if stored == face_obj.name:
+            return obj  # the common case, and the cheap one
+        stale.append((obj, stored))
+    for obj, stored in stale:
+        if stored and bpy.data.objects.get(stored) is not None:
+            continue  # its face is still in the file, and it is a different object
+        if copy_topology_mismatch(obj, face_obj):
+            continue  # stale marker *and* different topology: not this face's copy
+        obj["uma_face_normals_for"] = face_obj.name
+        return obj
     return bpy.data.objects.get(face_obj.name + COPY_SUFFIX)
 
 
