@@ -356,6 +356,25 @@ def root_object(obj):
     return top
 
 
+def _hint_matches(tree_name, hints):
+    """Whether a group's node tree is a shader this control drives: named exactly, or named with a Blender suffix.
+
+    **Not a substring**, which is what it was until 2.34, and Spork's new file is the reason: it carries both
+    `Simple Diff + Shaded` and `Simple Diff + Shaded FACE`, and a substring test makes the FACE variant a second
+    "shader group" inside every material that wears it - the panel would drive its `Shadow Softness`/`Emission
+    Strength` too, and a material wearing *only* the FACE variant would count as a shader copy while being a
+    different thing. (Measured: the FACE variant really does offer both of those sockets, so the failure would have
+    been quiet rather than loud - the same shape as the 0.2.6 outline bug.)
+
+    The `.001` suffix stays allowed: appending a second library renames a node group exactly the way it renames a
+    material (`Uma Shader.001`), and that rename is the one case the substring test was covering.
+    """
+    for hint in hints:
+        if tree_name == hint or tree_name.startswith(hint + "."):
+            return True
+    return False
+
+
 def shader_nodes(material):
     """Every group node in `material` that is a uma shader - the one *its own* shader's manifest names.
 
@@ -378,7 +397,7 @@ def shader_nodes(material):
             hints = tuple(manifest["group_hints"])
     return [node for node in material.node_tree.nodes
             if node.type == 'GROUP' and node.node_tree is not None
-            and any(hint in node.node_tree.name for hint in hints)]
+            and _hint_matches(node.node_tree.name, hints)]
 
 
 def is_library_object(obj):
