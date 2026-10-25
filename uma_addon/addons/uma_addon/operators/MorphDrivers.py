@@ -162,6 +162,40 @@ def _material_comments():
     return found
 
 
+#: The bracket roles this add-on puts on a material so its purpose is visible in a list of thirty stock names:
+#: `... [face]`, `... [bdy]`, `... [decal]`. A *copy* is named that way by `Shading`, and every lookup that matches a
+#: material to the pmx's own name has to see through it - the decal set, the `@_@` spin's material, the tear sheets.
+#: Only these words count, so a model material whose own name ends in `[something]` is left alone.
+ROLE_SUFFIXES = ("bdy", "body", "hair", "brows", "face", "tail", "eye", "eye_inner", "decal", "stock", "outline")
+
+
+def base_material_name(name):
+    """`name` without a trailing ` [role]` this add-on added, so a copy answers the questions its stock name did."""
+    name = name or ""
+    if not name.endswith("]"):
+        return name
+    head, _sep, bracket = name.rpartition(" [")
+    if bracket[:-1] in ROLE_SUFFIXES:
+        return head
+    return name
+
+
+def is_spin_material(name):
+    """True for the `@_@` material - both eyes, one of which `mmd_tools` leaves with a `.001` on the end."""
+    bare = base_material_name(name)
+    return bare == SPIN_MATERIAL or bare.startswith(SPIN_MATERIAL + ".")
+
+
+def role_suffix(name):
+    """The ` [role]` this add-on put on `name`, or `""`."""
+    if not (name or "").endswith("]"):
+        return ""
+    head, sep, bracket = name.rpartition(" [")
+    if head and bracket[:-1] in ROLE_SUFFIXES:
+        return sep + bracket
+    return ""
+
+
 def decal_materials(roots=None):
     """The materials of the parts the extra morphs drive - the ones a shading pass has to leave alone.
 
@@ -238,8 +272,7 @@ def build_spin(roots=None, claimed=None):
     report = {"tag": TAG, "materials": 0, "drivers": 0, "notes": []}
     claimed = set() if claimed is None else claimed
     for root in _roots(roots):
-        materials = _claim([m for m in _character_materials(root)
-                            if m.name == SPIN_MATERIAL or m.name.startswith(SPIN_MATERIAL + ".")], claimed)
+        materials = _claim([m for m in _character_materials(root) if is_spin_material(m.name)], claimed)
         if not materials:
             continue
         _ensure_property(root, SPIN_SPEED_PROPERTY, 0.5, 0.0, 20.0,
@@ -337,7 +370,7 @@ def setup_advanced_morphs(roots=None):
         names = decal_materials([root])
         scoped = set(_character_materials(root))
         materials = [m for m in bpy.data.materials
-                     if m in scoped and any(m.name == name or m.name.startswith(name + ".") for name in names)]
+                     if m in scoped and any(base_material_name(m.name) == name for name in names)]
         for material in materials:
             material.surface_render_method = "BLENDED"
             material.use_transparent_shadow = True
@@ -348,7 +381,7 @@ def setup_advanced_morphs(roots=None):
             #   opposite edge in them (measured) - clipping is right, nothing outside the map exists;
             # * a tear scroll translates by a whole sprite-sheet cell, and wrapping lands exactly on the next
             #   frame - that is what a sprite sheet is, so those maps stay on repeat.
-            spinning = material.name == SPIN_MATERIAL or material.name.startswith(SPIN_MATERIAL + ".")
+            spinning = is_spin_material(material.name)
             for node in _texture_vector_inputs(material):
                 node.extension = "CLIP" if spinning else "REPEAT"
             material.update_tag()

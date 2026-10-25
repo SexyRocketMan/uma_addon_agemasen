@@ -42,7 +42,8 @@ except ImportError:  # pragma: no cover - only when that file is deleted
 # shading pass does not build anything for them - what it does need from that module is which materials belong
 # to those parts, because a decal must not be shaded like a body surface.
 try:
-    from .MorphDrivers import SPIN_PROPERTY, build_spin, decal_materials, report_export, setup_advanced_morphs
+    from .MorphDrivers import (SPIN_PROPERTY, base_material_name, build_spin, decal_materials, report_export,
+                          role_suffix, setup_advanced_morphs)
 except ImportError:  # pragma: no cover - only when that file is deleted
     SPIN_PROPERTY = "Spin"
     build_spin = None
@@ -225,7 +226,9 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
     recipe = recipes.get("decal") or recipes.get("default") or []
 
     def is_decal(name):
-        return any(name == entry or name.startswith(entry + ".") for entry in decal_names)
+        # through the ` [role]` suffix this add-on adds, so a copy answers the same question its stock name did
+        bare = base_material_name(name)
+        return any(bare == entry or bare.startswith(entry + ".") for entry in decal_names)
 
     for mesh in meshes:
         for slot in mesh.material_slots:
@@ -250,7 +253,9 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
             slot.material = new
             if users <= 1:
                 bpy.data.materials.remove(old)
-            new.name = name
+            # the same bracket every other copy gets, so a decal is as findable in the list as a face is - the
+            # lookups that match a material to a pmx name go through `base_material_name`, which sees past it
+            new.name = base_material_name(name) + " [decal]"
             new[ShaderManifest.SOURCE_PROPERTY] = manifest["id"]
             new[ShaderManifest.ROLE_PROPERTY] = "decal"
             try:
@@ -708,7 +713,8 @@ class ApplyShader(bpy.types.Operator):
         decal = decal_materials() if decal_materials is not None else set()
 
         def is_decal(name):
-            return any(name == entry or name.startswith(entry + ".") for entry in decal)
+            bare = base_material_name(name)
+            return any(bare == entry or bare.startswith(entry + ".") for entry in decal)
 
         # Every mesh of the character, not just the active one. A Shading run separates the face into its own
         # object (operators/FaceNormals.py), so from the second run on a character has two meshes carrying different
@@ -845,6 +851,28 @@ class ApplyShader(bpy.types.Operator):
                                     (manifest.get("materials") or {}).get("decal"), decal_report["bound"]))
         for note in decal_report["notes"]:
             print(f"[uma_addon] {note}")
+
+        # **Every** material says what it is, not only the ones this run shapes. A part carries its part id
+        # (`[face]`, `[hair]`), a decal carries `[decal]`, and anything the manifest has no rule for - the sub-parts
+        # of a decal, a material on a part this add-on does not shade - carries `[stock]`. Without this, a list of
+        # thirty stock names left the decals and the untouched ones indistinguishable from the shaded ones (the user's
+        # ask: *"Could we give all the materials proper names? The stock ones are hard to navigate"*).
+        # Idempotent: our own suffix is stripped before it is added, so a third run cannot read `mtl_x [stock] [stock]`.
+        renamed = 0
+        for mesh in character_meshes:
+            for slot in mesh.material_slots:
+                material = slot.material
+                if material is None or is_decal(material.name):
+                    continue
+                if role_suffix(material.name) == " [stock]":
+                    continue
+                bare = base_material_name(material.name)
+                if part_rule(manifest, bare) is not None:
+                    continue
+                material.name = bare + " [stock]"
+                renamed += 1
+        if renamed:
+            steps and steps.note("%d untouched material(s) named [stock]" % renamed)
 
         # now the shader materials exist, so the advanced-morph drivers can be hooked against them
         if advanced and setup_advanced_morphs is not None:
