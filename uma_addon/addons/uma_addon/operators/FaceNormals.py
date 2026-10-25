@@ -260,9 +260,24 @@ def split_face_into_object(context, mesh_obj, trace=None):
     active = context.view_layer.objects.active if getattr(context, "view_layer", None) is not None else None
     mode_before = getattr(mesh_obj, "mode", "OBJECT")
     try:
+        # **The object is really selected, not only overridden.** `temp_override` is supposed to be enough and reads
+        # as enough, but with two characters in one scene the second one's split failed with `Error: Nothing selected`
+        # and the step carried on to build a donor out of the *whole* mesh (measured: reproducing it with the same
+        # model imported twice gave three donors for two characters, one of them
+        # `..._mesh.001_normals_static`, 27358 polygons). `mesh.separate` works on the edit-mode selection, and the
+        # edit-mode selection follows the *object* selection the view layer actually has.
+        try:
+            for other in context.view_layer.objects:
+                other.select_set(other is mesh_obj)
+            context.view_layer.objects.active = mesh_obj
+        except Exception:  # noqa: BLE001 - a view layer that will not take a selection is not a reason to give up
+            pass
         with context.temp_override(object=mesh_obj, active_object=mesh_obj, selected_objects=[mesh_obj],
                                    selected_editable_objects=[mesh_obj]):
             bpy.ops.object.mode_set(mode='EDIT')
+            # the selection *mode* matters as much as the flags: in vertex mode a polygon's `select` flag alone does
+            # not put its vertices in the edit-mode selection, and `separate` then finds nothing to take
+            bpy.ops.mesh.select_mode(type='FACE')
             bpy.ops.mesh.select_all(action='DESELECT')
             bpy.ops.object.mode_set(mode='OBJECT')
             # the piece is the face **and the eyes**: separating the face alone left every blink morph straddling the
@@ -921,7 +936,16 @@ def apply_face_normals(context, objects=None, trace=None):
                 "morphs": note,
             }
             if piece is None:
-                report["notes"].append("%s: %s" % (face_obj.name, note))
+                # **No donor from an unsplit mesh.** The step used to carry on with the whole body and make a copy
+                # of it, which is a donor whose topology is the whole character's: the transfer then fails with
+                # "Source and destination meshes do not have the same number of face corners", and the donor
+                # collection gains an object that looks like a face copy and is not one (the user's report: three
+                # donors for two characters, one of them `..._mesh.001_normals_static`). Saying so and leaving that
+                # character's transfer alone is the honest outcome - the next run retries the split.
+                report["notes"].append("%s: %s, so it keeps no face transfer this run" % (face_obj.name, note))
+                entry["skipped"] = note
+                report["targets"].append(entry)
+                continue
             else:
                 # The names neither piece can move, said out loud where a shading run reports: they are left on the
                 # body so the model keeps its morph list, and they are empty in the model file itself, so the user
