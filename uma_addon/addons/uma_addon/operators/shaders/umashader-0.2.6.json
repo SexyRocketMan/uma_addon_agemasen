@@ -126,6 +126,9 @@
     {"key": "uma_shader_decal_opacity", "material": "decal", "target": {"node": "UMA Decal Opacity", "socket": "Value"},
      "name": "Decal opacity", "section": "Decals", "kind": "number", "default": 1.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
      "description": "How strongly every decal is painted - the blush, the eye manga, the tears. It multiplies the map's own alpha, so 1 is the map as drawn and 0 hides them all. One value for all of them"},
+    {"key": "uma_shader_decal_key", "material": "decal", "target": {"node": "UMA Decal Key", "socket": "Value"},
+     "name": "Key out black", "section": "Decals", "kind": "number", "default": 1.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
+     "description": "The decal maps are art on black, and the black is not always transparent in the map - blending it in paints that background over whatever is behind, which is how a tear ends up hazing the manga under it. At 1 the alpha is keyed by the map's own brightest channel, so black contributes nothing and the art is left alone; at 0 the plain alpha blend is back, for a decal whose own art is dark enough that keying would thin it"},
     {"key": "uma_shader_decal_tint", "material": "decal", "target": {"node": "UMA Decal Tint", "socket": "Color"},
      "name": "Decal tint", "section": "Decals", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
      "description": "Colour multiplied into every decal's map. White leaves the art alone; dimming it pulls the whole set back without touching their alpha"}
