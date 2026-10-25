@@ -512,7 +512,7 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             column = box.column(align=True)
             column.label(text="Animated tears")
             for mesh, block in tears:
-                column.prop(block, "value", text=block.name, slider=True)
+                column.prop(block, "value", text=block.name, toggle=True)
                 drawn.add(block.name)
             found = True
         if not found:
@@ -541,7 +541,7 @@ def _draw_shading_switches(layout, scene_props):
     # a joke row the user asked to keep, and to make one-way: Blender has no latching property, so the row
     # itself is the latch - while it is off it is a checkbox, and once it is on there is nothing to click.
     if scene_props.pregnancy_toggle:
-        layout.row(align=True).label(text="Pregnancy toggle: on, and it stays on", icon='CHECKMARK')
+        layout.row(align=True).label(text="You have to take responibility", icon='CHECKMARK')
     else:
         layout.prop(scene_props, "pregnancy_toggle") # DO NOT REMOVE
 
