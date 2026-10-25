@@ -126,9 +126,6 @@
     {"key": "uma_shader_decal_opacity", "material": "decal", "target": {"node": "UMA Decal Opacity", "socket": "Value"},
      "name": "Decal opacity", "section": "Decals", "kind": "number", "default": 1.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
      "description": "How strongly every decal is painted - the blush, the eye manga, the tears. It multiplies the map's own alpha, so 1 is the map as drawn and 0 hides them all. One value for all of them"},
-    {"key": "uma_shader_decal_key", "material": "decal", "target": {"node": "UMA Decal Key", "socket": "Value"},
-     "name": "Key out black", "section": "Decals", "kind": "number", "default": 0.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
-     "description": "Off by default, and it has to stay that way for the eye manga: their art IS black line work, so keying the black out leaves them blank white (measured - the wide-eye sprite came out pure white and lost its rim). It is here for a decal whose art sits on a black *background* - a tear sprite, say - where at 1 the alpha is scaled by the map's own brightest channel so the black backdrop stops painting over what is behind it. Raise it per scene and look; anything drawn in black will fade as it goes up"},
     {"key": "uma_shader_decal_tint", "material": "decal", "target": {"node": "UMA Decal Tint", "socket": "Color"},
      "name": "Decal tint", "section": "Decals", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
      "description": "Colour multiplied into every decal's map. White leaves the art alone; dimming it pulls the whole set back without touching their alpha"}
