@@ -1,7 +1,7 @@
 import bpy
-import os
 import re
 from ..config import __addon_name__
+from . import ShaderManifest
 from ..operators.Properties import get_action
 from ..utils import compat
 
@@ -60,7 +60,7 @@ class ApplyAction(bpy.types.Operator):
             return {'CANCELLED'}
 
         # 追加源动作
-        blend_file = os.path.join(os.path.dirname(__file__), "Umashaders.blend")
+        blend_file = ShaderManifest.blend_path("Umashaders.blend")
         try:
             with bpy.data.libraries.load(blend_file, link=False) as (_, data_to):
                 data_to.actions = [action_name]
@@ -176,7 +176,7 @@ class ApplyKeyAction(bpy.types.Operator):
             return {'CANCELLED'}
 
         # 从库文件中追加源动作
-        blend_file = os.path.join(os.path.dirname(__file__), "Umashaders.blend")
+        blend_file = ShaderManifest.blend_path("Umashaders.blend")
         try:
             with bpy.data.libraries.load(blend_file, link=False) as (_, data_to):
                 data_to.actions = [action_name]
@@ -260,3 +260,5 @@ class ApplyKeyAction(bpy.types.Operator):
             context.area.tag_redraw()
         self.report({'INFO'}, f"Applied successfully")
         return {'FINISHED'}
+
+

@@ -597,7 +597,7 @@ class ApplyShader(bpy.types.Operator):
             print(f"[uma_addon] the manifest of {manifest.get('id')}: {problem}")
 
         # 定位 manifest 指定的 shader 库文件
-        blend_file = os.path.join(os.path.dirname(__file__), manifest["blend"])
+        blend_file = ShaderManifest.blend_path(manifest["blend"])
 
         if not os.path.exists(blend_file):
             self.report({'ERROR'}, f"{blend_file} not found")
@@ -795,7 +795,7 @@ class ApplyShader(bpy.types.Operator):
         outline = manifest.get("outline") or {}
         modifier_name = outline.get("modifier")
         group_name = outline.get("group")
-        outline_blend = os.path.join(os.path.dirname(__file__), outline["blend"]) if outline.get("blend") else ""
+        outline_blend = ShaderManifest.blend_path(outline["blend"]) if outline.get("blend") else ""
         outline_masters = masters
         if outline_blend and outline.get("material"):
             outline_material = ensure_material(outline_blend,

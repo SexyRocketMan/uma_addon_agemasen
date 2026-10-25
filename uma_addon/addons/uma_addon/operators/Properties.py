@@ -2,6 +2,7 @@ import bpy
 import os
 from bpy.props import IntProperty, BoolProperty, StringProperty, BoolVectorProperty, FloatVectorProperty, FloatProperty, EnumProperty, CollectionProperty, PointerProperty
 from ..config import __addon_name__
+from . import ShaderManifest
 from math import pi
 from ..utils.Utils import UMA_BONES
 from ..operators.AnmiCopy import *
@@ -161,7 +162,7 @@ def fill_all_actions(prefs, force=False):
     """
     if not force and len(prefs.all_actions) > 0:
         return 0
-    blend_file = os.path.join(os.path.dirname(__file__), "Umashaders.blend")
+    blend_file = ShaderManifest.blend_path("Umashaders.blend")
     if not os.path.exists(blend_file):
         print("[uma_addon] %s not found, so the action library is empty" % blend_file)
         return 0
@@ -561,3 +562,5 @@ class UmaArmature(bpy.types.PropertyGroup):
     mappings: CollectionProperty(type=BoneMapping, override={'LIBRARY_OVERRIDABLE', 'USE_INSERTION'})
     active_mapping: IntProperty(name="", default=0, override={'LIBRARY_OVERRIDABLE'}, options={'HIDDEN'} ,update=update_active_mapping)
     
+
+

@@ -61,6 +61,19 @@ def path_for(manifest_id):
     return os.path.join(DIRECTORY, "%s.json" % manifest_id)
 
 
+def blend_path(name):
+    """The `.blend` a manifest's `blend` (or its outline's `blend`) names, resolved beside the manifests.
+
+    A manifest describes one file's insides - material names, node names, socket names - and is unreadable without
+    it, so the two live in the same folder (`directories.DIRECTORY`). They did not always: the manifests sat in
+    `shaders/` while the libraries sat one level up, resolved with `os.path.dirname(__file__)`, which is how a
+    manifest and the file it describes could be moved independently. **Every** reader of a library goes through
+    here - `Shading` for both the shading and the outline file, and the action library in `Motion`/`Properties` -
+    so a library file has one address in the code and one place to look when a path is wrong.
+    """
+    return os.path.join(DIRECTORY, name)
+
+
 def _read(path):
     try:
         with open(path, encoding="utf-8") as handle:
