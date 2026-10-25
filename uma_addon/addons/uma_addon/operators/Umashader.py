@@ -744,6 +744,11 @@ class ApplyShader(bpy.types.Operator):
                     # group it drives, which is the fallback for files shaded before the tag existed.
                     new_mat[ShaderManifest.SOURCE_PROPERTY] = manifest["id"]
                     slot.material = new_mat
+                # which *role* of its shader this copy is: a settings row may address a node inside a specific
+                # material (the eye's `CrySwitch`), and this is how the control tells that copy from a body's. Written
+                # on the reuse path as well, so a copy shaded before the tag existed picks it up on its next run
+                # instead of having to be re-shaded from scratch.
+                new_mat[ShaderManifest.ROLE_PROPERTY] = role
                 # A name that says what the material is for: the model's own name plus the part this run matched it
                 # as (`bdy`, `hair`, `face`, ...). Derived rather than allocated, so it stops moving - and stripped
                 # of a suffix this same run already added, or a third Shading run would read `mtl_x [hair] [hair]`.

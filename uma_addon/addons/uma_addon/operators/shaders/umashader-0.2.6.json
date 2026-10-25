@@ -103,6 +103,21 @@
     {"key": "uma_shader_rimlight_color", "input": "Rimlight Color", "section": "Rimlight", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
      "description": "Tint of the directional rim"},
     {"key": "uma_shader_emission_intensity", "input": "Emission Intensity", "section": "Emission", "kind": "number", "default": 1.0, "min": 0.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0,
-     "description": "Strength of the glow on the parts that have an emission texture (the eyes, mostly)"}
+     "description": "Strength of the glow on the parts that have an emission texture (the eyes, mostly)"},
+    {"key": "uma_shader_eye_cry", "material": "eye", "target": {"node": "Value", "socket": "Value"},
+     "name": "Crying", "section": "Eye highlights", "kind": "number", "default": 0.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
+     "description": "0 rests the eyes dry, 1 is the wet-eye look: the highlights grow and start to wander. This is the library's own `CrySwitch` - the highlight graph reads it by link, so this is the only thing that decides whether the highlights move"},
+    {"key": "uma_shader_eye_tremble_rate", "material": "eye", "target": {"group": "NoiseGenerator", "socket": "TimeScale"},
+     "name": "Tremble rate", "section": "Eye highlights", "kind": "number", "default": 2.0, "min": 0.0, "max": 20.0, "soft_min": 0.0, "soft_max": 8.0,
+     "description": "How fast the highlight angles wander (the library's NoiseGenerator TimeScale). 2 is the shipped value; 0 freezes the wander and leaves only the size change"},
+    {"key": "uma_shader_eye_tremble_amount", "material": "eye", "target": {"group": "NoiseGenerator", "socket": "Gain"},
+     "name": "Tremble amount", "section": "Eye highlights", "kind": "number", "default": 0.15, "min": 0.0, "max": 2.0, "soft_min": 0.0, "soft_max": 0.6,
+     "description": "How far the highlights wander from where they rest (NoiseGenerator Gain). 0 holds them still, 0.15 is the shipped value, and larger values start to slide the highlights off the eye"},
+    {"key": "uma_shader_eye_color_hi0", "material": "eye", "target": {"node": "Color", "socket": "Color"},
+     "name": "Highlight colour", "section": "Eye highlights", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
+     "description": "Tint multiplied into the first highlight layer (the library's `Color` node). White leaves the map alone; a dimmer colour makes that highlight fainter without touching the threshold that gates it"},
+    {"key": "uma_shader_eye_color_hi1", "material": "eye", "target": {"node": "Color.001", "socket": "Color"},
+     "name": "Second highlight colour", "section": "Eye highlights", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
+     "description": "Tint multiplied into the second highlight layer (`Color.001`), the same way as the first"}
   ]
 }

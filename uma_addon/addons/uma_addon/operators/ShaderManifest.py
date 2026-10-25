@@ -46,6 +46,13 @@ DEFAULT_ID = "umashader-0.2.6"
 #: collection and their sun the same.
 SOURCE_PROPERTY = "uma_shader_source"
 
+#: The ID property that records which *role* of its shader a material copy was made for (`default`, `eye`, `brows`,
+#: `outline`). `Shading` knows the role while it copies and nothing else needs to: a settings row that addresses a
+#: node inside a material has to say which copies it is about (the eye's `CrySwitch` exists nowhere else), and the
+#: name `Shading` gives the copy - `<model> [<part>]` - is a *part*, not a role, and is a name a user may edit. Read
+#: through `UmaShaderControl.material_role`, which falls back to that suffix for copies made before this existed.
+ROLE_PROPERTY = "uma_shader_role"
+
 #: Fields a manifest must have as text, a list, and a table of recipes: `parts`/`textures`/`outline` for
 #: `Shading`, `settings`/`sun`/`group_hints` for the control. `settings` may be empty (a shader with nothing to
 #: tune), so it is checked per row rather than required to be non-empty.
@@ -158,8 +165,10 @@ def validate(manifest):
             problems.append("a settings row is not an object: %r" % (row,))
             continue
         key = row.get("key")
-        if not key or not row.get("input"):
-            problems.append("a settings row has no 'key' or no 'input': %r" % row)
+        target = row.get("target")
+        if not key or not (row.get("input") or target):
+            problems.append("a settings row has no 'key' and no way to address its value ('input' for a socket on "
+                            "the shader group, 'target' for a node inside the material): %r" % row)
             continue
         if key in seen:
             problems.append("the settings key %r appears twice" % key)
@@ -168,6 +177,16 @@ def validate(manifest):
             problems.append("the settings row %r has the kind %r, not 'number' or 'colour'" % (key, row.get("kind")))
         if "default" not in row:
             problems.append("the settings row %r has no 'default'" % key)
+        if target is not None:
+            if not isinstance(target, dict):
+                problems.append("the settings row %r has a 'target' that is not an object" % key)
+            elif not target.get("socket") or not (target.get("node") or target.get("group")):
+                problems.append("the settings row %r names a target without a 'socket', or with neither 'node' nor "
+                                "'group'" % key)
+        role = row.get("material")
+        if role is not None and isinstance(materials, dict) and role not in materials:
+            problems.append("the settings row %r names the role %r, which 'materials' does not declare"
+                            % (key, role))
     return problems
 
 

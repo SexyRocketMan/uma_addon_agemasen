@@ -136,7 +136,9 @@ def table_for(manifest):
         "id": manifest.get("id") or "",
         "settings": settings,
         "by_key": {row["key"]: row for row in settings},
-        "by_input": {row["input"]: row for row in settings},
+        # a row either names a socket on the copy's shader group (`input`) or a node *inside* the copy (`target`), so
+        # this index is built from the rows that do have an `input` rather than from all of them
+        "by_input": {row["input"]: row for row in settings if row.get("input")},
         "keys": tuple(row["key"] for row in settings),
         "sections": tuple(dict.fromkeys(row["section"] for row in settings)),
         "numeric": tuple(row["key"] for row in settings if row.get("kind") == "number"),
@@ -392,15 +394,24 @@ def is_library_material(material):
 
 
 def character_materials(objects):
-    """The materials a set of objects uses that carry a shader group - eyes included, they are copies too."""
+    """The materials a set of objects uses that carry a shader - eyes included, they are copies too.
+
+    A copy qualifies by having a shader *group* node (what every table row used to address) **or** by being a copy
+    `Shading` made, which the tag says. The eyes are why the second half exists: `Uma Eyes` carries no `Uma Shader`
+    group at all - it is an Emission graph with its own noise and threshold subgroups - so before 2.34 it was not a
+    "shader material" here and no row could ever have reached it. Rows that name a node inside a copy (`CrySwitch`,
+    the tremble inputs, the two colours) are exactly what made that visible; a copy nobody can drive is invisible to
+    the whole control - no drivers, no verification, no panel row, and a `status()` that says "baked".
+    """
     found = []
     for obj in objects:
         if obj is None or is_library_object(obj) or not hasattr(obj, "material_slots"):
             continue
         for slot in obj.material_slots:
             material = slot.material
-            if (material is not None and not is_library_material(material) and shader_nodes(material)
-                    and material not in found):
+            if material is None or is_library_material(material) or material in found:
+                continue
+            if shader_nodes(material) or material.get(ShaderManifest.SOURCE_PROPERTY):
                 found.append(material)
     return found
 
@@ -656,39 +667,146 @@ def seed_global(context, materials, host=None):
     if not missing:
         return host, []
     seed = {}
-    source = next((material for material in sorted(materials, key=lambda item: item.name)
-                   if shader_nodes(material)), None)
-    if source is not None:
-        for key in missing:
-            setting = SETTING_BY_KEY[key]
-            for node in shader_nodes(source):
-                for index, socket in enumerate(node.inputs):
-                    if socket.name != setting["input"]:
-                        continue
-                    if setting["kind"] == "colour":
-                        seed[key] = tuple(float(component) for component in socket.default_value)
-                    else:
-                        seed[key] = float(socket.default_value)
-                    break
+    # Seeded from the copies themselves, through the same `setting_targets` the drivers use - so a row that names a
+    # node inside the eye is seeded from *that node*, not from a group socket that does not exist there. The copies
+    # are sorted by name only to make the choice deterministic when several carry the same setting.
+    for key in missing:
+        setting = SETTING_BY_KEY[key]
+        for material in sorted(materials, key=lambda item: item.name):
+            found = setting_targets(material, setting)
+            if not found:
+                continue
+            socket = found[0][1]
+            if setting["kind"] == "colour":
+                seed[key] = tuple(float(component) for component in socket.default_value)
+            else:
+                seed[key] = float(socket.default_value)
+            break
     created = ensure_properties(host, missing, seed or None)
     return host, created
 
 
 # --- the drivers ---------------------------------------------------------------------------------------
 
+def setting_label(setting):
+    """What a row is called in the panel: its own `name`, or the socket name for the rows that predate the field."""
+    return setting.get("name") or setting.get("input") or setting.get("key") or "?"
+
+
+def material_role(material):
+    """Which of its shader's roles a copy was made for - `default`, `eye`, `brows`, `outline`.
+
+    A row that names a node inside a material has to say *which* copies it is about: the eye's `CrySwitch` exists in
+    the eye copy and nowhere else, and a control that reported it missing on every body material would be reporting
+    its own design as a fault. `Shading` writes the role onto each copy it makes (2.34). A copy from before that tag
+    is named `<model> [<part>]`, and the manifest maps a part to the role that owns it, so the old files answer too.
+    """
+    if material is None:
+        return ""
+    role = material.get(ShaderManifest.ROLE_PROPERTY)
+    if role:
+        return role
+    name = material.name
+    if "[" in name and name.endswith("]"):
+        part = name[name.rindex("[") + 1:-1]
+        for rule in (MANIFEST or {}).get("parts") or []:
+            if rule.get("id") == part:
+                return rule.get("material") or ""
+    # no suffix and no tag: a copy whose part is unknown can only be answered with its own shader's roles, and there
+    # is exactly one role that applies to *everything* - `default`.
+    return "default"
+
+
+def _socket_path(node, direction, index):
+    """The driver data path of one socket, in the form a driver on a node tree wants."""
+    return 'nodes["%s"].%s[%d].default_value' % (node.name, direction, index)
+
+
+def _named_socket(node, socket_name):
+    """`(path, socket)` for one named socket of one node, inputs first and then outputs.
+
+    Outputs are not an afterthought: a `Value` or an `RGB` node computes nothing, so the value a user sets on it *is*
+    its output's `default_value`, and that is where the library's `CrySwitch` and its two highlight colours live. A
+    control that only knew about inputs would have no way to write to them.
+    """
+    for direction in ("inputs", "outputs"):
+        for index, socket in enumerate(getattr(node, direction)):
+            if socket.name == socket_name:
+                return _socket_path(node, direction, index), socket
+    return None
+
+
+def _target_nodes(material, target):
+    """The nodes one row's `target` names: by node name, or every group node carrying a named node tree.
+
+    Both forms exist because both are needed. `{"node": "Value"}` is exact but is only stable for nodes the library
+    author names deliberately; the eye's noise and threshold nodes are called `Group`, `Group.001`, `Group.002`,
+    which is positional and would break the first time somebody adds a node above them. So a row may instead name
+    the *node tree* - `{"group": "NoiseGenerator"}` - which is what the group's author named.
+    """
+    tree = getattr(material, "node_tree", None)
+    if tree is None or not target:
+        return []
+    if target.get("group"):
+        wanted = target["group"]
+        return [node for node in tree.nodes
+                if node.type == 'GROUP' and node.node_tree is not None and node.node_tree.name == wanted]
+    node = tree.nodes.get(target.get("node") or "")
+    return [node] if node is not None else []
+
+
+def setting_targets(material, setting):
+    """`[(data path, socket)]` for one row on one copy - empty when the row does not apply to that copy.
+
+    The one place that knows where a setting's value *is*, so `hook`, `verify`, `bake` and `_own_driver_paths` agree
+    by construction instead of each parsing the row again. Two shapes of row, one entry point:
+
+    * `{"input": "<socket>"}` - a socket on the copy's shader group, which is every row this table had before 2.34.
+      A copy can hold more than one shader group node, so this yields one target per node that offers the socket.
+    * `{"material": "<role>", "target": {...}}` - a node inside the copy. It applies to copies of that role only: the
+      eye's knobs have nothing to say about a body material, and pretending otherwise would report the design as a
+      missing setting on every slot of every character.
+    """
+    target = setting.get("target")
+    if not target:
+        paths = []
+        for node in shader_nodes(material):
+            found = _named_socket(node, setting.get("input") or "")
+            if found is not None:
+                paths.append(found)
+        return paths
+    wanted_role = setting.get("material")
+    if wanted_role and material_role(material) != wanted_role:
+        return []
+    paths = []
+    for node in _target_nodes(material, target):
+        found = _named_socket(node, target.get("socket") or "")
+        if found is not None:
+            paths.append(found)
+    return paths
+
+
 def _sockets_for(node, setting):
-    """The indices of `node`'s inputs carrying this setting - a name, not a position, since the two shader
-    groups do not have to agree on an order."""
-    return [index for index, socket in enumerate(node.inputs) if socket.name == setting["input"]]
+    """The value targets of this setting on one group node - kept for callers that already have the node."""
+    found = _named_socket(node, setting.get("input") or "")
+    return [found] if found is not None else []
+
+
+def _should_report(setting, material):
+    """Whether an empty `setting_targets` is worth telling the user about, or is simply not this copy's business."""
+    if setting.get("target"):
+        # a targeted row applies to its own role; on that copy, no node found is a real fault
+        return (setting.get("material") or "default") == material_role(material)
+    # a group row applies to copies that carry a shader group at all - a copy like the eyes has none
+    return bool(shader_nodes(material))
 
 
 def _own_driver_paths(material):
     """The driver paths this control owns, so it can clear and re-create them without touching anything else."""
     paths = set()
-    for node in shader_nodes(material):
-        for index, socket in enumerate(node.inputs):
-            if socket.name in SETTING_BY_INPUT:
-                paths.add('nodes["%s"].inputs[%d].default_value' % (node.name, index))
+    for setting in SETTINGS:
+        for path, _socket in setting_targets(material, setting):
+            paths.add(path)
     return paths
 
 
@@ -778,16 +896,20 @@ def hook(context, roots=None, materials=None):
         hosts[(manifest or {}).get("id")] = host
 
     # her overrides, one set of keys per shader she wears; and each shader's globals seeded from the copies that
-    # already show a value, so hooking up changes nothing on screen
+    # already show a value, so hooking up changes nothing on screen. Grouped **per shader**, because the table (and
+    # `seed_global`'s reading of it) is the shader's own - and seeded from every copy of that shader at once, since a
+    # row that lives in the eye can only be seeded from the eye (2.34).
     for root, _objects, copies in characters:
+        by_shader = {}
         for material in copies:
             manifest = shader_of(material, context)
-            host = hosts.get((manifest or {}).get("id"))
-            if host is None:
+            if hosts.get((manifest or {}).get("id")) is None:
                 continue
+            by_shader.setdefault((manifest or {}).get("id"), [manifest, []])[1].append(material)
+        for shader_id, (manifest, group) in by_shader.items():
             use_table(context, manifest=manifest)
             ensure_properties(root, KEYS, inherit=True)
-            seed_global(context, [material], host=host)
+            seed_global(context, group, host=hosts.get(shader_id))
 
     # the property *order* Blender's own list shows: per host for its own table, and once per root over the union of
     # the keys she wears (calling `reorder_properties` per shader would move each shader's keys into their own order
@@ -829,31 +951,33 @@ def hook(context, roots=None, materials=None):
                 entry["shaders"].append(TABLE_ID)
             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0)
             tree = material.node_tree
+            if tree is None:
+                entry["missing"].append("%s / every setting (no node tree)" % material.name)
+                continue
             unhook([material])          # idempotent: hooking twice leaves one driver per setting, not two
-            for node in shader_nodes(material):
-                for setting in SETTINGS:
-                    key = setting["key"]
-                    indices = _sockets_for(node, setting)
-                    if not indices:
-                        entry["missing"].append("%s / %s (%s)" % (material.name, setting["input"], TABLE_ID))
-                        continue
-                    path = 'nodes["%s"].inputs[%d].default_value'
-                    targets = [("local", root, '["%s"]' % key), ("glob", host, '["%s"]' % key)]
-                    expression = "local if local >= 0 else glob"
-                    for index in indices:
-                        if setting["kind"] == "colour":
-                            for component in range(4):
-                                targets_with_component = [
-                                    (name, id_object, '%s[%d]' % (data_path, component))
-                                    for name, id_object, data_path in targets]
-                                curves = _add_driver(tree, path % (node.name, index), component, expression,
-                                                     targets_with_component)
-                                entry["drivers"] += len(curves)
-                                report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
-                        else:
-                            curves = _add_driver(tree, path % (node.name, index), -1, expression, targets)
+            for setting in SETTINGS:
+                key = setting["key"]
+                targets = setting_targets(material, setting)
+                if not targets:
+                    if _should_report(setting, material):
+                        entry["missing"].append("%s / %s (%s)"
+                                                % (material.name, setting_label(setting), TABLE_ID))
+                    continue
+                expression = "local if local >= 0 else glob"
+                for path, _socket in targets:
+                    variables = [("local", root, '["%s"]' % key), ("glob", host, '["%s"]' % key)]
+                    if setting["kind"] == "colour":
+                        for component in range(4):
+                            per_component = [
+                                (name, id_object, '%s[%d]' % (data_path, component))
+                                for name, id_object, data_path in variables]
+                            curves = _add_driver(tree, path, component, expression, per_component)
                             entry["drivers"] += len(curves)
                             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
+                    else:
+                        curves = _add_driver(tree, path, -1, expression, variables)
+                        entry["drivers"] += len(curves)
+                        report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
             # which shader made the settings on this host, so the panel can say when they belong to another one
             try:
                 host[ShaderManifest.SOURCE_PROPERTY] = TABLE_ID
@@ -931,25 +1055,22 @@ def verify(context, characters=None, settle=True):
             use_table(context, manifest=manifest)
             host = hosts.get(TABLE_ID)
             resolved = resolve_values(context, root, host=host)
-            for node in shader_nodes(material):
-                for setting in SETTINGS:
-                    key = setting["key"]
-                    expected = resolved[key]
-                    for index in _sockets_for(node, setting):
-                        checked += 1
-                        socket = node.inputs[index]
-                        if setting["kind"] == "colour":
-                            actual = tuple(float(component) for component in socket.default_value)
-                            if any(abs(a - b) > 1e-4 for a, b in zip(actual, expected)):
-                                wrong.append({"material": material.name, "setting": setting["input"],
-                                              "shader": TABLE_ID,
-                                              "expected": list(expected), "actual": list(actual)})
-                        else:
-                            actual = float(socket.default_value)
-                            if abs(actual - float(expected)) > 1e-4:
-                                wrong.append({"material": material.name, "setting": setting["input"],
-                                              "shader": TABLE_ID,
-                                              "expected": expected, "actual": actual})
+            for setting in SETTINGS:
+                expected = resolved[setting["key"]]
+                for _path, socket in setting_targets(material, setting):
+                    checked += 1
+                    if setting["kind"] == "colour":
+                        actual = tuple(float(component) for component in socket.default_value)
+                        if any(abs(a - b) > 1e-4 for a, b in zip(actual, expected)):
+                            wrong.append({"material": material.name, "setting": setting_label(setting),
+                                          "shader": TABLE_ID,
+                                          "expected": list(expected), "actual": list(actual)})
+                    else:
+                        actual = float(socket.default_value)
+                        if abs(actual - float(expected)) > 1e-4:
+                            wrong.append({"material": material.name, "setting": setting_label(setting),
+                                          "shader": TABLE_ID,
+                                          "expected": expected, "actual": actual})
     return {"checked": checked, "wrong": wrong[:20], "wrong_count": len(wrong)}
 
 
@@ -986,16 +1107,14 @@ def bake(context, roots=None):
             use_table(context, manifest=manifest)               # her copy's own shader, not the scene's choice
             host = hosts.get(TABLE_ID)
             resolved = resolve_values(context, root, host=host)
-            for node in shader_nodes(material):
-                for setting in SETTINGS:
-                    for index in _sockets_for(node, setting):
-                        socket = node.inputs[index]
-                        value = resolved[setting["key"]]
-                        if setting["kind"] == "colour":
-                            socket.default_value = tuple(value)
-                        else:
-                            socket.default_value = float(value)
-                        written += 1
+            for setting in SETTINGS:
+                value = resolved[setting["key"]]
+                for _path, socket in setting_targets(material, setting):
+                    if setting["kind"] == "colour":
+                        socket.default_value = tuple(value)
+                    else:
+                        socket.default_value = float(value)
+                    written += 1
     removed = unhook(materials)
     return {"written": written, "drivers_removed": removed, "materials": len(materials), "tag": TAG}
 
@@ -1402,7 +1521,7 @@ def _draw_global_row(layout, host, key, shader_id=""):
     """One global row: the setting's own name, its value, and a reset once it is no longer the shader's default."""
     setting = SETTING_BY_KEY[key]
     row = layout.row(align=True)
-    row.prop(host, '["%s"]' % key, text=setting["input"], slider=setting["kind"] == "number")
+    row.prop(host, '["%s"]' % key, text=setting_label(setting), slider=setting["kind"] == "number")
     if _differs(read_value(host, key, setting), setting["default"], setting):
         reset = row.operator(ShaderControlResetRow.bl_idname, text="", icon='LOOP_BACK')
         reset.key = key
@@ -1424,7 +1543,7 @@ def _draw_override_row(layout, root, host, key, shader_id=""):
                             icon='LOCKED' if inheriting else 'UNLOCKED', emboss=False)
     operator.key = key
     operator.shader = shader_id
-    row.label(text=setting["input"])
+    row.label(text=setting_label(setting))
     if inheriting:
         row.label(text="global")
         return
