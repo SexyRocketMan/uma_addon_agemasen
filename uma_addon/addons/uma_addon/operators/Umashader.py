@@ -26,9 +26,10 @@ from . import ShaderManifest
 # be removed on its own; the panel still draws and Shading still runs without it. Same for the face-normal step.
 try:
     from .UmaShaderControl import hook as hook_shader_control
-    from .UmaShaderControl import TAG as SHADER_CONTROL_TAG
+    from .UmaShaderControl import character_objects, TAG as SHADER_CONTROL_TAG
 except ImportError:  # pragma: no cover - only when that file is deleted
     hook_shader_control = None
+    character_objects = None
     SHADER_CONTROL_TAG = "look-0"
 
 try:
@@ -644,7 +645,22 @@ class ApplyShader(bpy.types.Operator):
         def is_decal(name):
             return any(name == entry or name.startswith(entry + ".") for entry in decal)
 
-        touched = [slot for slot in obj.material_slots
+        # Every mesh of the character, not just the active one. A Shading run separates the face into its own
+        # object (operators/FaceNormals.py), so from the second run on a character has two meshes carrying different
+        # material slots - and this loop only ever re-materialled `context.active_object`. Running Shading again on
+        # the body therefore left the face piece wearing the previous shader: one character in two looks at once,
+        # which is the "half shaded" report. `character_objects` is the shader control's own resolution, so both
+        # features agree on what "the character" is.
+        character_meshes = []
+        if character_objects is not None:
+            try:
+                _root, found = character_objects(context)
+                character_meshes = [mesh for mesh in found if mesh is not None]
+            except Exception:  # noqa: BLE001 - never take the shading run down over this
+                character_meshes = []
+        if not character_meshes:
+            character_meshes = [obj]
+        touched = [(mesh, slot) for mesh in character_meshes for slot in mesh.material_slots
                    if slot.material is not None and part_rule(manifest, slot.material.name) is not None
                    and not is_decal(slot.material.name)]
         if decal:
@@ -661,7 +677,7 @@ class ApplyShader(bpy.types.Operator):
         advanced = bool(getattr(getattr(context.scene, "uma_scene", None), "advanced_morphs", True))
         if steps:
             steps.status("copy materials and bind textures (0 of %d)" % len(touched))
-        for index, slot in enumerate(touched, start=1):
+        for index, (mesh, slot) in enumerate(touched, start=1):
             old_mat = slot.material
             if not old_mat:
                 continue

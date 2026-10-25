@@ -421,17 +421,26 @@ def character_objects(context):
 
 
 def all_characters(context):
-    """Every (root, meshes, materials) triple in the scene that carries a shader."""
-    found = []
+    """Every (root, meshes, materials) triple in the scene that carries a shader.
+
+    **All** of a character's meshes, not the first one the scene yields. A `Shading` run separates the face into its
+    own object, so after one pass a character has two meshes and the pieces carry different material slots: with one
+    mesh per root, the separated face's materials were never hooked, never verified, never baked and not counted by
+    the panel - the face kept a stale copy of the look while the body moved on.
+    """
+    by_root = {}
     for obj in context.scene.objects:
         if obj.type != 'MESH' or is_library_object(obj):
             continue
         root = root_object(obj)
-        if root is None or any(root is entry[0] for entry in found):
+        if root is None:
             continue
-        materials = character_materials([obj])
+        by_root.setdefault(root, []).append(obj)
+    found = []
+    for root, meshes in by_root.items():
+        materials = character_materials(meshes)
         if materials:
-            found.append((root, [obj], materials))
+            found.append((root, meshes, materials))
     return found
 
 
