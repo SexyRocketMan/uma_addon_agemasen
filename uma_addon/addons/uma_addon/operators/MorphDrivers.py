@@ -226,12 +226,12 @@ def _texture_vector_inputs(material):
 def build_spin(roots=None, claimed=None):
     """Make the `@_@` decal turn, the way the game does it: its texture is turned, the quad is not.
 
-    mmd_tools *imports* the exporter's UV morphs (`mmd_root.uv_morphs`, and the View/Apply UV Morph buttons can
-    bake one into the mesh), but Blender cannot animate a UV layer - a shape key moves vertices, not texture
-    coordinates - so the spin has to live in the material: a Vector Rotate node between the UV and the texture,
-    centred on the middle of the decal's UV square, driven by two properties on the character's root empty -
-    `Spin_Speed` (turns per second, 0 stops it) and `Spin` (a manual offset in turns) - so it turns on its own
-    as the timeline plays and needs no setup from the user.
+    Blender cannot animate a UV layer - a shape key moves vertices, not texture coordinates - so a turn cannot be a
+    morph (and the exporter used to spend seven uv morphs per eye trying; it stopped writing any uv morphs at all).
+    The spin lives in the material instead: a Vector Rotate node between the UV and the texture, centred on the middle
+    of the decal's UV square, driven by two properties on the character's root empty - `Spin_Speed` (turns per second,
+    0 stops it) and `Spin` (a manual offset in turns) - so it turns on its own as the timeline plays and needs no
+    setup from the user.
 
     Idempotent: a second run reuses the node and replaces the driver rather than stacking a second turn on top.
     """
@@ -376,10 +376,12 @@ def _grid_from_comment(comment):
 def build_tear_scroll(roots=None, claimed=None):
     """Roll the tear sprite sheets the way the game does: the texture moves a sheet frame at a time.
 
-    The pmx carries the roll as UV morphs (`_scrN`), which Blender cannot play, so the material gets a Mapping
-    node whose location steps over the sheet instead: `k = floor(frame * Tear_Scroll)` picks the sheet frame,
-    the column moves x by one cell and the row moves y by one row - a grid step, not a smooth slide, because a
-    smooth slide would show the seams between frames.
+    The grid an animated tear steps through travels as `scroll=<cols>x<rows>` in its material comment - the pmx
+    carries no uv morphs for it (an older export did, which Blender could not play either: a uv morph cannot be
+    animated here, a shape key moves vertices and not texture coordinates). So the material gets a Mapping node whose
+    location steps over the sheet: `k = floor(frame * Tear_Scroll)` picks the sheet frame, the column moves x by one
+    cell and the row moves y by one row - a grid step, not a smooth slide, because a smooth slide would show the
+    seams between frames.
 
     Only materials whose comment carries the grid are touched; the static tear decal has no grid and stays put.
     """
