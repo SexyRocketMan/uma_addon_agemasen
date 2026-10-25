@@ -7,7 +7,6 @@
   "materials": {
     "default": "Uma Shader",
     "brows": "Uma Brows",
-    "face": "Uma Face",
     "eye": "Uma Eyes",
     "decal": "Uma Decal",
     "outline": "Uma Outline Material"
@@ -20,7 +19,7 @@
     {"id": "bdy", "match": ["bdy", "body"], "material": "default"},
     {"id": "hair", "match": ["hair"], "material": "default"},
     {"id": "brows", "match": ["mayu"], "material": "brows"},
-    {"id": "face", "match": ["face", "mayu"], "material": "face"},
+    {"id": "face", "match": ["face", "mayu"], "material": "default"},
     {"id": "tail", "match": ["tail"], "material": "default"},
     {"id": "eye", "match": ["eye"], "material": "eye"}
   ],
