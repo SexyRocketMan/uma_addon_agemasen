@@ -206,6 +206,18 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
 #: the exporter's raw map into an overlay that leaves the face alone where there is no blush.
 MULTIPLY_OPAQUE_ABOVE = 0.85
 
+#: The colour a multiply decal's map is tinted with, and the reason there has to be one: the map is near-white -
+#: it carries only the 5-6% green/blue drop that *is* the blush - so a white tint multiplies it into white and
+#: the decal paints a colourless haze. This is the value `AddonOperators.FixMini.fixblush` uses, so a mini and a
+#: big uma come out the same colour.
+MULTIPLY_TINT = (1.0, 0.799104, 0.597202, 1.0)
+
+#: How a magnified map is sampled. The cheek map is 128x128 and covers two cheeks, so under Linear it reads as
+#: blocks at the opacity the ramp gives it - measured: the game hides that by multiplying at under 6%, where the
+#: blockiness is invisible, and an alpha-blended decal at a third opacity does not. Cubic is Blender's smoothing
+#: for magnification and costs nothing here.
+MULTIPLY_MAP_INTERPOLATION = 'Cubic'
+
 
 def wire_multiply_transparency(material):
     """Take a multiply decal's transparency from its map instead of from an alpha channel it does not have.
@@ -261,6 +273,20 @@ def wire_multiply_transparency(material):
             links.remove(link)
     links.new(image.outputs['Color'], ramp.inputs['Fac'])
     links.new(ramp.outputs['Color'], target)
+
+    # The map is near-white and only carries the blush as a channel *drop*, so a white tint keeps it white -
+    # this is the half that makes it blush rather than haze (see MULTIPLY_TINT).
+    for node in nodes:
+        if node.type != 'MIX_RGB' or node.blend_type != 'MULTIPLY':
+            continue
+        tint = node.inputs['Color2']
+        if tint.is_linked and tint.links[0].from_node.type == 'RGB':
+            tint.links[0].from_node.outputs[0].default_value = MULTIPLY_TINT
+        elif not tint.is_linked:
+            tint.default_value = MULTIPLY_TINT
+
+    # 128x128 across two cheeks blocks up under Linear magnification (see MULTIPLY_MAP_INTERPOLATION)
+    image.interpolation = MULTIPLY_MAP_INTERPOLATION
     return True
 
 
