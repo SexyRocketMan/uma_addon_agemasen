@@ -60,14 +60,14 @@ Two things this reader needs in order to see any of it, both learned the hard wa
   interface (`_DirtTex`, a per-material `_DirtRate` Vector4, `_DirtScale`, and the three `_GlobalDirt*` tints with
   a global `_DirtRate`) ships zeroed and `_DirtTex` is never bound, and `CharaShaderEffectData`'s `DATA_SET_DIRT`
   index has no application in the decompile - there is no reference maths or render to copy. The colour node is
-  editable per material and `Dirt` dials it, so the look is a value, not a bake. Measured on a shaded 1001: 15
-  materials wired, two Shading runs leave 90 nodes both times (idempotent), and a render at `Dirt` 1 against
-  `Dirt` 0 moves 34.8% of the opaque pixels with a biggest channel delta of 0.318 (25.6% before the channels were
-  combined by max instead of luminance - that dilution is what the change measured).
-* **Where the two knobs are, because both start at 0 and a shaded model therefore looks untouched**: select the
-  character's root object (the empty named like the model, e.g. `1001_00`), and open Object Properties → Custom
-  Properties. `Wet` and `Dirt` are there, each 0..1. The Shading run says so in its step list, and it only creates
-  a property for a look that found at least one map in the file.
+  dialled by the Dirt row, so the look is a value, not a bake. Measured on a shaded 1001: one dirt chain per
+  material that names a map, two Shading runs leave 66 node chains both times (idempotent), and a render at `Dirt`
+  1 against `Dirt` 0 moves 59.5% of the opaque pixels with a biggest channel delta of 0.102 - a wash, because the
+  tint multiplies in rather than painting the mask's shape.
+* **Where the knobs are, because both start at 0 and a shaded model therefore looks untouched**: they are the
+  `Rain`, `Dirt` and `Dirt colour` rows of the shading panel (properties `uma_shader_wet`, `uma_shader_dirt`,
+  `uma_shader_dirt_colour`), the global on the `Uma Sun` applying to every uma and each character's root able to
+  override it. The Shading run names them in its step list. A look with no map in the file has no knob.
 
 ## What it ignores today, on purpose or pending
 
@@ -121,92 +121,63 @@ What a reader should do about it: check that every file it is about to use exist
 missing one by name, and **degrade** - drop the variant wiring, keep everything else working. Never fail the
 import over a missing variant map.
 
-## What the Shading run hands the shader library
+## Where the weather maths lives
 
-Both looks are *bound*, not shaded from scratch: **the pass owns the file, the library owns the maths.**
+Both looks - the rain set and the dirt set - are applied by the **Shading run, in each material copy**, not inside
+the `Uma Shader` group. That is a deliberate reversal of an earlier attempt: putting them in the group works and is
+tidier per copy, but the group is a 225-node graph with 138 reroutes and 12 Group Input nodes, and an edit there is
+every library author's problem afterwards. Measured, the in-group version took it to 235 nodes and the verdict was
+"extremely messy, and cleaning it up is rather hard" - so the shipped library is untouched and the runs add nodes
+only to the copies they belong to.
 
-| look | library socket | fed by |
+| look | nodes added per material | driven by |
 | --- | --- | --- |
-| rain, strength | `Wet` (Float) - settings row `uma_shader_wet` | the panel, or the `Uma Sun` for every uma |
-| rain, maps | `Wet Diffuse Texture`, `Wet Base Texture`, `Wet Shaded Texture`, `Wet Ctrl Texture` (Color) - or the shorter `Wet Diff`/`Wet Base`/`Wet Shad C`/`Wet Ctrl`, or one shared `Wet Map` | one image node per map, made by the pass |
-| dirt, strength | `Dirt` (Float) - settings row `uma_shader_dirt` | the panel, or the sun |
-| dirt, tint | `Dirt Colour` (Color) - settings row `uma_shader_dirt_colour` | the panel, or the sun |
-| dirt, map | `Dirt Map` (Color) | one image node holding the packed mask |
+| rain | one image node and one Mix per map the material has a twin for (`UMA Wet Map <stem>`, `UMA Wet Mix <stem>`) | `UMA Wet Amount` |
+| dirt | one image node, `Separate Color`, two `Math (MAXIMUM)`, `Math (MULTIPLY)`, one Mix | `UMA Dirt Amount`, `UMA Dirt Tint` |
 
-**Why colours and not images.** Blender 5.2 group trees cannot take an image input: `NodeTreeInterface.new_socket`
-accepts Float, Int, Bool, Vector, Color, Menu, Shader, Bundle and Closure, and `socket_type="NodeSocketImage"`
-raises `enum "NodeSocketImage" not found` (measured). So a library cannot sample a texture a pass hands it - it
-receives the **sampled colour**, and the pass keeps the image node that produces it, with the dry map's own UV,
-interpolation and colour space.
+Both are idempotent (a second run adopts the nodes by name) and both leave the model untouched at 0.
 
-**The two dry maps are already sockets, so the library needs no new image nodes.** The master `Uma Shader`
-group takes `Diffuse Texture`, `Shaded Texture`, `Base Texture`, `Ctrl Texture` and `Emmission Texture` as **Color**
-inputs, fed by image nodes the Shading run puts in each copy. A wet side is therefore the *same shape* beside them:
-one Color input per map (`Wet Diffuse Texture` and so on, which is why those spellings come first in the table
-above) plus a `mix(dry, wet, Wet)` where that map is used. Nothing in the `.blend` needs an extra Image Texture
-node - the pass makes those, which is what keeps the dry map's UV, interpolation and colour space.
+**The rain set replaces the whole map.** `wet=` names files that stand in for the dry map they are named after
+(`<dry>_wet`), so the pass mixes the rain map *over* the map it replaces, in that map's own UV and colour space, and
+the group's existing `Diffuse Texture` / `Shaded Texture` / `Base Texture` / `Ctrl Texture` inputs receive the mixed
+colour. No socket in the group is involved.
 
-**A socket with no rain map gets the dry map.** The rain set is partial by nature and often absent: measured on 1001
-with variants, the body has four twins, the face two, the hair two, the brows one and the tail none; on an export
-made *without* the variants no material has any. An unlinked Color socket keeps the library's default, so a global
-`Wet` on the Uma Sun would mix a wrong colour into every material without a twin. The pass therefore points every
-wet socket that has no rain file at the dry map it stands in for, so "wet equals dry" and raising `Wet` changes
-nothing there. Measured through a real Shading run on 1001: with variants **15 rain links and 13 dry fills** (body
-4/0, face 2/2, hair 2/2, brows 1/3, tail 0/4), and on the same model exported without variants **0 rain links and 28
-dry fills** - i.e. `Wet` is inert on a model that ships no rain set, which is what makes a scene-wide setting safe.
+**The dirt set is a multiply, not a mix toward a colour.** Measured, the dirt map is three independent masks in RGB
+(the face's blue channel is empty), so coverage is `max(r, g, b)`; that is multiplied by the amount and used as the
+factor of a **MULTIPLY** mix, which is `colour * lerp(1, tint, coverage * amount)`. The tint therefore means "how
+dark dirt is": white is no dirt at all, black is a blackout, and anything between is a wash over the existing colour.
+That is a correction to the first version, which mixed *toward* a flat colour and so painted the mask's shape in it -
+lightening the tint produced a white-washed model with visible mask edges instead of dirt.
 
-**All or nothing per material.** The rain set replaces four different maps, so a library offering one shared
-`Wet Map` socket can take only the first of them; rather than link one map and drop three, a material whose maps do
-not all have a socket falls back to the injected chain. Measured on 1001: a library with `Wet` + the four
-per-map sockets takes all 15 rain-wired maps across 6 materials with nothing injected; a library with only `Wet Map`
-gives the single-map materials (the brows) the socket route and injects for the rest; a library with neither gets
-the injected chain for everything, which is what the shipped `umashader-0.2.6` and `spork-1.0` do today.
+**The knobs are settings rows, addressed by node name, so the group stays untouched.** Each copy carries three
+fixed-name nodes - `UMA Wet Amount` and `UMA Dirt Amount` (`Value` nodes, default 0) and `UMA Dirt Tint` (an `RGB`
+node, default the dusty tint) - and the manifest rows point at them:
 
-**When the socket route is taken, no `Wet`/`Dirt` property of ours is created** - the value lives in the settings
-row the panel writes (on the sun, overridden per uma), so the two mechanisms never fight over the same number.
+```json
+{"key": "uma_shader_wet",         "material": "default", "target": {"node": "UMA Wet Amount",  "socket": "Value"}}
+{"key": "uma_shader_dirt",        "material": "default", "target": {"node": "UMA Dirt Amount", "socket": "Value"}}
+{"key": "uma_shader_dirt_colour", "material": "default", "target": {"node": "UMA Dirt Tint",   "socket": "Color"}}
+```
 
-### The sockets are in the shipped master, as of 2.35.3
+Node names are scoped to their own material, so the same name in every copy is not a collision - which is why these
+three carry no material suffix while every other node the pass makes does. `"material": "default"` is the role the
+body, face, hair and tail copies carry; the brows (`brows`) and the eyes (`eye`) are not covered by these rows, so a
+rain map on the brows is bound but not dialled from the panel.
 
-`Umashaders-0.2.6.blend` now carries the interface and the maths, so a Shading run takes the socket route on it
-without anything else being done. What was added, all inside the `Uma Shader` group:
+The pass creates no properties and no drivers of its own: the control's rows own the values, so the panel, the `Uma
+Sun` global and the per-uma override all come for free, and with the control switched off both looks stay at 0.
+Measured on a shaded 1001: 51 knob nodes holding **78 drivers** on them (a colour socket takes four), and
+`uma_shader_wet`, `uma_shader_dirt`, `uma_shader_dirt_colour` on both the sun and the root - the root's left at -1,
+the control's "inherit the global" value.
 
-| new interface socket | type | default |
-| --- | --- | --- |
-| `Wet Diffuse Texture`, `Wet Shaded Texture`, `Wet Base Texture`, `Wet Ctrl Texture` | Color | black |
-| `Wet` | Float | 0 |
-| `Dirt Map` | Color | black (= no dirt) |
-| `Dirt` | Float | 0 |
-| `Dirt Colour` | Color | (0.42, 0.35, 0.30, 1) |
+Verified through those properties, rendering 1001_00 at each setting:
 
-| new node | what it does | fed by |
-| --- | --- | --- |
-| `UMA Wet Diffuse` | `mix(Diffuse Texture, Wet Diffuse Texture, Wet)` before the existing colour mix | `Mix.011.A` now comes from it |
-| `UMA Wet Shaded` | the same for the shaded colour | `Mix.010.A` |
-| `UMA Wet Base` / `UMA Wet Ctrl` | the same for the two mask maps, before they are split | `Separate Color`, `Separate Color.001` |
-| `UMA Dirt Map Split`, `UMA Dirt Coverage R G`, `UMA Dirt Coverage RGB` | `max(r, g, b)` of the packed mask | `Dirt Map` |
-| `UMA Dirt Amount` | that × `Dirt`, clamped | the two coverage maths |
-| `UMA Dirt Diffuse` / `UMA Dirt Shaded` | `mix(colour, Dirt Colour, amount)`, applied before the hue/saturation stage | the diffuse and shaded chains |
-
-**Verified, not assumed.** Rendering 1001_00 through the real pipeline, with the library before and after the change:
-
-| comparison | result |
+| setting | result |
 | --- | --- |
-| before vs after, at the defaults (`Wet` 0, `Dirt` 0) | **0 of 26,354 opaque pixels differ**, biggest channel delta 0.0000 |
-| `Dirt` 0 → 1 | 56.5% of opaque pixels differ, biggest delta 0.612 |
-| `Wet` 0 → 1 | 80.9% of opaque pixels differ, biggest delta 0.443 |
-
-The knobs are the settings rows, so they arrive as `uma_shader_wet`, `uma_shader_dirt` and `uma_shader_dirt_colour`
-on **both** the `Uma Sun` (global) and each character's root (per-uma override), and the Shading run hooks one
-driver per copy for them - measured present on the sun and the root after a run.
-
-**What a Shading run leaves in the copies now**: one image node per map that material actually has (`UMA Wet Map
-<stem>` / `UMA Dirt Map <stem>`), the links into the weather sockets, and nothing else - measured on 1001 with
-variants: 60 image nodes, 45 rain links, 39 dry-fallback links, 15 dirt links, and 6 mix chains left in exactly one
-material (the tail, whose `area` wet map has no socket, so it falls back as a whole).
-
-**Note for a scene shaded before 2.35.3**: the rain and dirt knobs used to be custom properties of ours on the
-character root (`Wet`, `Dirt`). They are now settings rows (`uma_shader_wet`, `uma_shader_dirt`), so an old value
-sits on the root unread - set the knob again from the panel, or copy the old number over.
+| defaults (`Wet` 0, `Dirt` 0) | **0 of 26,354 opaque pixels differ** from the pre-feature baseline |
+| `Wet` 1 | 82.7% of pixels differ, biggest channel delta 0.443 |
+| `Dirt` 1 | 59.5% differ, biggest delta 0.102 |
+| `Dirt` 1 with the tint set to white | **0 of 26,354 differ** - the tint keeps meaning "how dark dirt is" |
 
 ## Verifying a file, from the export repository
 
