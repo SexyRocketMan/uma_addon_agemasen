@@ -625,8 +625,8 @@
       "key": "uma_shader_wet",
       "material": "default",
       "target": {
-        "node": "UMA Wet Amount",
-        "socket": "Value"
+        "node": "Dry/Wet",
+        "socket": "Mix"
       },
       "name": "Rain",
       "section": "Wet & Dirt",

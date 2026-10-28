@@ -590,28 +590,6 @@ DIRT_AMOUNT_SOCKET = "Dirt"
 DIRT_TINT_SOCKET = "Dirt Tint"
 
 
-def _interface_name(socket):
-    return socket.name
-
-
-def _make_group(name, inputs, build):
-    """Create one node group with `inputs` (`[(name, type, default)]`) and one Color output, or return the old one."""
-    existing = bpy.data.node_groups.get(name)
-    if existing is not None:
-        return existing
-    group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
-    for socket_name, socket_type, default in inputs:
-        socket = group.interface.new_socket(name=socket_name, in_out='INPUT', socket_type=socket_type)
-        socket.default_value = default
-    group.interface.new_socket(name="Color", in_out='OUTPUT', socket_type='NodeSocketColor')
-    group_input = group.nodes.new('NodeGroupInput')
-    group_input.location = (-600.0, 0.0)
-    group_output = group.nodes.new('NodeGroupOutput')
-    group_output.location = (600.0, 0.0)
-    build(group, group_input, group_output)
-    return group
-
-
 def _colour_socket(node, name):
     for socket in node.inputs:
         if socket.name == name and socket.type == 'RGBA':
@@ -619,86 +597,73 @@ def _colour_socket(node, name):
     raise KeyError("%s has no colour input %r" % (node.name, name))
 
 
-def _value_socket(node, name):
-    for socket in node.inputs:
-        if socket.name == name and socket.type == 'VALUE':
-            return socket
-    raise KeyError("%s has no value input %r" % (node.name, name))
+def _map_socket(node, candidates):
+    """The first of `candidates` the node offers as a colour input, or None."""
+    for name in candidates:
+        for socket in node.inputs:
+            if socket.name == name:
+                return socket
+    return None
 
 
 def weather_group(kind):
-    """The `UMA Wet` or `UMA Dirt` node group, built on first use."""
-    if kind == "wet":
-        def build(group, group_input, group_output):
-            mix = group.nodes.new('ShaderNodeMix')
-            mix.data_type = 'RGBA'
-            mix.blend_type = 'MIX'
-            mix.location = (0.0, 0.0)
-            colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
-            group.links.new(group_input.outputs["Dry"], colours[0])
-            group.links.new(group_input.outputs["Wet"], colours[1])
-            factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-            group.links.new(group_input.outputs["Mix"], factor)
-            result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
-            group.links.new(result, group_output.inputs["Color"])
+    """The copy-side dirt group, for a library that has no dirt sockets of its own (spork-1.0 today).
 
-        return _make_group(WET_GROUP, (("Dry", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                       ("Wet", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                       ("Mix", 'NodeSocketFloat', 0.0)), build)
+    The shipped `umashader-0.2.6` carries the maths itself, so this only runs where the group has no `Dirt Map`
+    input; it keeps a second library working instead of silently shading without dirt.
+    """
+    group = bpy.data.node_groups.get(DIRT_GROUP)
+    if group is not None:
+        return group
+    group = bpy.data.node_groups.new(DIRT_GROUP, 'ShaderNodeTree')
+    for name, socket_type, default in (("Colour", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
+                                       ("Map", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
+                                       ("Amount", 'NodeSocketFloat', 0.0),
+                                       ("Tint", 'NodeSocketColor', DIRT_COLOUR)):
+        socket = group.interface.new_socket(name=name, in_out='INPUT', socket_type=socket_type)
+        socket.default_value = default
+    group.interface.new_socket(name="Color", in_out='OUTPUT', socket_type='NodeSocketColor')
+    group_input = group.nodes.new('NodeGroupInput')
+    group_input.location = (-600.0, 0.0)
+    group_output = group.nodes.new('NodeGroupOutput')
+    group_output.location = (600.0, 0.0)
 
-    def build(group, group_input, group_output):
-        # kept for libraries without the dirt sockets; the shipped one has them and takes the mask directly
-        split = group.nodes.new('ShaderNodeSeparateColor')
-        split.location = (-400.0, -200.0)
-        group.links.new(group_input.outputs["Map"], split.inputs["Color"])
-        max_rg = group.nodes.new('ShaderNodeMath')
-        max_rg.operation = 'MAXIMUM'
-        max_rg.location = (-200.0, -200.0)
-        group.links.new(split.outputs["Red"], max_rg.inputs[0])
-        group.links.new(split.outputs["Green"], max_rg.inputs[1])
-        max_rgb = group.nodes.new('ShaderNodeMath')
-        max_rgb.operation = 'MAXIMUM'
-        max_rgb.location = (0.0, -200.0)
-        group.links.new(max_rg.outputs["Value"], max_rgb.inputs[0])
-        group.links.new(split.outputs["Blue"], max_rgb.inputs[1])
-        amount = group.nodes.new('ShaderNodeMath')
-        amount.operation = 'MULTIPLY'
-        amount.use_clamp = True
-        amount.location = (200.0, -200.0)
-        group.links.new(max_rgb.outputs["Value"], amount.inputs[0])
-        group.links.new(group_input.outputs["Amount"], amount.inputs[1])
-        mix = group.nodes.new('ShaderNodeMix')
-        mix.data_type = 'RGBA'
-        mix.blend_type = 'MULTIPLY'
-        mix.location = (400.0, 0.0)
-        colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
-        group.links.new(group_input.outputs["Colour"], colours[0])
-        group.links.new(group_input.outputs["Tint"], colours[1])
-        factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-        group.links.new(amount.outputs["Value"], factor)
-        result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
-        group.links.new(result, group_output.inputs["Color"])
+    split = group.nodes.new('ShaderNodeSeparateColor')
+    split.location = (-400.0, -200.0)
+    group.links.new(group_input.outputs["Map"], split.inputs["Color"])
+    max_rg = group.nodes.new('ShaderNodeMath')
+    max_rg.operation = 'MAXIMUM'
+    max_rg.location = (-200.0, -200.0)
+    group.links.new(split.outputs["Red"], max_rg.inputs[0])
+    group.links.new(split.outputs["Green"], max_rg.inputs[1])
+    max_rgb = group.nodes.new('ShaderNodeMath')
+    max_rgb.operation = 'MAXIMUM'
+    max_rgb.location = (0.0, -200.0)
+    group.links.new(max_rg.outputs["Value"], max_rgb.inputs[0])
+    group.links.new(split.outputs["Blue"], max_rgb.inputs[1])
+    amount = group.nodes.new('ShaderNodeMath')
+    amount.operation = 'MULTIPLY'
+    amount.use_clamp = True
+    amount.location = (200.0, -200.0)
+    group.links.new(max_rgb.outputs["Value"], amount.inputs[0])
+    group.links.new(group_input.outputs["Amount"], amount.inputs[1])
 
-    return _make_group(DIRT_GROUP, (("Colour", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                    ("Map", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                    ("Amount", 'NodeSocketFloat', 0.0),
-                                    ("Tint", 'NodeSocketColor', DIRT_COLOUR)), build)
-
-
-def _drop_old_dirt_group(material):
-    """Remove the copy-side dirt group an earlier build put in, once the library does the work."""
-    for node in [node for node in material.node_tree.nodes
-                 if node.type == 'GROUP' and node.node_tree is not None
-                 and node.node_tree.name == DIRT_GROUP]:
-        material.node_tree.nodes.remove(node)
+    mix = group.nodes.new('ShaderNodeMix')
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MULTIPLY'
+    mix.location = (400.0, 0.0)
+    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
+    group.links.new(group_input.outputs["Colour"], colours[0])
+    group.links.new(group_input.outputs["Tint"], colours[1])
+    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
+    group.links.new(amount.outputs["Value"], factor)
+    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
+    group.links.new(result, group_output.inputs["Color"])
+    return group
 
 
 def _weather_node(material, group, node_name, unique=False):
-    """The copy's group node for one look, created once and adopted on later runs (or one per map when `unique`)."""
-    if not unique:
-        node = material.node_tree.nodes.get(node_name)
-        if node is not None and node.node_tree is group:
-            return node
+    """A group node for the copy-side fallback."""
     node = material.node_tree.nodes.new('ShaderNodeGroup')
     node.name = node.label = node_name
     node.node_tree = group
@@ -706,20 +671,7 @@ def _weather_node(material, group, node_name, unique=False):
     return node
 
 
-def _wet_amount_node(tree):
-    """The one rain knob of a material: a `Value` node the settings row addresses by name."""
-    node = tree.nodes.get(WET_AMOUNT_NODE)
-    if node is not None:
-        return node
-    node = tree.nodes.new('ShaderNodeValue')
-    node.name = node.label = WET_AMOUNT_NODE
-    node.outputs[0].default_value = 0.0
-    node.location = (-820.0, 0.0)
-    return node
-
-
 def _feed(material, node, socket_name, source_socket):
-    """Link one of a group node's colour inputs, replacing whatever was there."""
     socket = _colour_socket(node, socket_name)
     for link in list(socket.links):
         material.node_tree.links.remove(link)
@@ -727,7 +679,6 @@ def _feed(material, node, socket_name, source_socket):
 
 
 def _take_over(material, node, from_node):
-    """Route everything `from_node` fed into `node`, except the group node itself."""
     result = next(socket for socket in node.outputs if socket.type == 'RGBA')
     for link in list(material.node_tree.links):
         if link.from_node != from_node or link.from_socket.name != "Color":
@@ -739,8 +690,115 @@ def _take_over(material, node, from_node):
         material.node_tree.links.new(result, target)
 
 
+def _wet_kind(dry_stem):
+    """Which map a `wet=` twin stands in for, as the suffix the copy wires it to."""
+    for suffix in ("diff", "base", "shad_c", "ctrl", "area"):
+        if dry_stem.endswith("_" + suffix):
+            return suffix
+    return dry_stem.rsplit("_", 1)[-1]
+
+
+def _wet_group_name(material):
+    """The per-material `Dry/Wet` datablock. Per material because the image textures live *inside* it."""
+    return "Dry/Wet %s" % material.name
+
+
+def _wet_group(material, kind):
+    """The material's `Dry/Wet` group, created on first use and extended one map at a time.
+
+    One input per dry map (`Dry <kind>`) plus `Mix`, one output per kind: the copy wires each dry map in, the group
+    mixes its rain twin over it with the `Mix` value, and the mixed colour goes back out to whatever consumed the dry
+    map. The wet image texture, its node and its mix live *inside* the datablock - sound only because the datablock
+    belongs to this one material.
+    """
+    name = _wet_group_name(material)
+    group = bpy.data.node_groups.get(name)
+    if group is None:
+        group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
+        group_input = group.nodes.new('NodeGroupInput')
+        group_input.location = (-800.0, 0.0)
+        group_output = group.nodes.new('NodeGroupOutput')
+        group_output.location = (600.0, 0.0)
+        group["uma_weather"] = "dry-wet"
+
+    inputs = {item.name for item in group.interface.items_tree if getattr(item, "in_out", None) == 'INPUT'}
+    outputs = {item.name for item in group.interface.items_tree if getattr(item, "in_out", None) != 'INPUT'}
+    if "Dry " + kind not in inputs:
+        group.interface.new_socket(name="Dry " + kind, in_out='INPUT', socket_type='NodeSocketColor')
+    if kind not in outputs:
+        group.interface.new_socket(name=kind, in_out='OUTPUT', socket_type='NodeSocketColor')
+    if "Mix" not in inputs:
+        group.interface.new_socket(name="Mix", in_out='INPUT', socket_type='NodeSocketFloat')
+    return group
+
+
+def _wet_group_node(material):
+    """The copy's single `Dry/Wet` node, rebuilt if it still points at an older datablock."""
+    tree = material.node_tree
+    expected = _wet_group_name(material)
+    node = tree.nodes.get("Dry/Wet")
+    if node is not None:
+        if node.node_tree is not None and node.node_tree.name == expected:
+            return node
+        tree.nodes.remove(node)
+    node = tree.nodes.new('ShaderNodeGroup')
+    node.name = node.label = "Dry/Wet"
+    node.node_tree = _wet_group(material, "diff")
+    node.location = (-1100.0, 0.0)
+    return node
+
+
+def _wet_map(material, kind, wet_stem, wet_path):
+    """Put one rain map inside the material's group. True when it was added now."""
+    group = _wet_group(material, kind)
+    marker = "UMA Wet " + wet_stem
+    if group.nodes.get(marker) is not None:
+        return False
+    group_input = next(node for node in group.nodes if node.type == 'GROUP_INPUT')
+    group_output = next(node for node in group.nodes if node.type == 'GROUP_OUTPUT')
+
+    row = len([node for node in group.nodes if node.type == 'TEX_IMAGE'])
+    image = group.nodes.new('ShaderNodeTexImage')
+    image.name = image.label = marker
+    image.image = bpy.data.images.load(wet_path, check_existing=True)
+    image.location = (-500.0, -260.0 - 180.0 * row)
+
+    mix = group.nodes.new('ShaderNodeMix')
+    mix.name = mix.label = "Mix " + kind
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MIX'
+    mix.location = (-180.0, -260.0 - 180.0 * row)
+    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
+    group.links.new(group_input.outputs["Dry " + kind], colours[0])
+    group.links.new(image.outputs["Color"], colours[1])
+    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
+    group.links.new(group_input.outputs["Mix"], factor)
+    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
+    group.links.new(result, group_output.inputs[kind])
+    return True
+
+
+def _wire_wet_into_copy(material, dry_node, kind):
+    """Feed the copy's dry map in, and route its consumers to the group's mixed output."""
+    node = _wet_group_node(material)
+    tree = material.node_tree
+    socket = _colour_socket(node, "Dry " + kind)
+    for link in list(socket.links):
+        tree.links.remove(link)
+    tree.links.new(dry_node.outputs["Color"], socket)
+    result = next(item for item in node.outputs if item.name == kind)
+    for link in list(tree.links):
+        if link.from_node != dry_node or link.from_socket.name != "Color":
+            continue
+        if link.to_node == node:
+            continue
+        target = link.to_socket
+        tree.links.remove(link)
+        tree.links.new(result, target)
+
+
 def _bind_one_wet(material, wet_stem, root):
-    """One map's rain twin, mixed in by the shared `UMA Wet` group. True when wired, None when already wired."""
+    """One map's rain twin, inside the material's own `Dry/Wet` group. True when newly wired, None when already."""
     dry_stem = wet_stem[:-len("_wet")]
     tree = material.node_tree
     dry = next((node for node in tree.nodes
@@ -749,44 +807,15 @@ def _bind_one_wet(material, wet_stem, root):
     if dry is None:
         return "%s is not bound on this material" % dry_stem
 
-    if tree.nodes.get(WET_NODE_PREFIX + dry_stem) is not None:
-        return None
-
     path = os.path.join(os.path.dirname(bpy.path.abspath(dry.image.filepath)), wet_stem + ".png")
     if not os.path.exists(path):
         return "%s is named by the token but not beside the model" % (wet_stem + ".png")
 
-    # the rain map, sampling with the dry map's UV, interpolation and colour space
-    wet = tree.nodes.new('ShaderNodeTexImage')
-    wet.name = wet.label = WET_NODE_PREFIX + dry_stem
-    wet.image = bpy.data.images.load(path, check_existing=True)
-    wet.interpolation = dry.interpolation
-    wet.image.colorspace_settings.name = dry.image.colorspace_settings.name
-    uv = next((link for link in tree.links
-               if link.to_node == dry and link.to_socket.name == "Vector"), None)
-    if uv is not None:
-        tree.links.new(uv.from_socket, wet.inputs["Vector"])
+    kind = _wet_kind(dry_stem)
+    added = _wet_map(material, kind, wet_stem, path)
+    _wire_wet_into_copy(material, dry, kind)
+    return True if added else None
 
-    # one group node per *map* (the rain files replace different maps), all taking their Amount from one Value node
-    weather = _weather_node(material, weather_group("wet"), "Dry/Wet", unique=True)
-    _feed(material, weather, "Dry", dry.outputs["Color"])
-    _feed(material, weather, "Wet", wet.outputs["Color"])
-    tree.links.new(_wet_amount_node(tree).outputs["Value"], _value_socket(weather, "Mix"))
-    _take_over(material, weather, dry)
-    return True
-
-
-#: Marks the nodes this pass creates, so a second Shading run adopts them instead of stacking a second overlay.
-DIRT_NODE_PREFIX = "UMA Dirt "
-
-#: The tint dirt multiplies into the colour, i.e. "how dark dirt is": white is no dirt at all, black is a blackout,
-#: and anything between is a wash over the existing colour. Chosen as a multiply rather than a mix *toward* the
-#: colour, and that is a correction rather than a taste - mixing toward a flat colour paints the mask's shape in it,
-#: so a user who lightened the tint got a white-washed model with visible mask edges instead of dirt (measured).
-#:
-#: The game's own tint is unmeasured: it would be `_GlobalDirtColor`, which the viewer ships as (0,0,0,0) with
-#: `_DirtRate` at 0,0,0 and never binds `_DirtTex` at all, so there is no render to read it off.
-DIRT_COLOUR = (0.72, 0.66, 0.60, 1.0)
 
 def dirt_stems(comment):
     """The dirt overlay files a material's `dirt=` tokens name."""
