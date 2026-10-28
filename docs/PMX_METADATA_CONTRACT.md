@@ -37,7 +37,7 @@ nothing here, and one version for the whole format is what a reader can act on.
 |---|---|---|
 | model comment | `object morphs:` | `MorphDrivers.parse_object_morphs` (positional: `name:bind type:locator part:objects`, `;`-separated) |
 | material comment | `morph=` | `MorphDrivers` (positional: `name:bind type:part:property`) |
-| material comment | `blend=multiply` | `MorphDrivers.decal_materials` (substring) **and** `Umashader.wire_multiply_transparency`, which gives the decal its transparency from its own map |
+| material comment | `blend=multiply` | `MorphDrivers` (substring) |
 | material comment | `scroll=<cols>x<rows>` | `MorphDrivers` / `Umashader` (substring + parse) |
 | material comment | `wet=` | `Umashader.bind_wet_maps`: each named file is mixed over the map it replaces, driven by one `Wet` property (0 dry, 1 rain) on the character's root |
 | material *name* | role suffix `[face]`, `[decal]`, `[stock]` | `MorphDrivers.role_suffix` / `base_material_name` |
