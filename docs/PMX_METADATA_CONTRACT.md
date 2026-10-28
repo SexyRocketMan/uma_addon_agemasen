@@ -37,7 +37,7 @@ nothing here, and one version for the whole format is what a reader can act on.
 |---|---|---|
 | model comment | `object morphs:` | `MorphDrivers.parse_object_morphs` (positional: `name:bind type:locator part:objects`, `;`-separated) |
 | material comment | `morph=` | `MorphDrivers` (positional: `name:bind type:part:property`) |
-| material comment | `blend=multiply` | `MorphDrivers` (substring) |
+| material comment | `blend=multiply` | `MorphDrivers` (substring) - classification only. The blush is deliberately untouched: the exporter ships the game's multiply map as it is, this add-on draws it as the library's plain unlit decal, and a fix is left to the community (see the note below) |
 | material comment | `scroll=<cols>x<rows>` | `MorphDrivers` / `Umashader` (substring + parse) |
 | material comment | `wet=` | `Umashader.bind_wet_maps`: each named file is mixed over the map it replaces, driven by one `Wet` property (0 dry, 1 rain) on the character's root |
 | material *name* | role suffix `[face]`, `[decal]`, `[stock]` | `MorphDrivers.role_suffix` / `base_material_name` |
@@ -47,6 +47,7 @@ Two things this reader needs in order to see any of it, both learned the hard wa
 * **A shaded material is a copy of the library master, so the pmx comment has to be carried onto it.** Every
   token lives in `mmd_material.comment`; a copy that drops it blinds the whole list above. That is now done in
   the shading pass (after the decal pass, which already did it).
+* **The multiply decal is drawn exactly as the library ships it, on purpose.** Two attempts were reverted. An alpha ramp taken from the map's own value - the recipe the mini-fix operator uses - made it *white*, because the library's generic decal tint is white and a multiply map carries no colour of its own. Tinting that ramp with the mini-fix rose made it *skin coloured*, because a tint then dominates a map that only drops 5% in green and blue. Both are in the history with their measurements (addon commits b8c3740 and 1e81683, reverted in 5df7da3 and 0754c2d), and a proper fix - a real multiply, or a decal built for it - is left to the community. Until then the deployed cheek shows the game's white-background map, which is what it always was.
 * **`dirt=` is read by nothing yet.** The wet set replaces inputs the shader already has; the uma shader has no
   dirt slot (the game's `_DirtTex`/`_DirtScale`/`_DirtRate` belong to the game shader), so wiring dirt means
   adding an input to the shader library. The maps are exported and the tokens are there, unused.
