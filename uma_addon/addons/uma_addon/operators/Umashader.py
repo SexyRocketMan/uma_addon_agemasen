@@ -409,8 +409,8 @@ def _bind_one_wet(material, wet_stem, root):
     return True
 
 
-#: The property the dirt set is driven by, on the character's root: 0 is clean, 1 is the game's dirt overlay at
-#: full strength.
+#: The property the dirt set is driven by, on the character's root: 0 is clean, 1 is the game's dirt set at full
+#: strength.
 DIRT_PROPERTY = "Dirt"
 
 #: Marks the nodes this pass creates, so a second Shading run adopts them instead of stacking a second overlay.
@@ -454,13 +454,24 @@ def bind_dirt_maps(meshes, root):
     """Mix each material's dirt overlay over its dry map, driven by `root["Dirt"]`.
 
     The exporter writes the game's dirt maps beside the dry ones and names them per material with a `dirt=`
-    token. Measured, they are **masks rather than overlays**: 256x256 on the body and 128x128 on the face, mean
-    luminance 0.080 / 0.006, and more than 98% of their pixels below 0.5 - nearly all black, bright only where
-    the character is dirty. Multiplying one over a body map (which is what the rain pass does with its twins)
-    would blacken the whole model, so this mixes *toward* the dirt colour with the mask's luminance as the
-    factor:
+    token. Measured, they are **masks rather than overlays**: 256x256 on the body and 128x128 on the face, more
+    than 98% of their pixels below 0.5, bright only where the character is dirty. And they are **channel packed**:
+    R, G and B are three independent masks, not a colour - on the body all three are used (R/G/B mean 0.085 /
+    0.079 / 0.081, pairwise correlation within 0.01 of zero, 26% of pixels structurally different), while the
+    face's blue channel is *empty* (min 0, max 0) and its marks live in R and G. Alpha is 1 everywhere.
 
-        colour_out = mix(colour_dry, Dirt Colour, luminance(dirt map) * Dirt)
+    That is why the three channels are combined with `max`, not with a luminance weighting: a pure red mark
+    contributes 0.21 of its strength through luminance and dilutes a face map whose marks are red and green,
+    while `max` takes the union of coverage, which is what "dirty where any layer says so" means:
+
+        colour_out = mix(colour_dry, Dirt Colour, max(dirt.r, dirt.g, dirt.b) * Dirt)
+
+    Which channel is what the game loads it for is **not known**: the shader's interface says the map arrives
+    through `_DirtTex` and is weighted by a per-material `_DirtRate` *Vector4*, a per-material `_DirtScale`
+    scalar (1.0 on body and hair, 0.3 on the face) and the globals `_DirtRate` (three floats), `_GlobalDirtColor`,
+    `_GlobalDirtToonColor` and `_GlobalDirtRimSpecularColor` - and `Gallop.CharaShaderEffectData` declares an
+    effect index `DATA_SET_DIRT` whose application is not in the decompile. So the maths here is this add-on's,
+    the map is the game's.
 
     That is a look this add-on chose, not one copied from the game: the shader's own rule would come from
     `_GlobalDirtColor` and `_DirtRate`, which the viewer never drives (see DIRT_COLOUR). Both halves are exposed,
@@ -517,17 +528,29 @@ def _bind_one_dirt(material, dirt_stem, root):
     if uv is not None:
         tree.links.new(uv.from_socket, dirt.inputs["Vector"])
 
-    # the mask's luminance, so a coloured dirt map still behaves like one number
-    grey = tree.nodes.new('ShaderNodeRGBToBW')
-    grey.name = grey.label = DIRT_NODE_PREFIX + "Grey " + material.name
-    tree.links.new(dirt.outputs["Color"], grey.inputs["Color"])
+    # three independent masks in RGB: their *maximum* is the coverage, so a mark that lives in red alone keeps
+    # its strength (luminance would give it 0.21 and, on the face - whose blue channel is empty - would dilute
+    # every mark). Measured, see bind_dirt_maps.
+    channels = tree.nodes.new('ShaderNodeSeparateColor')
+    channels.name = channels.label = DIRT_NODE_PREFIX + "Channels " + material.name
+    tree.links.new(dirt.outputs["Color"], channels.inputs["Color"])
+    coverage = tree.nodes.new('ShaderNodeMath')
+    coverage.name = coverage.label = DIRT_NODE_PREFIX + "Coverage " + material.name
+    coverage.operation = 'MAXIMUM'
+    tree.links.new(channels.outputs["Red"], coverage.inputs[0])
+    tree.links.new(channels.outputs["Green"], coverage.inputs[1])
+    union = tree.nodes.new('ShaderNodeMath')
+    union.name = union.label = DIRT_NODE_PREFIX + "Union " + material.name
+    union.operation = 'MAXIMUM'
+    tree.links.new(coverage.outputs["Value"], union.inputs[0])
+    tree.links.new(channels.outputs["Blue"], union.inputs[1])
 
     # mask x strength, clamped: one driver per material reading the character's property
     strength = tree.nodes.new('ShaderNodeMath')
     strength.name = strength.label = DIRT_NODE_PREFIX + "Amount " + material.name
     strength.operation = 'MULTIPLY'
     strength.use_clamp = True
-    tree.links.new(grey.outputs["Val"], strength.inputs[0])
+    tree.links.new(union.outputs["Value"], strength.inputs[0])
     driver = strength.inputs[1].driver_add("default_value").driver
     driver.type = "SCRIPTED"
     variable = driver.variables.new()

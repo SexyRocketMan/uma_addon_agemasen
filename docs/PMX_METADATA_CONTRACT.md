@@ -49,16 +49,21 @@ Two things this reader needs in order to see any of it, both learned the hard wa
   token lives in `mmd_material.comment`; a copy that drops it blinds the whole list above. That is now done in
   the shading pass (after the decal pass, which already did it).
 * **The multiply decal is drawn exactly as the library ships it, on purpose** - see [`BLUSH_INVESTIGATION.md`](BLUSH_INVESTIGATION.md) for the game's mechanism, the two cheek maps as measured, what the mini fix does differently, and why an alpha-blended decal cannot reproduce a multiply.** Two attempts were reverted. An alpha ramp taken from the map's own value - the recipe the mini-fix operator uses - made it *white*, because the library's generic decal tint is white and a multiply map carries no colour of its own. Tinting that ramp with the mini-fix rose made it *skin coloured*, because a tint then dominates a map that only drops 5% in green and blue. Both are in the history with their measurements (addon commits b8c3740 and 1e81683, reverted in 5df7da3 and 0754c2d), and a proper fix - a real multiply, or a decal built for it - is left to the community. Until then the deployed cheek shows the game's white-background map, which is what it always was.
-* **`dirt=` is a mask, not an overlay, and the look is this add-on's own.** Measured on the exported files:
-  `tex_bdy1001_00_dirt` is 256x256 with a mean luminance of 0.080, `tex_chr1001_00_face_dirt` 128x128 at 0.006,
-  and more than 98% of both sit below 0.5 - nearly all black, bright only where the character is dirty. So the
-  rain pass's trick (mix the variant over the map it replaces) would blacken a body instead of dirtying it; the
-  pass mixes *toward* `DIRT_COLOUR` with the mask's luminance times `Dirt` as the factor instead. That colour is
-  the add-on's choice, not the game's: the game's tint would come from `_GlobalDirtColor` with `_DirtRate`, and
-  both are shipped as `(0,0,0,0)` / `0,0,0` with `_DirtTex` never bound, so there is no reference render to read
-  them off. The colour node is editable per material and `Dirt` dials it, so the look is a value, not a bake.
-  Measured on a shaded 1001: 15 materials wired, two Shading runs leave 60 nodes both times (idempotent), and a
-  render at `Dirt` 1 against `Dirt` 0 moves 25.6% of the opaque pixels with a biggest channel delta of 0.263.
+* **`dirt=` is three masks in one file, not an overlay, and the look is this add-on's own.** Measured on the
+  exported files: `tex_bdy1001_00_dirt` is 256x256 and `tex_chr1001_00_face_dirt` 128x128, both more than 98%
+  below 0.5 - bright only where the character is dirty - and both **channel packed**: R, G and B are independent
+  layers (pairwise correlation within 0.01 of zero, 26% of the body's pixels structurally different between R and
+  G), the body uses all three, and the face's blue is empty (0..0) with its marks in R and G. Alpha is 1. So the
+  rain pass's trick (mix the variant over the map it replaces) would blacken a body instead of dirtying it, and a
+  luminance weighting would dilute a mark that lives in one channel - the pass takes `max(r, g, b)` and mixes
+  *toward* `DIRT_COLOUR` with that times `Dirt`. That colour is the add-on's choice, not the game's: the shader's
+  interface (`_DirtTex`, a per-material `_DirtRate` Vector4, `_DirtScale`, and the three `_GlobalDirt*` tints with
+  a global `_DirtRate`) ships zeroed and `_DirtTex` is never bound, and `CharaShaderEffectData`'s `DATA_SET_DIRT`
+  index has no application in the decompile - there is no reference maths or render to copy. The colour node is
+  editable per material and `Dirt` dials it, so the look is a value, not a bake. Measured on a shaded 1001: 15
+  materials wired, two Shading runs leave 80 nodes both times (idempotent), and a render at `Dirt` 1 against
+  `Dirt` 0 moves 34.8% of the opaque pixels with a biggest channel delta of 0.318 (25.6% before the channels were
+  combined by max instead of luminance - that dilution is what the change measured).
 * **Where the two knobs are, because both start at 0 and a shaded model therefore looks untouched**: select the
   character's root object (the empty named like the model, e.g. `1001_00`), and open Object Properties → Custom
   Properties. `Wet` and `Dirt` are there, each 0..1. The Shading run says so in its step list, and it only creates
