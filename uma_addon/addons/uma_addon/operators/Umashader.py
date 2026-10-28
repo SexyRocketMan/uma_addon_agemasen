@@ -201,6 +201,69 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
     return True
 
 
+#: The ramp the multiply decal's transparency comes from: the map's own value up to this position is opaque,
+#: and from this one on it is clear. White is the "no blush" area of a multiply map, so the ramp is what turns
+#: the exporter's raw map into an overlay that leaves the face alone where there is no blush.
+MULTIPLY_OPAQUE_ABOVE = 0.85
+
+
+def wire_multiply_transparency(material):
+    """Take a multiply decal's transparency from its map instead of from an alpha channel it does not have.
+
+    The game's cheek map is a *multiply* overlay: white where the face shows through and tinted where the blush
+    is, with no alpha at all. The decal material draws it as map x tint into an emission and alpha blends it, so
+    with the map's alpha (which is 1 everywhere) the whole quad is opaque - the white background becomes a white
+    shell over the cheeks. That is the defect the exporter used to work around by baking an alpha-only copy of
+    the map; the copy is gone, and this is the half that replaces it.
+
+    The recipe is the one this add-on already applies to minis - `AddonOperators.FixMini.fixblush` does exactly
+    this to mmd_tools' own material - so the two stay consistent: the map's value drives a ramp that is white
+    up to :data:`MULTIPLY_OPAQUE_ABOVE` and black at 1.0, and the ramp feeds the mix factor in place of the
+    texture's alpha. Bright becomes transparent, the tinted blush stays opaque, and the multiply node already in
+    the decal material keeps giving it its colour.
+
+    Returns True when it wired something, False when the material is not the shape it expects (in which case
+    nothing is changed rather than half wired).
+
+    **Why 0.85 is the right position for the big maps too**, measured rather than assumed. Character 1001
+    costume 00's cheek map spans luminance 0.954 to 1.000, so the ramp puts its deepest texel at about 0.31
+    alpha and everything white at 0. Blended over the face that darkens it by roughly 7-8% in the green and
+    blue channels - against the game's own multiply, whose strongest texel drops under 6%. In other words the
+    recipe reproduces the game's *subtlety* instead of inventing a stronger blush; a ramp starting at the
+    map's minimum instead (0.954) would give alpha ~1 and a blush several times too strong. The tint already
+    in the decal material is what carries the colour, so it does not need the alpha to.
+    """
+    tree = getattr(material, "node_tree", None)
+    if tree is None:
+        return False
+    nodes, links = tree.nodes, tree.links
+
+    image = next((node for node in nodes if node.type == 'TEX_IMAGE' and node.image), None)
+    alpha = next((node for node in nodes if node.type == 'MATH' and node.operation == 'MULTIPLY'), None)
+    if image is None or alpha is None:
+        return False
+    if any(node.type == 'VALTORGB' for node in nodes):
+        return False                       # already wired, so a second run cannot stack ramps
+
+    ramp = nodes.new('ShaderNodeValToRGB')
+    ramp.name = ramp.label = "UMA Decal Transparency"
+    ramp.color_ramp.elements[0].position = MULTIPLY_OPAQUE_ABOVE
+    ramp.color_ramp.elements[0].color = (1.0, 1.0, 1.0, 1.0)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.0, 0.0, 0.0, 1.0)
+
+    # the socket the map's own alpha fed: that is the one the ramp takes over, so the material's opacity
+    # control still multiplies it
+    target = next((link.to_socket for link in links if link.from_node == image and link.to_node == alpha),
+                  alpha.inputs[0])
+    for link in list(links):
+        if link.to_node == alpha and link.to_socket == target:
+            links.remove(link)
+    links.new(image.outputs['Color'], ramp.inputs['Fac'])
+    links.new(ramp.outputs['Color'], target)
+    return True
+
+
 def apply_decal_material(manifest, masters, decal_names, meshes):
     """Give every decal slot the library's unlit material, bound to that slot's own map.
 
@@ -218,7 +281,7 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
     copies. The copy keeps the decal's name and its `mmd_material.comment` - the comment is what the tear scroll and
     the spin find their grid and their material by, and those steps run *after* this one.
     """
-    report = {"materials": 0, "bound": 0, "notes": []}
+    report = {"materials": 0, "bound": 0, "multiply": 0, "notes": []}
     master = (masters or {}).get("decal")
     if master is None:
         return report
@@ -265,6 +328,14 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
             for rule in recipe:
                 if bind_texture(new.node_tree.nodes, rule, tex_dir, tex_diff, image_path, "decal"):
                     report["bound"] += 1
+            # A multiply decal carries its transparency in its map, not in an alpha channel (see
+            # wire_multiply_transparency). The token is what says so, and it survives the copy above.
+            if "blend=multiply" in comment:
+                if wire_multiply_transparency(new):
+                    report["multiply"] += 1
+                else:
+                    report["notes"].append("%s: multiply decal, but its material is not shaped as expected - "
+                                           "left as it is" % new.name)
             report["materials"] += 1
     return report
 
@@ -846,9 +917,10 @@ class ApplyShader(bpy.types.Operator):
         # materials, so the copies have to exist first.
         decal_report = apply_decal_material(manifest, masters, decal, character_meshes)
         if decal_report["materials"]:
-            steps and steps.note("decal materials: %d unlit %r copy(ies), %d map(s) bound"
+            steps and steps.note("decal materials: %d unlit %r copy(ies), %d map(s) bound, %d multiply"
                                  % (decal_report["materials"],
-                                    (manifest.get("materials") or {}).get("decal"), decal_report["bound"]))
+                                    (manifest.get("materials") or {}).get("decal"), decal_report["bound"],
+                                    decal_report["multiply"]))
         for note in decal_report["notes"]:
             print(f"[uma_addon] {note}")
 
