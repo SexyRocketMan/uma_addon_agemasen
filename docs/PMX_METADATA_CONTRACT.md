@@ -61,7 +61,7 @@ Two things this reader needs in order to see any of it, both learned the hard wa
   a global `_DirtRate`) ships zeroed and `_DirtTex` is never bound, and `CharaShaderEffectData`'s `DATA_SET_DIRT`
   index has no application in the decompile - there is no reference maths or render to copy. The colour node is
   editable per material and `Dirt` dials it, so the look is a value, not a bake. Measured on a shaded 1001: 15
-  materials wired, two Shading runs leave 80 nodes both times (idempotent), and a render at `Dirt` 1 against
+  materials wired, two Shading runs leave 90 nodes both times (idempotent), and a render at `Dirt` 1 against
   `Dirt` 0 moves 34.8% of the opaque pixels with a biggest channel delta of 0.318 (25.6% before the channels were
   combined by max instead of luminance - that dilution is what the change measured).
 * **Where the two knobs are, because both start at 0 and a shaded model therefore looks untouched**: select the
