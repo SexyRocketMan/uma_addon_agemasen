@@ -91,6 +91,23 @@ decal layer wants, because its alpha is 1 inside the geometry and it emits the m
 3. **A compositor tree** on the scene: two Render Layers nodes, a `Mix (Mix, factor = decal alpha)` between white
    and the decal image, a `Mix (Multiply)` with the character image, into the Composite.
 
+### The 5.2 compositor API, which differs from what most examples show
+
+Worth knowing before writing the pass, because every one of these changed and none fails loudly:
+
+* the compositor is a **node group on the scene**: `scene.compositing_node_group` (a `CompositorNodeTree`
+  datablock), not `scene.node_tree`, which no longer exists;
+* there is **no `CompositorNodeComposite`** - the output is a `NodeGroupOutput`, and it only has sockets for what
+  the tree's **interface** declares, so `tree.interface.new_socket(name="Image", in_out='OUTPUT',
+  socket_type='NodeSocketColor')` comes first;
+* `CompositorNodeOutputFile` exposes only `format` in 5.2 (no `base_path`, no `file_slots`), and
+  `OPEN_EXR_MULTILAYER` is not in the file-format enum - so writing a pass to disk for a test needs a different
+  route than the usual recipes.
+
+What this means for the design: none of it changes the plan, but the pass has to be written against the 5.x API
+rather than copied from a 4.x example, and it needs a render-based test because the API itself will not
+complain.
+
 ### Limits worth accepting up front
 
 * The result shows in the **Rendered** viewport and in F12 renders, because both run the compositor - so this
@@ -107,9 +124,14 @@ decal layer wants, because its alpha is 1 inside the geometry and it emits the m
 The obvious hope is that a material can route itself to a compositor layer, so the decal never has to become its
 own object. Checked, and the hope does not survive contact with what a multiply needs:
 
-* **AOVs** (`ShaderNodeOutputAOV`) are the closest thing: a shader writing a named pass that the compositor
-  reads off the Render Layers node. But `Scene.aovs` does not exist in 5.2's EEVEE - AOVs are a Cycles feature -
-  and even where they exist they carry the *decal's* colour and mask, not the face underneath it.
+* **AOVs** are the closest thing to routing a decal to its own compositor layer, and they **do exist in
+  5.2** - an earlier version of this note said otherwise and was wrong. `bpy.types.AOV` and
+  `ShaderNodeOutputAOV` exist, the pass list lives on the **view layer** (`view_layer.aovs.add()`; there is no
+  `scene.aovs`), and a compositor `Render Layers` node really does expose it: with an AOV named `probe` in the
+  scene, the node's outputs measure as `['Image', 'Alpha', 'probe']`. So the pipeline carries it, and a decal
+  material can write its own colour into a named pass. What that pass contains is the *decal*, though - never
+  the face underneath it - so it still leaves the multiply short one operand (see the paragraph after this
+  list).
 * **Material Index + `ID Mask`**, or **Cryptomatte (material mode)**, give a matte for the decal material. Also
   only a mask.
 * **UV pass + `MapUV`** can sample the cheek map in screen space, which is a real compositor-decal technique and
