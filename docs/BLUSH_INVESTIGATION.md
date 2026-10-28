@@ -93,9 +93,10 @@ the game's drop, i.e. too warm.
 
 **Unity does it in the shader, against the framebuffer.** ShaderLab lets a shader choose the blend *function*,
 not just an alpha: `Blend DstColor Zero` computes `src x dst`, which is a multiply against whatever is already
-in the framebuffer. That is what the game's cheek shader is - the asset is literally
-`charactermultiplycheek.shader` (`UmaAssetManager.cs`, loaded from the bundle) - so the game draws the cheek as a
-separate mesh after the face and the GPU multiplies them. Nothing needs to know the face's colour; the blending
+in the framebuffer. That is what the game's cheek shader does: the asset is literally
+`charactermultiplycheek.shader` (`UmaAssetManager.cs`, loaded from the bundle - the literal `Blend` line is
+inside the bundle and cannot be read from this repo, so the evidence is the asset's name and the standard
+recipe), so the game draws the cheek as a separate mesh after the face and the GPU multiplies them. Nothing needs to know the face's colour; the blending
 hardware has it.
 
 **Blender's material system has no blend functions.** Measured on 5.2: `material.blend_method` offers
