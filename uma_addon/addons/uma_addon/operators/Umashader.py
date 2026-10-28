@@ -271,13 +271,25 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
 
 # --- optional: the rain maps ---------------------------------------------------------------------------
 #
-#: The property the wet set is driven by, on the character's root: 0 is the dry maps the material is shaded
-#: with, 1 is the rain set. A property rather than a swap so it can be animated or dialled, which is the whole
-#: point of exporting the maps instead of baking a look.
-WET_PROPERTY = "Wet"
-
+# The two looks are dialled through the shading control's settings rows (`uma_shader_wet`, `uma_shader_dirt`,
+# `uma_shader_dirt_colour`), which address the knob nodes below by name - so this pass creates no properties of its
+# own and needs nothing from the shared `Uma Shader` group. With the control switched off there is no knob at all
+# and both looks stay at 0, which is the same as not having exported the maps.
+#
 #: Marks the nodes this pass creates, so a second Shading run finds them instead of adding another pair.
 WET_NODE_PREFIX = "UMA Wet "
+
+#: The nodes the shading control's settings rows address, by exact name - which is why these two carry no material
+#: suffix while the rest do: a row names one node, and every material of a role has to offer that name. Node names
+#: are scoped to their own material, so the same name in every copy is not a collision.
+#:
+#: The rows live in the manifest (`uma_shader_wet`, `uma_shader_dirt`, `uma_shader_dirt_colour`) with a `target` of
+#: `{"node": <one of these>, "socket": ...}` and `"material": "default"`, which is the role the body, face, hair
+#: and tail copies carry. That is what puts the knobs in the shading panel and on the `Uma Sun` without touching the
+#: shared `Uma Shader` group at all.
+WET_AMOUNT_NODE = "UMA Wet Amount"
+DIRT_AMOUNT_NODE = "UMA Dirt Amount"
+DIRT_TINT_NODE = "UMA Dirt Tint"
 
 #: The sockets a shader library may expose for the two weather looks, and the contract behind them.
 #:
@@ -329,6 +341,21 @@ def _uppermost_parent(obj):
     while obj is not None and obj.parent is not None:
         obj = obj.parent
     return obj
+
+
+def _knob_node(tree, name, node_type, default):
+    """The knob node by name, created with `default` when it is not there yet."""
+    node = tree.nodes.get(name)
+    if node is not None:
+        return node
+    node = tree.nodes.new(node_type)
+    node.name = node.label = name
+    node.location = (-400.0, 400.0)
+    if node_type == 'ShaderNodeValue':
+        node.outputs[0].default_value = default
+    else:
+        node.outputs[0].default_value = default
+    return node
 
 
 def _group_with_sockets(material, wanted):
@@ -406,13 +433,6 @@ def bind_wet_maps(meshes, root):
                     report["bound"] += 1
                 elif outcome is not None:
                     report["missing"].append("%s: %s" % (material.name, outcome))
-    # with the sockets in play the strength is a *settings row* on the sun and the root (see WET_SOCKETS), so a
-    # property of our own would sit beside it and mean the same thing under a different name
-    if report["bound"] and not report.get("sockets") and WET_PROPERTY not in root:
-        root[WET_PROPERTY] = 0.0
-        root.id_properties_ui(WET_PROPERTY).update(
-            min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
-            description="Rain: 0 is the dry maps, 1 the game's wet set (exported with PmxTextureVariants)")
     return report
 
 
@@ -602,22 +622,13 @@ def _bind_one_wet(material, wet_stem, root):
             tree.links.remove(link)
             tree.links.new(result, target)
 
+    # the knob is a node with a fixed name, so a manifest row can address it; the shading control's driver then
+    # reads the global/override property, and nothing here has to know which one it is
     factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-    driver = factor.driver_add("default_value").driver
-    driver.type = "SCRIPTED"
-    variable = driver.variables.new()
-    variable.name = "wet"
-    variable.type = "SINGLE_PROP"
-    variable.targets[0].id_type = 'OBJECT'
-    variable.targets[0].id = root
-    variable.targets[0].data_path = '["%s"]' % WET_PROPERTY
-    driver.expression = "wet"
+    amount = _knob_node(tree, WET_AMOUNT_NODE, 'ShaderNodeValue', 0.0)
+    tree.links.new(amount.outputs["Value"], factor)
     return True
 
-
-#: The property the dirt set is driven by, on the character's root: 0 is clean, 1 is the game's dirt set at full
-#: strength.
-DIRT_PROPERTY = "Dirt"
 
 #: Marks the nodes this pass creates, so a second Shading run adopts them instead of stacking a second overlay.
 DIRT_NODE_PREFIX = "UMA Dirt "
@@ -715,11 +726,6 @@ def bind_dirt_maps(meshes, root):
                 report["bound"] += 1
             elif outcome is not None:
                 report["missing"].append("%s: %s" % (material.name, outcome))
-    if report["bound"] and not report.get("sockets") and DIRT_PROPERTY not in root:
-        root[DIRT_PROPERTY] = 0.0
-        root.id_properties_ui(DIRT_PROPERTY).update(
-            min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
-            description="Dirt: 0 is clean, 1 the game's dirt maps at full strength (exported with PmxTextureVariants)")
     return report
 
 
@@ -783,19 +789,13 @@ def _bind_one_dirt(material, dirt_stem, root):
 
     # mask x strength, clamped: one driver per material reading the character's property
     strength = tree.nodes.new('ShaderNodeMath')
-    strength.name = strength.label = DIRT_NODE_PREFIX + "Amount " + material.name
+    strength.name = strength.label = DIRT_NODE_PREFIX + "Strength " + material.name
     strength.operation = 'MULTIPLY'
     strength.use_clamp = True
     tree.links.new(union.outputs["Value"], strength.inputs[0])
-    driver = strength.inputs[1].driver_add("default_value").driver
-    driver.type = "SCRIPTED"
-    variable = driver.variables.new()
-    variable.name = "dirt"
-    variable.type = "SINGLE_PROP"
-    variable.targets[0].id_type = 'OBJECT'
-    variable.targets[0].id = root
-    variable.targets[0].data_path = '["%s"]' % DIRT_PROPERTY
-    driver.expression = "dirt"
+    # same shape as the rain: fixed-name knob nodes for the amount and the tint, driven by the settings rows
+    amount = _knob_node(tree, DIRT_AMOUNT_NODE, 'ShaderNodeValue', 0.0)
+    tree.links.new(amount.outputs["Value"], strength.inputs[1])
 
     # MULTIPLY, not MIX: `A*(1-f) + (A*B)*f` is `A * lerp(1, tint, f)`, i.e. the dirt tint darkens the colour
     # rather than replacing it, so a light tint is a light wash instead of a white model with mask-shaped edges.
@@ -805,7 +805,7 @@ def _bind_one_dirt(material, dirt_stem, root):
     mix.blend_type = 'MULTIPLY'
     colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
     tree.links.new(target.outputs["Color"], colours[0])
-    colours[1].default_value = DIRT_COLOUR
+    tree.links.new(_knob_node(tree, DIRT_TINT_NODE, 'ShaderNodeRGB', DIRT_COLOUR).outputs["Color"], colours[1])
     result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
     factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
     tree.links.new(strength.outputs["Value"], factor)

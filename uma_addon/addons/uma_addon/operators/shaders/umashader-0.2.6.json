@@ -620,6 +620,58 @@
         1.0
       ],
       "description": "Colour multiplied into every decal's map. White leaves the art alone; dimming it pulls the whole set back without touching their alpha"
+    },
+    {
+      "key": "uma_shader_wet",
+      "material": "default",
+      "target": {
+        "node": "UMA Wet Amount",
+        "socket": "Value"
+      },
+      "name": "Rain",
+      "section": "Wet & Dirt",
+      "kind": "number",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "0 is the dry maps, 1 the game's rain set. The rain maps are exported beside the dry ones (texture variants) and bound by the Shading run, which mixes them in before the shader's own colour input; this dials that mix. The Uma Sun's value applies to every uma."
+    },
+    {
+      "key": "uma_shader_dirt",
+      "material": "default",
+      "target": {
+        "node": "UMA Dirt Amount",
+        "socket": "Value"
+      },
+      "name": "Dirt",
+      "section": "Wet & Dirt",
+      "kind": "number",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "0 is clean, 1 the game's dirt maps at full strength. The dirt map is three independent masks in RGB (the face's blue channel is empty), so the run takes their maximum as coverage."
+    },
+    {
+      "key": "uma_shader_dirt_colour",
+      "material": "default",
+      "target": {
+        "node": "UMA Dirt Tint",
+        "socket": "Color"
+      },
+      "name": "Dirt colour",
+      "section": "Wet & Dirt",
+      "kind": "colour",
+      "default": [
+        0.72,
+        0.66,
+        0.6,
+        1.0
+      ],
+      "description": "The tint dirt multiplies into the colour, so it means how dark dirt is: white is no dirt at all, black is a blackout, and anything between is a wash over the existing colour. The game's own value is not recoverable (`_GlobalDirtColor` ships as zero and `_DirtTex` is never bound)."
     }
   ]
 }
