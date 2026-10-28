@@ -279,6 +279,13 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
 #: Marks the nodes this pass creates, so a second Shading run finds them instead of adding another pair.
 WET_NODE_PREFIX = "UMA Wet "
 
+#: Marks the dirt image node the pass makes when a library has no `Dirt Map` socket of its own.
+DIRT_NODE_PREFIX = "UMA Dirt "
+
+#: The tint dirt multiplies into the colour (the fallback group's default; the shipped library carries its own
+#: `Dirt Tint` socket). It means "how dark dirt is": white is no dirt at all, black is a blackout.
+DIRT_COLOUR = (0.72, 0.66, 0.60, 1.0)
+
 #: The knobs are the *inputs of the two shared weather groups*: a row in the manifest addresses
 #: `{"node": "UMA Wet", "socket": "Amount"}` (and `UMA Dirt` with `Amount` / `Tint`), for `"material": "default"`,
 #: which is the role the body, face, hair and tail copies carry. Node names are scoped to their own material, so
@@ -797,6 +804,32 @@ def _wire_wet_into_copy(material, dry_node, kind):
         tree.links.new(result, target)
 
 
+def _wet_slot_for(material, dry_node):
+    """The empty image node paired with this dry map by the master material's own wet mixes, or None.
+
+    `Umashaders-0.2.6.blend`'s master material carries, for each map it hands the group, a Mix whose other side is a
+    second Image Texture left unbound - and every copy inherits the pair. So the pass fills an *image* and builds no
+    nodes at all: measured on 1001, four pairs (diffuse, shaded, base, ctrl), all fed by one `Dry/Wet` value node.
+    """
+    tree = material.node_tree
+    for link in list(dry_node.outputs["Color"].links):
+        mix = link.to_node
+        if mix.bl_idname != 'ShaderNodeMix' or getattr(mix, "data_type", "") != 'RGBA':
+            continue
+        for socket in [item for item in mix.inputs if item.type == 'RGBA']:
+            if not socket.is_linked:
+                continue
+            source = socket.links[0].from_node
+            # compared by *name*, not `is`: Blender hands out a fresh wrapper for the same node on every attribute
+            # access, so `source is dry_node` is always False and the dry node itself came back as its own wet slot
+            # (measured: the wet files landed on the dry texture nodes and the four wet slots stayed empty).
+            if source.name == dry_node.name:
+                continue
+            if source.type == 'TEX_IMAGE':
+                return source
+    return None
+
+
 def _bind_one_wet(material, wet_stem, root):
     """One map's rain twin, inside the material's own `Dry/Wet` group. True when newly wired, None when already."""
     dry_stem = wet_stem[:-len("_wet")]
@@ -811,6 +844,16 @@ def _bind_one_wet(material, wet_stem, root):
     if not os.path.exists(path):
         return "%s is named by the token but not beside the model" % (wet_stem + ".png")
 
+    slot = _wet_slot_for(material, dry)
+    if slot is not None:
+        image = bpy.data.images.load(path, check_existing=True)
+        if slot.image is None or slot.image.name != image.name:
+            slot.image = image
+            slot.image.colorspace_settings.name = dry.image.colorspace_settings.name
+            slot.interpolation = dry.interpolation
+        return True
+
+    # a library without the pairs (spork-1.0 today, and the brows material here) gets the per-material group
     kind = _wet_kind(dry_stem)
     added = _wet_map(material, kind, wet_stem, path)
     _wire_wet_into_copy(material, dry, kind)
@@ -903,6 +946,14 @@ def bind_dirt_maps(meshes, root):
             elif outcome is not None:
                 report["missing"].append("%s: %s" % (material.name, outcome))
     return report
+
+
+def _drop_old_dirt_group(material):
+    """Remove the copy-side dirt group an earlier build put in, once the library does the work itself."""
+    for node in [node for node in material.node_tree.nodes
+                 if node.type == 'GROUP' and node.node_tree is not None
+                 and node.node_tree.name == DIRT_GROUP]:
+        material.node_tree.nodes.remove(node)
 
 
 def _bind_dirt_socket(material, dirt_stem):

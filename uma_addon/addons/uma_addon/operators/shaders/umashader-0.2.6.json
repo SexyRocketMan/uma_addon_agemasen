@@ -626,7 +626,7 @@
       "material": "default",
       "target": {
         "node": "Dry/Wet",
-        "socket": "Mix"
+        "socket": "Value"
       },
       "name": "Rain",
       "section": "Wet & Dirt",

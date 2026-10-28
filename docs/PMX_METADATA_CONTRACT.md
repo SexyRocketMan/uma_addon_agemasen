@@ -123,76 +123,72 @@ import over a missing variant map.
 
 ## Where the weather maths lives
 
-Two different places, because the two looks have different problems:
+Both looks are wired by the **library**, and the Shading run only fills in files and one number:
 
-| look | where | in the copy |
+| look | where it lives | what a run does |
 | --- | --- | --- |
-| rain | **one `Dry/Wet` datablock per material**, with its image textures inside it | a single node |
-| dirt | **inside the shipped `Uma Shader` group** | nothing extra - the mask is handed to its `Dirt Map` input |
+| rain | the master `Uma Shader` **material**: one extra Image Texture beside each map, a Mix per pair, one `Dry/Wet` value node | fills the four wet images |
+| dirt | the `Uma Shader` **group**: `Dirt Map`, `Dirt`, `Dirt Tint` inputs and the maths on both colour chains | hands over the mask |
 
-**Rain: the `Dry/Wet` group, one per material.** A group is shared between materials, so a texture inside a *shared*
-group would be the same image everywhere - which is why the pass creates the datablock per material instead
-(`Dry/Wet <material>`). That is what lets the image nodes live inside it, which is the whole point: the copy gets one
-node whose inputs are the dry maps of that material and whose outputs are the mixed colours, and the rain files
-themselves are in the datablock.
+**Rain: the master material's wet pairs.** Because the master material is copied per slot, a texture pair defined
+there arrives in every copy for free - so nothing has to be built at shade time. The pairs, measured:
 
-```text
-Dry/Wet <material>
-  in   Dry diff / Dry base / Dry shad_c / Dry ctrl   (the dry maps, wired by the run)
-       Mix                                           (the knob)
-  out  diff / base / shad_c / ctrl                   (dry mixed with its rain twin)
-  inside, per map: an Image Texture (the rain file) and a Mix whose factor is `Mix`
-```
+| dry slot (recipe) | wet slot the run fills | Mix | goes to the group's |
+| --- | --- | --- | --- |
+| `Image Texture` (`*_diff`) | `Image Texture.008` | `Mix.003` | `Diffuse Texture` |
+| `Image Texture.002` (`*_shad_c`) | `Image Texture.007` | `Mix.002` | `Shaded Texture` |
+| `Image Texture.003` (`*_base`) | `Image Texture.005` | `Mix` | `Base Texture` |
+| `Image Texture.001` (`*_ctrl`) | `Image Texture.006` | `Mix.001` | ` Ctrl Texture` |
 
-The knob is that node's `Mix` input, so no extra `Value` node is needed and the panel row addresses it directly:
+All four Mixes take their Factor from one `Dry/Wet` value node, which is the knob:
 
 ```json
-{"key": "uma_shader_wet", "target": {"node": "Dry/Wet", "socket": "Mix"}}
+{"key": "uma_shader_wet", "target": {"node": "Dry/Wet", "socket": "Value"}}
 ```
 
-Each map's rain file replaces a *different* dry map, so the group has one in/out pair per map rather than a single
-colour chain - a body carries four (`diff`, `base`, `shad_c`, `ctrl`), a face two.
+The run finds a map's wet slot by *structure*, not by name: the copy's dry image node feeds a Mix, and the Mix's
+other image input is the slot. That is why it keeps working if the pairs are rearranged - and it is also what caught
+a real bug, below.
 
-**Dirt: inside the group, on both colour chains.** `Umashaders-0.2.6.blend` carries three inputs - `Dirt Map`
-(Color), `Dirt` (Float), `Dirt Tint` (Color) - and the maths: `max(r, g, b)` of the packed mask (`UMA Dirt Channels`
-→ `Coverage R G` → `Coverage RGB`), times `Dirt` and clamped (`UMA Dirt Amount`), then a **MULTIPLY** mix on both
-colour chains (`UMA Dirt Diffuse` after `Mix.011`, `UMA Dirt Shaded` after `Mix.010`). It is all in one frame
-(`UMA Dirt Frame`), and it is everything the shipped library gained: 225 nodes / 27 inputs became 232 / 31.
+**Dirt: inside the group.** `Dirt Map` (Color), `Dirt` (Float), `Dirt Tint` (Color), then `max(r, g, b)` of the packed
+mask times `Dirt` (clamped) as the factor of a **MULTIPLY** mix on *both* colour chains - `UMA Dirt Diffuse` after
+`Mix.011`, `UMA Dirt Shaded` after `Mix.010` - all in one frame. Two settings rows address the two sockets.
 
-```json
-{"key": "uma_shader_dirt",        "input": "Dirt"}
-{"key": "uma_shader_dirt_colour", "input": "Dirt Tint"}
-```
+**Three defects found on the way, all now fixed:**
 
-**Two defects decided this shape**, both from renders:
+* **The wet files landed on the dry slots.** `_wet_slot_for` compared `source is dry_node`; Blender hands out a *fresh
+  wrapper* for the same node on every attribute access, so the identity test was always false and each dry node came
+  back as its own wet slot. Measured: `Image Texture` (the diffuse map) held `tex_*_diff_wet.png` while the four wet
+  slots stayed empty. Compared by name now.
+* **`Mix.001` had its sides the wrong way round** - wet on A, dry on B - so at `Dry/Wet` 0 the ctrl map would have come
+  from an unbound image. Swapped, so A is always the dry map and 0 is "dry".
+* **The eye material was skipped because `Uma Eyes` was missing from the library file.** The icosphere carried
+  `Uma Decal`/`Uma Brows` twice instead, and `Uma Eyes` was not in the file at all, so the eye slot reported "the
+  library carries no 'eye' material" and stayed as mmd_tools left it - which is the "eye shader setup was skipped"
+  report. `Uma Eyes` (and the placeholder material) restored from history; the eye now shades with `NoiseGenerator`
+  and its two `SmoothThreshold` groups.
 
-* *"dirt only appears on diffuse regions, not the shaded ones"* - it was applied to the dry albedo map, which feeds
-  the diffuse chain alone; the shaded colour comes from a different map. Inside the group, after **both** chains, it
-  covers both.
-* *"the wet textures override the dirt"* - the rain mix replaced the dry map upstream of the dirt. Dirt now runs
-  after the group's inputs, i.e. downstream of whatever the rain group produced.
+**A crash that reads as a skipped step.** A shading run that dies with a `NameError` leaves everything after it
+undone, so the step that did not run looks skipped rather than crashed. Three names (`DIRT_NODE_PREFIX`,
+`DIRT_COLOUR`, `_drop_old_dirt_group`) had been cut by an edit; `python -c` with an AST pass over the module now
+finds that class of mistake without running Blender, and the run is verified after each change instead of assumed.
 
-**What a copy carries, measured on 1001**: one `Dry/Wet` node per material (7 datablocks: body, face, hair, brows,
-tail and their copies), zero loose image nodes, and the dirt mask wired into `Uma Shader`'s socket - 22 nodes on the
-body's material against 31 for the shared-group version and ~61 for the fully injected one.
+**A library without the pairs still works**: the run falls back to building a per-material `Dry/Wet <material>`
+group (`Dry <kind>`, `Wet`, `Mix` -> the mixed colour) with its image inside. That is what `spork-1.0` uses today,
+and the brows material here (its rain map has no pair in the master).
 
-**The tint means "how dark dirt is".** It is multiplied in, so white is no dirt at all, black is a blackout and
-anything between is a wash over the existing colour - a correction to the first version, which mixed *toward* the
-colour and painted the mask's shape in it. Rendered through the settings properties on 1001_00:
+Rendered through the settings properties on 1001_00:
 
 | setting | result |
 | --- | --- |
 | defaults (`Rain` 0, `Dirt` 0) | **0 of 26,354 opaque pixels differ** from the pre-feature baseline |
-| `Rain` 1 | 84.2% of pixels differ, biggest channel delta 0.443 |
-| `Dirt` 1 | 56.5% differ; mean colour -0.018, 90% of pixels below 0.052 |
-| `Dirt` 1 *with* `Rain` 1 | 57.3% differ from the rain-only render - dirt is no longer hidden |
+| `Rain` 1 | 87.1% of pixels differ (all four maps switch), biggest channel delta 0.863 |
+| `Dirt` 1 | 56.5% differ, biggest delta 0.612 |
+| `Dirt` 1 *with* `Rain` 1 | 57.1% differ from the rain-only render |
 
-**Colour inheritance is all-or-nothing**: the drivers used to resolve `local if local >= 0 else glob` per channel, so
-a colour half-edited in a picker produced a hybrid (the "fried white", and a picker value slider that appeared dead).
-Channel 0 is now the flag for all four channels, and colour properties carry a real 0..1 range.
-
-**A re-run repairs an older scene**: the per-material chains earlier builds injected are removed by name, and a
-`Dry/Wet` node pointing at an older datablock is rebuilt.
+**Colour inheritance is all-or-nothing**: channel 0 of a colour property is the flag for all four, so a colour
+half-edited in a picker can no longer resolve channel by channel (that was the "fried white" and the dead value
+slider), and colour properties carry a real 0..1 range.
 
 ## Verifying a file, from the export repository
 
