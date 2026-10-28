@@ -94,13 +94,42 @@ What a reader should do about it: check that every file it is about to use exist
 missing one by name, and **degrade** - drop the variant wiring, keep everything else working. Never fail the
 import over a missing variant map.
 
-## The queued work here
+## The compatibility report
 
-A **compatibility report**, generalising `MorphDrivers.report_export`: print the metadata format found, the
-tokens understood and ignored, any token naming something that is missing (property, material, image, shape
-key), and every file named by a token or the texture table that is absent from the folder. That single change
-turns today's silent no-ops into sentences a user can act on, which is what the "my old export does not work"
-reports actually need.
+`MorphDrivers.report_compat()` / `report_compat_lines()` answer "can this add-on read this file, and what did it
+have to skip" - and `MorphDrivers`' own operator (**Set Up Advanced Morphs**, `uma.build_morph_drivers`) runs
+them on every press and prints the lines to the console. It changes nothing in the scene.
+
+It reports, in the order a user hits them:
+
+| what | example from a real file |
+|---|---|
+| the metadata format, and whether it is newer than this add-on knows | `metadata format 2 (stated)` / `metadata format 1 (no version line - read as 1)` |
+| the `export settings:` line, and any key it does not recognise | `morph_names=short_english … ` plus `! morph names were exported as 'short_english' - any name this add-on looks for must match that` |
+| which model lines are present | `object morphs: read: 20 bind(s)`, `texture variants: wet 11, dirt 2 …` |
+| per material, what it did with each token | `tokens driven: 5 / recognised, not driven: 3 / pending: 12 / shader keys ignored: 301 / unknown: 0` |
+| material names the `object morphs:` line points at that the scene lacks | `! 2 material name(s) … are not in the scene` |
+| properties its `morph=` tokens name that the material does not carry | informational: expected before a Shading run, a rename after one |
+
+Three verdicts worth knowing by name:
+
+* **`pending`** - `wet=`/`dirt=` tokens. The exporter wrote them and this add-on does nothing with them yet, so
+  the variant maps sit unused. That is the wiring in this file's queue, not a broken export.
+* **`unknown`** - a token nobody recognises. Normally 0; anything here came from a newer exporter, and the
+  format rule says ignoring it is correct.
+* **`shader keys ignored`** - the `uma1 …` shader line, counted not listed. Large by design (≈300 across a
+  character): this add-on does not read it.
+
+Two things it deliberately does **not** do: it does not check files on disk (a pmx does not record where it was
+imported from - `Tools/probe_texture_usage.py` in the export repository answers that, token references
+included), and it does not treat a missing material property as a warning, because before a Shading run none of
+them exist yet.
+
+Measured against three real files while it was written: a legacy export (predating every line added here -
+`format 1`, 20 object binds, 3 `morph=` properties not yet on the material), a current one with
+`morph_names=short_english extra_morphs=off texture_variants=on` (settings parsed, both notes raised, 12 pending
+tokens), and one exported with `-NoExtraMorphs` (no tokens at all - see the note in the export repository's
+`Config.PmxExtraMorphsTip`, which used to claim the opposite of what that switch does).
 
 ## Verifying a file, from the export repository
 

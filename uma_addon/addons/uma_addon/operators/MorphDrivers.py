@@ -520,6 +520,245 @@ def report_export(roots=None):
     return report
 
 
+#: The metadata format this add-on understands. A file that claims more was written by a newer exporter -
+#: everything below still runs, and the report names what it could not account for instead of guessing.
+#: See docs/PMX_METADATA_CONTRACT.md: a *missing* version line means version 1, never an error.
+KNOWN_METADATA_VERSION = 2
+
+#: The material tokens this version acts on - `blend=` through `decal_materials`, `scroll=` through
+#: `parse_scroll`. Everything else in the list below is reported, not used.
+DRIVEN_TOKENS = ("blend=", "scroll=")
+
+#: Written by the exporter, documented, and deliberately *not* driven any more: the parts are deploy shape
+#: keys now, so a `morph=` token describes something a vertex morph already does.
+RECOGNISED_TOKENS = ("morph=",)
+
+#: Newer than this reader: recognised by name so the report can say "this export carries them and this add-on
+#: does nothing with them yet", which is a different sentence from "unknown".
+PENDING_TOKENS = ("wet=", "dirt=")
+
+
+def _model_lines(comment):
+    """The `key: value` lines of a model comment, by key. The first occurrence wins."""
+    lines = {}
+    for line in comment.splitlines():
+        at = line.find(":")
+        if at > 0:
+            lines.setdefault(line[:at].strip(), line[at + 1:].strip())
+    return lines
+
+
+def _export_settings(line):
+    """`k=v k=v` from the `export settings:` line, or {} when the export predates the line."""
+    settings = {}
+    for token in (line or "").split():
+        if "=" in token:
+            key, _, value = token.partition("=")
+            settings[key] = value
+    return settings
+
+
+def _material_token_split(comment):
+    """One material comment, split into (shader settings ignored, tokens this add-on knows).
+
+    A material comment starts with `uma1` and a run of `key=value` shader settings the exporter writes for a
+    reader that knows what they are. This add-on does not consume them - the shader library is chosen by
+    material role and its own manifests - so they are *counted*, not listed, and the documented tokens that
+    follow them are the ones the report accounts for. Anything after them that starts with `key=` and is not
+    one of those is unknown, which is how a newer exporter's token shows up.
+    """
+    ignored, recognised, seen_token = 0, [], False
+    for token in (comment or "").split():
+        if token == "uma1":
+            continue
+        if token.startswith(DRIVEN_TOKENS + RECOGNISED_TOKENS + PENDING_TOKENS):
+            seen_token = True
+            recognised.append(token)
+        elif not seen_token:
+            ignored += 1
+        else:
+            recognised.append(token)
+    return ignored, recognised
+
+
+def _morph_bind_properties(comment):
+    """The material properties a `morph=` token names: `name:type:part:property[,part:property…][;…]`.
+
+    The first two fields are the morph and the bind type; everything after them is `part:property` pairs, and
+    only the first pair is separated from the header by a colon - the rest are comma separated. Splitting on
+    `:` first (which this did, and a check against a real token caught) destroys that and yields no property
+    names at all.
+    """
+    properties = []
+    for token in (comment or "").split():
+        if not token.startswith("morph="):
+            continue
+        for bind in token[len("morph="):].split(";"):
+            _, _, rest = bind.partition(":")          # drop the morph name
+            _, _, rest = rest.partition(":")          # drop the bind type
+            for pair in rest.split(","):
+                _, _, prop = pair.partition(":")
+                prop = prop.strip()
+                if prop and prop not in properties:
+                    properties.append(prop)
+    return properties
+
+
+def _material_has(material, prop):
+    """Whether a material carries `prop`, as a custom property or as a socket on any of its nodes.
+
+    Deliberately shallow: it answers "is this name anywhere on this material", not "will the shader react to
+    it". A token from an older export can name a property the shader library has since renamed - Blender then
+    creates a *custom* property and nothing happens, which is exactly the silence this report exists to break.
+    """
+    if prop in material.keys():
+        return True
+    tree = getattr(material, "node_tree", None)
+    if tree is None:
+        return False
+    for node in tree.nodes:
+        if prop in getattr(node, "inputs", {}) or prop in getattr(node, "outputs", {}):
+            return True
+    return False
+
+
+def report_compat(roots=None):
+    """What an export claims about itself, and what this add-on could actually use.
+
+    Generalises `report_export`'s idea from the advanced morphs to the whole metadata contract: read the
+    comment back out of the imported model and compare its claims with the scene, so a mismatch is a sentence
+    instead of a silent no-op. Nothing here changes the scene, and nothing fails - a report that finds problems
+    is doing its job.
+
+    What it answers, in the order a user hits them:
+
+      * which metadata format wrote this file, and whether that is newer than this add-on knows;
+      * the `export settings:` line - the naming mode especially, since it decides whether any morph name this
+        add-on looks for exists under the name it expects - and any key it does not recognise;
+      * which model lines are present, and what `texture variants:` means here (absent / none / a count);
+      * per material, which tokens this version drives, which it recognises without driving, which it knows
+        about but does nothing with yet, how many shader settings it ignored, and any token it does not know;
+      * the material names the `object morphs:` line points at that the scene does not have;
+      * the material properties its `morph=` tokens drive that the material does not carry.
+
+    It cannot check the files on disk: a pmx does not record where it was imported from, so whether the
+    `Texture2D/` folder travelled is a question for the export repository's tooling
+    (`Tools/probe_texture_usage.py` reports exactly that, token references included).
+    """
+    report = {"tag": TAG + "-compat", "format": None, "format_line": None, "newer": False,
+              "settings": {}, "unknown_settings": [], "lines": [], "materials": 0,
+              "driven": [], "recognised": [], "pending": [], "shader_keys": 0, "unknown": [],
+              "missing_materials": [], "missing_properties": [], "notes": []}
+
+    known_settings = {"morph_names", "extra_morphs", "texture_variants", "a_pose", "uma_material_fields"}
+
+    for root in _roots(roots):
+        comment = _comment(getattr(root, "mmd_root", None))
+        if not comment:
+            report["notes"].append("%s: no model comment at all - a plain MMD model, or a legacy export" % root.name)
+            continue
+
+        lines = _model_lines(comment)
+        version_line = lines.get("metadata format")
+        report["format_line"] = version_line
+        # a missing line is version 1 - a supported input, not an older mistake
+        report["format"] = int(version_line) if (version_line or "").isdigit() else 1
+        if report["format"] > KNOWN_METADATA_VERSION:
+            report["newer"] = True
+            report["notes"].append(
+                "%s: metadata format %d, this add-on knows %d - it will ignore what it does not recognise"
+                % (root.name, report["format"], KNOWN_METADATA_VERSION))
+
+        report["settings"] = _export_settings(lines.get("export settings"))
+        report["unknown_settings"] = sorted(key for key in report["settings"] if key not in known_settings)
+        if report["settings"].get("morph_names") and report["settings"]["morph_names"] != "unified":
+            report["notes"].append(
+                "%s: morph names were exported as '%s' - any name this add-on looks for must match that"
+                % (root.name, report["settings"]["morph_names"]))
+        if report["settings"].get("extra_morphs") == "off":
+            report["notes"].append("%s: exported with extra_morphs=off - no deploy morphs or tokens to expect"
+                                   % root.name)
+
+        for key, meaning in (("extra morphs", "documentation only"),
+                             ("object morphs", "read: %d bind(s)" % len(parse_object_morphs(comment)))):
+            if key in lines:
+                report["lines"].append("%s: %s" % (key, meaning))
+        variants = lines.get("texture variants", "")
+        if variants.startswith("none"):
+            report["lines"].append("texture variants: requested, this model ships none")
+        elif variants:
+            report["lines"].append("texture variants: %s (files named by wet=/dirt= tokens)" % variants)
+
+        # the materials an `object morphs:` bind points at have to exist in the scene
+        materials_in_scene = {material.name for material in bpy.data.materials}
+        for bind in parse_object_morphs(comment):
+            for name in bind.get("materials", []):
+                if name and name not in materials_in_scene and name not in report["missing_materials"]:
+                    report["missing_materials"].append(name)
+
+        for material in _character_materials(root):
+            report["materials"] += 1
+            raw = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
+            if not raw:
+                continue
+            ignored, tokens = _material_token_split(raw)
+            report["shader_keys"] += ignored
+            for token in tokens:
+                if token.startswith(DRIVEN_TOKENS):
+                    report["driven"].append(token)
+                elif token.startswith(RECOGNISED_TOKENS):
+                    report["recognised"].append(token)
+                elif token.startswith(PENDING_TOKENS):
+                    report["pending"].append(token)
+                elif token not in report["unknown"]:
+                    report["unknown"].append(token)
+
+            for prop in _morph_bind_properties(raw):
+                if not _material_has(material, prop):
+                    entry = "%s: %s" % (material.name, prop)
+                    if entry not in report["missing_properties"]:
+                        report["missing_properties"].append(entry)
+
+    if report["pending"]:
+        report["notes"].append("%d wet=/dirt= token(s) - this add-on does not read them yet, so the variant "
+                               "maps are unused" % len(report["pending"]))
+    if report["missing_materials"]:
+        report["notes"].append("%d material name(s) from `object morphs:` are not in the scene: %s"
+                               % (len(report["missing_materials"]), ", ".join(report["missing_materials"][:6])))
+    return report
+
+
+def report_compat_lines(report):
+    """One report as printable lines, for the operator and for a session that just wants to read it."""
+    lines = ["%s: metadata format %s%s%s" % (
+        report["tag"], report["format"],
+        " (stated)" if report["format_line"] else " (no version line - read as 1)",
+        " - NEWER THAN THIS ADD-ON KNOWS" if report["newer"] else "")]
+    settings = report["settings"]
+    if settings:
+        lines.append("  export settings: %s" % " ".join("%s=%s" % item for item in sorted(settings.items())))
+    if report["unknown_settings"]:
+        lines.append("  settings this add-on does not know: %s" % ", ".join(report["unknown_settings"]))
+    for line in report["lines"]:
+        lines.append("  %s" % line)
+    lines.append("  materials read: %d | tokens driven: %d | recognised, not driven: %d | pending: %d | "
+                 "shader keys ignored: %d | unknown: %d"
+                 % (report["materials"], len(report["driven"]), len(report["recognised"]), len(report["pending"]),
+                    report["shader_keys"], len(report["unknown"])))
+    for token in report["unknown"][:8]:
+        lines.append("    unknown token: %s" % token)
+    if report["missing_properties"]:
+        # Not a warning on purpose: before a Shading run the properties do not exist yet, and an imported
+        # material is a plain MMD material. After one, a name that is still missing means the shader library
+        # renamed it - Blender then writes a *custom* property and the bind silently does nothing.
+        lines.append("  properties a `morph=` token names, not found on the material (%d) - expected before a "
+                     "Shading run, a rename after one: %s"
+                     % (len(report["missing_properties"]), ", ".join(report["missing_properties"][:6])))
+    for note in report["notes"]:
+        lines.append("  ! %s" % note)
+    return lines
+
+
 class UMA_OT_build_morph_drivers(bpy.types.Operator):
     """Report what the extra morphs turned into - the parts are deploy shape keys now, so nothing to drive"""
 
@@ -539,8 +778,23 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
             TAG, report["parts"], ", ".join(report["deploy"]) or "none")
         if spin["drivers"]:
             text += "; @_@ turns from '%s' on the root" % SPIN_PROPERTY
-        if report["notes"]:
-            self.report({'WARNING'}, "%s - %s" % (text, "; ".join(report["notes"])))
+
+        # The same press answers "can this add-on read this file at all", which is the question behind most
+        # "my export does not work" reports. The lines go to the console; the operator's message carries the
+        # verdict, because a UI line cannot hold a report.
+        compat = report_compat()
+        for line in report_compat_lines(compat):
+            print(line)
+        problems = list(report["notes"]) + list(compat["notes"])
+        verdict = "metadata format %d%s" % (compat["format"], ", newer than this add-on" if compat["newer"] else "")
+
+        if compat["unknown"] or compat["unknown_settings"]:
+            verdict += ", %d unknown token(s)" % len(compat["unknown"] + compat["unknown_settings"])
+        text += "; %s" % verdict
+
+        if problems:
+            detail = "; ".join(problems[:3]) + (" (+%d more)" % (len(problems) - 3) if len(problems) > 3 else "")
+            self.report({'WARNING'}, "%s - %s" % (text, detail))
             return {'CANCELLED'}
         self.report({'INFO'}, text)
         return {'FINISHED'}
