@@ -59,6 +59,10 @@ Two things this reader needs in order to see any of it, both learned the hard wa
   them off. The colour node is editable per material and `Dirt` dials it, so the look is a value, not a bake.
   Measured on a shaded 1001: 15 materials wired, two Shading runs leave 60 nodes both times (idempotent), and a
   render at `Dirt` 1 against `Dirt` 0 moves 25.6% of the opaque pixels with a biggest channel delta of 0.263.
+* **Where the two knobs are, because both start at 0 and a shaded model therefore looks untouched**: select the
+  character's root object (the empty named like the model, e.g. `1001_00`), and open Object Properties → Custom
+  Properties. `Wet` and `Dirt` are there, each 0..1. The Shading run says so in its step list, and it only creates
+  a property for a look that found at least one map in the file.
 
 ## What it ignores today, on purpose or pending
 
