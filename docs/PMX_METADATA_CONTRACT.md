@@ -128,7 +128,7 @@ Both looks are *bound*, not shaded from scratch: **the pass owns the file, the l
 | look | library socket | fed by |
 | --- | --- | --- |
 | rain, strength | `Wet` (Float) - settings row `uma_shader_wet` | the panel, or the `Uma Sun` for every uma |
-| rain, maps | `Wet Diff`, `Wet Base`, `Wet Shad C`, `Wet Ctrl` (Color), or one shared `Wet Map` | one image node per map, made by the pass |
+| rain, maps | `Wet Diffuse Texture`, `Wet Base Texture`, `Wet Shaded Texture`, `Wet Ctrl Texture` (Color) - or the shorter `Wet Diff`/`Wet Base`/`Wet Shad C`/`Wet Ctrl`, or one shared `Wet Map` | one image node per map, made by the pass |
 | dirt, strength | `Dirt` (Float) - settings row `uma_shader_dirt` | the panel, or the sun |
 | dirt, tint | `Dirt Colour` (Color) - settings row `uma_shader_dirt_colour` | the panel, or the sun |
 | dirt, map | `Dirt Map` (Color) | one image node holding the packed mask |
@@ -139,10 +139,26 @@ raises `enum "NodeSocketImage" not found` (measured). So a library cannot sample
 receives the **sampled colour**, and the pass keeps the image node that produces it, with the dry map's own UV,
 interpolation and colour space.
 
+**The two dry maps are already sockets, so the library needs no new image nodes.** The master `Uma Shader`
+group takes `Diffuse Texture`, `Shaded Texture`, `Base Texture`, `Ctrl Texture` and `Emmission Texture` as **Color**
+inputs, fed by image nodes the Shading run puts in each copy. A wet side is therefore the *same shape* beside them:
+one Color input per map (`Wet Diffuse Texture` and so on, which is why those spellings come first in the table
+above) plus a `mix(dry, wet, Wet)` where that map is used. Nothing in the `.blend` needs an extra Image Texture
+node - the pass makes those, which is what keeps the dry map's UV, interpolation and colour space.
+
+**A socket with no rain map gets the dry map.** The rain set is partial by nature and often absent: measured on 1001
+with variants, the body has four twins, the face two, the hair two, the brows one and the tail none; on an export
+made *without* the variants no material has any. An unlinked Color socket keeps the library's default, so a global
+`Wet` on the Uma Sun would mix a wrong colour into every material without a twin. The pass therefore points every
+wet socket that has no rain file at the dry map it stands in for, so "wet equals dry" and raising `Wet` changes
+nothing there. Measured through a real Shading run on 1001: with variants **15 rain links and 13 dry fills** (body
+4/0, face 2/2, hair 2/2, brows 1/3, tail 0/4), and on the same model exported without variants **0 rain links and 28
+dry fills** - i.e. `Wet` is inert on a model that ships no rain set, which is what makes a scene-wide setting safe.
+
 **All or nothing per material.** The rain set replaces four different maps, so a library offering one shared
 `Wet Map` socket can take only the first of them; rather than link one map and drop three, a material whose maps do
 not all have a socket falls back to the injected chain. Measured on 1001: a library with `Wet` + the four
-per-map sockets takes all 18 rain maps across 7 materials with nothing injected; a library with only `Wet Map`
+per-map sockets takes all 15 rain-wired maps across 6 materials with nothing injected; a library with only `Wet Map`
 gives the single-map materials (the brows) the socket route and injects for the rest; a library with neither gets
 the injected chain for everything, which is what the shipped `umashader-0.2.6` and `spork-1.0` do today.
 

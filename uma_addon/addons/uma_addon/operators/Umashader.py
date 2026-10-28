@@ -293,13 +293,26 @@ WET_NODE_PREFIX = "UMA Wet "
 #: rather have one socket for all of them can name it `Wet Map`. When no map socket matches, the pass falls back to
 #: injecting its own node chain, so every library keeps working - including the ones shipped today.
 WET_STRENGTH_SOCKET = "Wet"
+
+#: Which socket a rain map belongs on, by the suffix of the dry map it replaces. The first spelling that exists on
+#: the group wins, and `Wet Map` is the catch-all for a library that would rather have one socket than four.
+#:
+#: The master's own inputs are `Diffuse Texture`, `Shaded Texture`, `Base Texture` and `Ctrl Texture`, so the
+#: `Wet <same words>` spellings come first: a library author adds `Wet Diffuse Texture` beside `Diffuse Texture` and
+#: nothing has to be renamed.
 WET_SOCKETS_BY_SUFFIX = {
-    "_diff": ("Wet Diff", "Wet Map"),
-    "_base": ("Wet Base", "Wet Map"),
-    "_shad_c": ("Wet Shad C", "Wet ShadC", "Wet Map"),
-    "_ctrl": ("Wet Ctrl", "Wet Map"),
+    "_diff": ("Wet Diffuse Texture", "Wet Diffuse", "Wet Diff", "Wet Map"),
+    "_base": ("Wet Base Texture", "Wet Base", "Wet Map"),
+    "_shad_c": ("Wet Shaded Texture", "Wet Shaded", "Wet Shad C", "Wet ShadC", "Wet Map"),
+    "_ctrl": ("Wet Ctrl Texture", "Wet Ctrl", "Wet Map"),
 }
-WET_SOCKETS = (WET_STRENGTH_SOCKET, "Wet Map", "Wet Diff", "Wet Base", "Wet Shad C", "Wet ShadC", "Wet Ctrl")
+
+WET_SOCKETS = (WET_STRENGTH_SOCKET,) + tuple(
+    name for names in WET_SOCKETS_BY_SUFFIX.values() for name in names if name != "Wet Map") + ("Wet Map",)
+
+#: The `(socket, dry suffix)` pairs the fallback walks: every named wet socket, and the dry map it stands in for.
+WET_SOCKET_SUFFIXES = tuple(
+    (name, suffix) for suffix, names in WET_SOCKETS_BY_SUFFIX.items() for name in names if name != "Wet Map")
 
 DIRT_STRENGTH_SOCKET = "Dirt"
 DIRT_COLOUR_SOCKET = "Dirt Colour"
@@ -365,7 +378,7 @@ def bind_wet_maps(meshes, root):
 
     Idempotent: the nodes are named by the map they replace, so a second run adopts them instead of stacking.
     """
-    report = {"materials": 0, "bound": 0, "missing": [], "notes": []}
+    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0}
     for mesh in meshes:
         for slot in mesh.material_slots:
             material = slot.material
@@ -374,9 +387,13 @@ def bind_wet_maps(meshes, root):
             comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
             stems = wet_stems(comment)
             if not stems:
+                # no rain tokens at all: still make the sockets safe (see _fill_wet_sockets_with_dry), which is
+                # the case of every export made without the variants *and* of every material with no twin
+                report["filled"] += _fill_wet_sockets_with_dry(material)
                 continue
             report["materials"] += 1
             wired = _bind_wet_sockets(material, stems)
+            report["filled"] += _fill_wet_sockets_with_dry(material)
             if wired:
                 # the library mixes them itself: one image node per map, feeding its own Colour sockets, and the
                 # strength comes from the settings row rather than from a property of ours
@@ -478,6 +495,44 @@ def _wet_socket_plan(material, stems):
             return None
         plan.append(placed)
     return plan
+
+
+def _dry_texture(material, suffix):
+    """The copy's image node for a dry map with this suffix (`_diff`, `_shad_c`, ...), or None."""
+    for node in material.node_tree.nodes:
+        if node.type != 'TEX_IMAGE' or node.image is None:
+            continue
+        stem = os.path.splitext(os.path.basename(node.image.filepath))[0]
+        if stem.endswith(suffix) and not stem.endswith("_wet"):
+            return node
+    return None
+
+
+def _fill_wet_sockets_with_dry(material):
+    """Point every wet socket that has no rain map at the dry map it stands in for.
+
+    This is what makes a *global* `Wet` safe. The rain set is partial by nature - measured on 1001, 8 of 34 maps
+    have a twin, so a body has four, a face two and the brows one - and a model exported without the variants has
+    none at all. An unlinked colour socket keeps whatever default the library gave it, so the moment somebody
+    turned `Wet` up on the Uma Sun every material without a twin would mix a wrong colour in. Feeding the dry map
+    instead means "wet equals dry", i.e. raising `Wet` there changes nothing.
+
+    Returns how many sockets were filled, for the report.
+    """
+    filled = 0
+    for node in material.node_tree.nodes:
+        if node.type != 'GROUP' or node.node_tree is None:
+            continue
+        for socket_name, suffix in WET_SOCKET_SUFFIXES:
+            socket = _map_socket(node, (socket_name,))
+            if socket is None or socket.is_linked:
+                continue
+            dry = _dry_texture(material, suffix)
+            if dry is None:
+                continue
+            material.node_tree.links.new(dry.outputs["Color"], socket)
+            filled += 1
+    return filled
 
 
 def _bind_wet_sockets(material, stems):
