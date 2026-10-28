@@ -409,6 +409,156 @@ def _bind_one_wet(material, wet_stem, root):
     return True
 
 
+#: The property the dirt set is driven by, on the character's root: 0 is clean, 1 is the game's dirt overlay at
+#: full strength.
+DIRT_PROPERTY = "Dirt"
+
+#: Marks the nodes this pass creates, so a second Shading run adopts them instead of stacking a second overlay.
+DIRT_NODE_PREFIX = "UMA Dirt "
+
+#: What a dirty pixel turns toward. The game's own tint is **unmeasured**: it would be `_GlobalDirtColor`, which
+#: the viewer ships as (0,0,0,0) with `_DirtRate` at 0,0,0 and never binds `_DirtTex` at all - so nothing here can
+#: be read off a render. This value is a dusty brown that reads as dirt over skin and cloth, and it lives on the
+#: mix node for the user to change.
+DIRT_COLOUR = (0.42, 0.35, 0.30, 1.0)
+
+#: The map a material's dirt overlay goes over: its base colour one. A `dirt=` token names one file per material
+#: rather than one per map, so there is no stem to pair with and the overlay is material-wide.
+DIRT_TARGET_SUFFIXES = ("_diff",)
+
+
+def dirt_stems(comment):
+    """The dirt overlay files a material's `dirt=` tokens name."""
+    stems = []
+    for token in (comment or "").split():
+        if not token.startswith("dirt="):
+            continue
+        for name in token[len("dirt="):].split(","):
+            name = name.strip()
+            if name and name not in stems:
+                stems.append(name)
+    return stems
+
+
+def _dirt_target(material):
+    """The image node the dirt overlay mixes over: the material's base colour map, or its first bound map."""
+    images = [node for node in material.node_tree.nodes if node.type == 'TEX_IMAGE' and node.image]
+    for suffix in DIRT_TARGET_SUFFIXES:
+        for node in images:
+            if os.path.splitext(os.path.basename(node.image.filepath))[0].endswith(suffix):
+                return node
+    return images[0] if images else None
+
+
+def bind_dirt_maps(meshes, root):
+    """Mix each material's dirt overlay over its dry map, driven by `root["Dirt"]`.
+
+    The exporter writes the game's dirt maps beside the dry ones and names them per material with a `dirt=`
+    token. Measured, they are **masks rather than overlays**: 256x256 on the body and 128x128 on the face, mean
+    luminance 0.080 / 0.006, and more than 98% of their pixels below 0.5 - nearly all black, bright only where
+    the character is dirty. Multiplying one over a body map (which is what the rain pass does with its twins)
+    would blacken the whole model, so this mixes *toward* the dirt colour with the mask's luminance as the
+    factor:
+
+        colour_out = mix(colour_dry, Dirt Colour, luminance(dirt map) * Dirt)
+
+    That is a look this add-on chose, not one copied from the game: the shader's own rule would come from
+    `_GlobalDirtColor` and `_DirtRate`, which the viewer never drives (see DIRT_COLOUR). Both halves are exposed,
+    so the look is a value rather than a bake - `Dirt` dials the strength, the colour node is editable in the
+    material.
+
+    Idempotent: the nodes are named after the material, so a second run adopts them instead of adding another
+    overlay on top.
+    """
+    report = {"materials": 0, "bound": 0, "missing": [], "notes": []}
+    for mesh in meshes:
+        for slot in mesh.material_slots:
+            material = slot.material
+            if material is None or material.node_tree is None:
+                continue
+            comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
+            stems = dirt_stems(comment)
+            if not stems:
+                continue
+            report["materials"] += 1
+            outcome = _bind_one_dirt(material, stems[0], root)
+            if outcome is True:
+                report["bound"] += 1
+            elif outcome is not None:
+                report["missing"].append("%s: %s" % (material.name, outcome))
+    if report["bound"] and DIRT_PROPERTY not in root:
+        root[DIRT_PROPERTY] = 0.0
+        root.id_properties_ui(DIRT_PROPERTY).update(
+            min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
+            description="Dirt: 0 is clean, 1 the game's dirt maps at full strength (exported with PmxTextureVariants)")
+    return report
+
+
+def _bind_one_dirt(material, dirt_stem, root):
+    """One material's dirt overlay. True when wired, None when already wired, a string when it could not be."""
+    tree = material.node_tree
+    target = _dirt_target(material)
+    if target is None:
+        return "no bound map to mix the dirt over"
+    if tree.nodes.get(DIRT_NODE_PREFIX + "Mix " + material.name) is not None:
+        return None
+
+    path = os.path.join(os.path.dirname(bpy.path.abspath(target.image.filepath)), dirt_stem + ".png")
+    if not os.path.exists(path):
+        return "%s is named by the token but not beside the model" % (dirt_stem + ".png")
+
+    dirt = tree.nodes.new('ShaderNodeTexImage')
+    dirt.name = dirt.label = DIRT_NODE_PREFIX + "Map " + material.name
+    dirt.image = bpy.data.images.load(path, check_existing=True)
+    # a mask, not a colour: nothing here should be decoded through the sRGB curve
+    dirt.image.colorspace_settings.name = "Non-Color"
+    uv = next((link for link in tree.links
+               if link.to_node == target and link.to_socket.name == "Vector"), None)
+    if uv is not None:
+        tree.links.new(uv.from_socket, dirt.inputs["Vector"])
+
+    # the mask's luminance, so a coloured dirt map still behaves like one number
+    grey = tree.nodes.new('ShaderNodeRGBToBW')
+    grey.name = grey.label = DIRT_NODE_PREFIX + "Grey " + material.name
+    tree.links.new(dirt.outputs["Color"], grey.inputs["Color"])
+
+    # mask x strength, clamped: one driver per material reading the character's property
+    strength = tree.nodes.new('ShaderNodeMath')
+    strength.name = strength.label = DIRT_NODE_PREFIX + "Amount " + material.name
+    strength.operation = 'MULTIPLY'
+    strength.use_clamp = True
+    tree.links.new(grey.outputs["Val"], strength.inputs[0])
+    driver = strength.inputs[1].driver_add("default_value").driver
+    driver.type = "SCRIPTED"
+    variable = driver.variables.new()
+    variable.name = "dirt"
+    variable.type = "SINGLE_PROP"
+    variable.targets[0].id_type = 'OBJECT'
+    variable.targets[0].id = root
+    variable.targets[0].data_path = '["%s"]' % DIRT_PROPERTY
+    driver.expression = "dirt"
+
+    mix = tree.nodes.new('ShaderNodeMix')
+    mix.name = mix.label = DIRT_NODE_PREFIX + "Mix " + material.name
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MIX'
+    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
+    tree.links.new(target.outputs["Color"], colours[0])
+    colours[1].default_value = DIRT_COLOUR
+    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
+    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
+    tree.links.new(strength.outputs["Value"], factor)
+
+    # everything the dry map fed now comes from the mix. The target socket is read before the link is removed:
+    # a removed NodeLink's sockets cannot be read afterwards.
+    for link in list(tree.links):
+        if link.from_node == target and link.from_socket.name == "Color" and link.to_node != mix:
+            fed = link.to_socket
+            tree.links.remove(link)
+            tree.links.new(result, fed)
+    return True
+
+
 # --- optional: contain the outline ---------------------------------------------------------------------
 #
 # Off by default, so shading behaves exactly as upstream unless it is switched on. What it is for:
@@ -1013,6 +1163,17 @@ class ApplyShader(bpy.types.Operator):
                                  % (wet_report["bound"], wet_report["materials"]))
         for note in wet_report["missing"]:
             print(f"[uma_addon] wet map not bound: {note}")
+
+        # The dirt overlay, in the same shape: one property per character, one overlay per material that names a
+        # map. It *mixes toward* a colour rather than swapping a map, because the dirt maps are masks (measured,
+        # see bind_dirt_maps) - a multiply would blacken the model instead of dirtying it.
+        dirt_report = bind_dirt_maps(character_meshes, wet_root) if wet_root is not None else \
+            {"materials": 0, "bound": 0, "missing": [], "notes": []}
+        if dirt_report["bound"]:
+            steps and steps.note("dirt maps: %d overlay(s) across %d material(s)"
+                                 % (dirt_report["bound"], dirt_report["materials"]))
+        for note in dirt_report["missing"]:
+            print(f"[uma_addon] dirt map not bound: {note}")
 
         # **Every** material says what it is, not only the ones this run shapes. A part carries its part id
         # (`[face]`, `[hair]`), a decal carries `[decal]`, and anything the manifest has no rule for - the sub-parts

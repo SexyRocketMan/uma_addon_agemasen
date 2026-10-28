@@ -558,17 +558,19 @@ def report_export(roots=None):
 #: See docs/PMX_METADATA_CONTRACT.md: a *missing* version line means version 1, never an error.
 KNOWN_METADATA_VERSION = 2
 
-#: The material tokens this version acts on - `blend=` through `decal_materials`, `scroll=` through
-#: `parse_scroll`. Everything else in the list below is reported, not used.
-DRIVEN_TOKENS = ("blend=", "scroll=")
+#: The material tokens this version acts on: `blend=` through `decal_materials`, `scroll=` through
+#: `parse_scroll`, and `wet=`/`dirt=` through the Shading run's rain and dirt passes (`Umashader.bind_wet_maps`,
+#: `Umashader.bind_dirt_maps`). Everything else in the lists below is reported, not used.
+DRIVEN_TOKENS = ("blend=", "scroll=", "wet=", "dirt=")
 
 #: Written by the exporter, documented, and deliberately *not* driven any more: the parts are deploy shape
 #: keys now, so a `morph=` token describes something a vertex morph already does.
 RECOGNISED_TOKENS = ("morph=",)
 
 #: Newer than this reader: recognised by name so the report can say "this export carries them and this add-on
-#: does nothing with them yet", which is a different sentence from "unknown".
-PENDING_TOKENS = ("wet=", "dirt=")
+#: does nothing with them yet", which is a different sentence from "unknown". Empty at 2.34 - `wet=`/`dirt=` were
+#: the only entries and both are driven now.
+PENDING_TOKENS = ()
 
 
 def _model_lines(comment):
@@ -753,8 +755,8 @@ def report_compat(roots=None):
                         report["missing_properties"].append(entry)
 
     if report["pending"]:
-        report["notes"].append("%d wet=/dirt= token(s) - this add-on does not read them yet, so the variant "
-                               "maps are unused" % len(report["pending"]))
+        report["notes"].append("%d token(s) this add-on recognises but does not drive yet, so whatever they name "
+                               "is unused" % len(report["pending"]))
     if report["missing_materials"]:
         report["notes"].append("%d material name(s) from `object morphs:` are not in the scene: %s"
                                % (len(report["missing_materials"]), ", ".join(report["missing_materials"][:6])))

@@ -40,6 +40,7 @@ nothing here, and one version for the whole format is what a reader can act on.
 | material comment | `blend=multiply` | `MorphDrivers` (substring) - classification only. The blush is deliberately untouched: the exporter ships the game's multiply map as it is, this add-on draws it as the library's plain unlit decal, and a fix is left to the community (see the note below) |
 | material comment | `scroll=<cols>x<rows>` | `MorphDrivers` / `Umashader` (substring + parse) |
 | material comment | `wet=` | `Umashader.bind_wet_maps`: each named file is mixed over the map it replaces, driven by one `Wet` property (0 dry, 1 rain) on the character's root |
+| material comment | `dirt=` | `Umashader.bind_dirt_maps`: the named map is mixed *toward a dirt colour* over the material's base map, driven by one `Dirt` property (0 clean, 1 full) - see the note below, the maps are masks |
 | material *name* | role suffix `[face]`, `[decal]`, `[stock]` | `MorphDrivers.role_suffix` / `base_material_name` |
 
 Two things this reader needs in order to see any of it, both learned the hard way:
@@ -48,9 +49,16 @@ Two things this reader needs in order to see any of it, both learned the hard wa
   token lives in `mmd_material.comment`; a copy that drops it blinds the whole list above. That is now done in
   the shading pass (after the decal pass, which already did it).
 * **The multiply decal is drawn exactly as the library ships it, on purpose** - see [`BLUSH_INVESTIGATION.md`](BLUSH_INVESTIGATION.md) for the game's mechanism, the two cheek maps as measured, what the mini fix does differently, and why an alpha-blended decal cannot reproduce a multiply.** Two attempts were reverted. An alpha ramp taken from the map's own value - the recipe the mini-fix operator uses - made it *white*, because the library's generic decal tint is white and a multiply map carries no colour of its own. Tinting that ramp with the mini-fix rose made it *skin coloured*, because a tint then dominates a map that only drops 5% in green and blue. Both are in the history with their measurements (addon commits b8c3740 and 1e81683, reverted in 5df7da3 and 0754c2d), and a proper fix - a real multiply, or a decal built for it - is left to the community. Until then the deployed cheek shows the game's white-background map, which is what it always was.
-* **`dirt=` is read by nothing yet.** The wet set replaces inputs the shader already has; the uma shader has no
-  dirt slot (the game's `_DirtTex`/`_DirtScale`/`_DirtRate` belong to the game shader), so wiring dirt means
-  adding an input to the shader library. The maps are exported and the tokens are there, unused.
+* **`dirt=` is a mask, not an overlay, and the look is this add-on's own.** Measured on the exported files:
+  `tex_bdy1001_00_dirt` is 256x256 with a mean luminance of 0.080, `tex_chr1001_00_face_dirt` 128x128 at 0.006,
+  and more than 98% of both sit below 0.5 - nearly all black, bright only where the character is dirty. So the
+  rain pass's trick (mix the variant over the map it replaces) would blacken a body instead of dirtying it; the
+  pass mixes *toward* `DIRT_COLOUR` with the mask's luminance times `Dirt` as the factor instead. That colour is
+  the add-on's choice, not the game's: the game's tint would come from `_GlobalDirtColor` with `_DirtRate`, and
+  both are shipped as `(0,0,0,0)` / `0,0,0` with `_DirtTex` never bound, so there is no reference render to read
+  them off. The colour node is editable per material and `Dirt` dials it, so the look is a value, not a bake.
+  Measured on a shaded 1001: 15 materials wired, two Shading runs leave 60 nodes both times (idempotent), and a
+  render at `Dirt` 1 against `Dirt` 0 moves 25.6% of the opaque pixels with a biggest channel delta of 0.263.
 
 ## What it ignores today, on purpose or pending
 
@@ -58,11 +66,10 @@ Two things this reader needs in order to see any of it, both learned the hard wa
 |---|---|---|
 | material comment | `uma1` + the whole shader-key line (`toon_step`, `mask_r1`, `triple=`, `env=`, …) | **unread**. Nothing in this add-on parses it; the shader library is chosen by material role and its own manifests instead |
 | model comment | `extra morphs:` | documentation for humans |
-| model comment | `texture variants: wet N, dirt M` / `none (…)` | **unread, pending** - see below |
-| material comment | `wet=`, `dirt=` | **unread, pending** - see below |
+| model comment | `texture variants: wet N, dirt M` / `none (…)` | **reported, not acted on**: the per-material tokens are what the passes read, so this line only says how many families the file carries |
 
-`texture variants:` and `wet=`/`dirt=` are newer than this reader. A version 1 reader ignores them and loses
-only the variant wiring, which is the intended behaviour, not a bug.
+`texture variants:`, `wet=` and `dirt=` are newer than a version 1 reader. One ignores them and loses only the
+variant wiring, which is the intended behaviour, not a bug.
 
 ## The export settings line
 
@@ -118,14 +125,14 @@ It reports, in the order a user hits them:
 | the metadata format, and whether it is newer than this add-on knows | `metadata format 2 (stated)` / `metadata format 1 (no version line - read as 1)` |
 | the `export settings:` line, and any key it does not recognise | `morph_names=short_english … ` plus `! morph names were exported as 'short_english' - any name this add-on looks for must match that` |
 | which model lines are present | `object morphs: read: 20 bind(s)`, `texture variants: wet 11, dirt 2 …` |
-| per material, what it did with each token | `tokens driven: 5 / recognised, not driven: 3 / pending: 12 / shader keys ignored: 301 / unknown: 0` |
+| per material, what it did with each token | `tokens driven: 17 / recognised, not driven: 3 / pending: 0 / shader keys ignored: 301 / unknown: 0` |
 | material names the `object morphs:` line points at that the scene lacks | `! 2 material name(s) … are not in the scene` |
 | properties its `morph=` tokens name that the material does not carry | informational: expected before a Shading run, a rename after one |
 
 Three verdicts worth knowing by name:
 
-* **`pending`** - `wet=`/`dirt=` tokens. The exporter wrote them and this add-on does nothing with them yet, so
-  the variant maps sit unused. That is the wiring in this file's queue, not a broken export.
+* **`pending`** - a token this add-on recognises and does not drive yet. Empty as of 2.34: `wet=` and `dirt=`
+  were the only entries, and both have passes now, so they count as `driven`.
 * **`unknown`** - a token nobody recognises. Normally 0; anything here came from a newer exporter, and the
   format rule says ignoring it is correct.
 * **`shader keys ignored`** - the `uma1 …` shader line, counted not listed. Large by design (≈300 across a
@@ -153,9 +160,10 @@ the `export settings:` line stripped in memory, and the same file with the line 
 
 Measured against three real files while it was written: a legacy export (predating every line added here -
 `format 1`, 20 object binds, 3 `morph=` properties not yet on the material), a current one with
-`morph_names=short_english extra_morphs=off texture_variants=on` (settings parsed, both notes raised, 12 pending
-tokens), and one exported with `-NoExtraMorphs` (no tokens at all - see the note in the export repository's
-`Config.PmxExtraMorphsTip`, which used to claim the opposite of what that switch does).
+`morph_names=short_english extra_morphs=off texture_variants=on` (settings parsed, both notes raised, and the
+variant tokens driven rather than pending since the rain and dirt passes landed), and one exported with
+`-NoExtraMorphs` (no tokens at all - see the note in the export repository's `Config.PmxExtraMorphsTip`, which
+used to claim the opposite of what that switch does).
 
 ## Verifying a file, from the export repository
 
