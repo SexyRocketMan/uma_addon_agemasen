@@ -642,8 +642,8 @@
       "key": "uma_shader_dirt",
       "material": "default",
       "target": {
-        "node": "UMA Dirt Amount",
-        "socket": "Value"
+        "node": "UMA Dirt",
+        "socket": "Amount"
       },
       "name": "Dirt",
       "section": "Wet & Dirt",
@@ -659,8 +659,8 @@
       "key": "uma_shader_dirt_colour",
       "material": "default",
       "target": {
-        "node": "UMA Dirt Tint",
-        "socket": "Color"
+        "node": "UMA Dirt",
+        "socket": "Tint"
       },
       "name": "Dirt colour",
       "section": "Wet & Dirt",

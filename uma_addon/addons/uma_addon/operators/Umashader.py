@@ -279,17 +279,19 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
 #: Marks the nodes this pass creates, so a second Shading run finds them instead of adding another pair.
 WET_NODE_PREFIX = "UMA Wet "
 
-#: The nodes the shading control's settings rows address, by exact name - which is why these two carry no material
-#: suffix while the rest do: a row names one node, and every material of a role has to offer that name. Node names
-#: are scoped to their own material, so the same name in every copy is not a collision.
-#:
-#: The rows live in the manifest (`uma_shader_wet`, `uma_shader_dirt`, `uma_shader_dirt_colour`) with a `target` of
-#: `{"node": <one of these>, "socket": ...}` and `"material": "default"`, which is the role the body, face, hair
-#: and tail copies carry. That is what puts the knobs in the shading panel and on the `Uma Sun` without touching the
-#: shared `Uma Shader` group at all.
+#: The knobs are the *inputs of the two shared weather groups*: a row in the manifest addresses
+#: `{"node": "UMA Wet", "socket": "Amount"}` (and `UMA Dirt` with `Amount` / `Tint`), for `"material": "default"`,
+#: which is the role the body, face, hair and tail copies carry. Node names are scoped to their own material, so
+#: the same name in every copy is not a collision - and because the maths is one shared group, those two nodes are
+#: all a copy carries.
+#: `UMA Wet Amount` is *current* (the one knob every wet group node in a material takes its Amount from), so it is
+#: deliberately not in this list.
+STALE_WEATHER_NODES = ("UMA Wet Mix ", "UMA Dirt Mix ", "UMA Dirt Channels ", "UMA Dirt Coverage ",
+                       "UMA Dirt Union ", "UMA Dirt Strength ", "UMA Dirt Amount", "UMA Dirt Tint")
+
+#: The `Value` node every wet group node of one material takes its Amount from - the rain maps replace *different*
+#: dry maps, so each gets its own group node, and this is the one node the settings row has to address.
 WET_AMOUNT_NODE = "UMA Wet Amount"
-DIRT_AMOUNT_NODE = "UMA Dirt Amount"
-DIRT_TINT_NODE = "UMA Dirt Tint"
 
 #: The sockets a shader library may expose for the two weather looks, and the contract behind them.
 #:
@@ -343,19 +345,18 @@ def _uppermost_parent(obj):
     return obj
 
 
-def _knob_node(tree, name, node_type, default):
-    """The knob node by name, created with `default` when it is not there yet."""
-    node = tree.nodes.get(name)
-    if node is not None:
-        return node
-    node = tree.nodes.new(node_type)
-    node.name = node.label = name
-    node.location = (-400.0, 400.0)
-    if node_type == 'ShaderNodeValue':
-        node.outputs[0].default_value = default
-    else:
-        node.outputs[0].default_value = default
-    return node
+def _drop_stale_weather(material):
+    """Remove the per-material chains an earlier build injected, so a re-run repairs a scene instead of stacking.
+
+    Up to 2.35.5 the mixes and their knobs were built out of separate nodes in every copy. They are one shared group
+    node now, and leaving the old ones behind would double the look (and leave the old knobs wired to nothing).
+    """
+    removed = 0
+    for node in [node for node in material.node_tree.nodes
+                 if node.name.startswith(STALE_WEATHER_NODES)]:
+        material.node_tree.nodes.remove(node)
+        removed += 1
+    return removed
 
 
 def _group_with_sockets(material, wanted):
@@ -405,12 +406,13 @@ def bind_wet_maps(meshes, root):
 
     Idempotent: the nodes are named by the map they replace, so a second run adopts them instead of stacking.
     """
-    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0}
+    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0, "repaired": 0}
     for mesh in meshes:
         for slot in mesh.material_slots:
             material = slot.material
             if material is None or material.node_tree is None:
                 continue
+            report["repaired"] += _drop_stale_weather(material)
             comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
             stems = wet_stems(comment)
             if not stems:
@@ -574,8 +576,157 @@ def _bind_wet_sockets(material, stems):
     return wired
 
 
+#: The node-group datablocks this pass keeps the weather maths in. They live in the *file*, not in the shipped
+#: library: created on demand, shared by every copy that needs them, and named by the add-on so a second run finds
+#: them instead of making another. That is what keeps a copy down to a group node and its image nodes instead of a
+#: chain per material, without editing a library graph that every other author would then have to understand.
+WET_GROUP = "UMA Wet"
+DIRT_GROUP = "UMA Dirt"
+
+
+def _interface_name(socket):
+    return socket.name
+
+
+def _make_group(name, inputs, build):
+    """Create one node group with `inputs` (`[(name, type, default)]`) and one Color output, or return the old one."""
+    existing = bpy.data.node_groups.get(name)
+    if existing is not None:
+        return existing
+    group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
+    for socket_name, socket_type, default in inputs:
+        socket = group.interface.new_socket(name=socket_name, in_out='INPUT', socket_type=socket_type)
+        socket.default_value = default
+    group.interface.new_socket(name="Color", in_out='OUTPUT', socket_type='NodeSocketColor')
+    group_input = group.nodes.new('NodeGroupInput')
+    group_input.location = (-600.0, 0.0)
+    group_output = group.nodes.new('NodeGroupOutput')
+    group_output.location = (600.0, 0.0)
+    build(group, group_input, group_output)
+    return group
+
+
+def _colour_socket(node, name):
+    for socket in node.inputs:
+        if socket.name == name and socket.type == 'RGBA':
+            return socket
+    raise KeyError("%s has no colour input %r" % (node.name, name))
+
+
+def _value_socket(node, name):
+    for socket in node.inputs:
+        if socket.name == name and socket.type == 'VALUE':
+            return socket
+    raise KeyError("%s has no value input %r" % (node.name, name))
+
+
+def weather_group(kind):
+    """The `UMA Wet` or `UMA Dirt` node group, built on first use."""
+    if kind == "wet":
+        def build(group, group_input, group_output):
+            mix = group.nodes.new('ShaderNodeMix')
+            mix.data_type = 'RGBA'
+            mix.blend_type = 'MIX'
+            mix.location = (0.0, 0.0)
+            colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
+            group.links.new(group_input.outputs["Dry"], colours[0])
+            group.links.new(group_input.outputs["Wet"], colours[1])
+            factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
+            group.links.new(group_input.outputs["Amount"], factor)
+            result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
+            group.links.new(result, group_output.inputs["Color"])
+
+        return _make_group(WET_GROUP, (("Dry", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
+                                       ("Wet", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
+                                       ("Amount", 'NodeSocketFloat', 0.0)), build)
+
+    def build(group, group_input, group_output):
+        # the three masks' maximum is the coverage, then a MULTIPLY mix so the tint darkens rather than replaces
+        split = group.nodes.new('ShaderNodeSeparateColor')
+        split.location = (-400.0, -200.0)
+        group.links.new(group_input.outputs["Map"], split.inputs["Color"])
+        max_rg = group.nodes.new('ShaderNodeMath')
+        max_rg.operation = 'MAXIMUM'
+        max_rg.location = (-200.0, -200.0)
+        group.links.new(split.outputs["Red"], max_rg.inputs[0])
+        group.links.new(split.outputs["Green"], max_rg.inputs[1])
+        max_rgb = group.nodes.new('ShaderNodeMath')
+        max_rgb.operation = 'MAXIMUM'
+        max_rgb.location = (0.0, -200.0)
+        group.links.new(max_rg.outputs["Value"], max_rgb.inputs[0])
+        group.links.new(split.outputs["Blue"], max_rgb.inputs[1])
+        amount = group.nodes.new('ShaderNodeMath')
+        amount.operation = 'MULTIPLY'
+        amount.use_clamp = True
+        amount.location = (200.0, -200.0)
+        group.links.new(max_rgb.outputs["Value"], amount.inputs[0])
+        group.links.new(group_input.outputs["Amount"], amount.inputs[1])
+        mix = group.nodes.new('ShaderNodeMix')
+        mix.data_type = 'RGBA'
+        mix.blend_type = 'MULTIPLY'
+        mix.location = (400.0, 0.0)
+        colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
+        group.links.new(group_input.outputs["Colour"], colours[0])
+        group.links.new(group_input.outputs["Tint"], colours[1])
+        factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
+        group.links.new(amount.outputs["Value"], factor)
+        result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
+        group.links.new(result, group_output.inputs["Color"])
+
+    return _make_group(DIRT_GROUP, (("Colour", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
+                                    ("Map", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
+                                    ("Amount", 'NodeSocketFloat', 0.0),
+                                    ("Tint", 'NodeSocketColor', DIRT_COLOUR)), build)
+
+
+def _weather_node(material, group, node_name, unique=False):
+    """The copy's group node for one look, created once and adopted on later runs (or one per map when `unique`)."""
+    if not unique:
+        node = material.node_tree.nodes.get(node_name)
+        if node is not None and node.node_tree is group:
+            return node
+    node = material.node_tree.nodes.new('ShaderNodeGroup')
+    node.name = node.label = node_name
+    node.node_tree = group
+    node.location = (-600.0, 0.0)
+    return node
+
+
+def _wet_amount_node(tree):
+    """The one rain knob of a material: a `Value` node the settings row addresses by name."""
+    node = tree.nodes.get(WET_AMOUNT_NODE)
+    if node is not None:
+        return node
+    node = tree.nodes.new('ShaderNodeValue')
+    node.name = node.label = WET_AMOUNT_NODE
+    node.outputs[0].default_value = 0.0
+    node.location = (-820.0, 0.0)
+    return node
+
+
+def _feed(material, node, socket_name, source_socket):
+    """Link one of a group node's colour inputs, replacing whatever was there."""
+    socket = _colour_socket(node, socket_name)
+    for link in list(socket.links):
+        material.node_tree.links.remove(link)
+    material.node_tree.links.new(source_socket, socket)
+
+
+def _take_over(material, node, from_node):
+    """Route everything `from_node` fed into `node`, except the group node itself."""
+    result = next(socket for socket in node.outputs if socket.type == 'RGBA')
+    for link in list(material.node_tree.links):
+        if link.from_node != from_node or link.from_socket.name != "Color":
+            continue
+        if link.to_node == node:
+            continue
+        target = link.to_socket
+        material.node_tree.links.remove(link)
+        material.node_tree.links.new(result, target)
+
+
 def _bind_one_wet(material, wet_stem, root):
-    """One map's rain twin. True when wired, None when already wired, a string when it could not be."""
+    """One map's rain twin, mixed in by the shared `UMA Wet` group. True when wired, None when already wired."""
     dry_stem = wet_stem[:-len("_wet")]
     tree = material.node_tree
     dry = next((node for node in tree.nodes
@@ -584,17 +735,16 @@ def _bind_one_wet(material, wet_stem, root):
     if dry is None:
         return "%s is not bound on this material" % dry_stem
 
-    wet_name = WET_NODE_PREFIX + dry_stem
-    mix_name = WET_NODE_PREFIX + "Mix " + dry_stem
-    if tree.nodes.get(mix_name) is not None:
+    if tree.nodes.get(WET_NODE_PREFIX + dry_stem) is not None:
         return None
 
     path = os.path.join(os.path.dirname(bpy.path.abspath(dry.image.filepath)), wet_stem + ".png")
     if not os.path.exists(path):
         return "%s is named by the token but not beside the model" % (wet_stem + ".png")
 
+    # the rain map, sampling with the dry map's UV, interpolation and colour space
     wet = tree.nodes.new('ShaderNodeTexImage')
-    wet.name = wet.label = wet_name
+    wet.name = wet.label = WET_NODE_PREFIX + dry_stem
     wet.image = bpy.data.images.load(path, check_existing=True)
     wet.interpolation = dry.interpolation
     wet.image.colorspace_settings.name = dry.image.colorspace_settings.name
@@ -603,52 +753,26 @@ def _bind_one_wet(material, wet_stem, root):
     if uv is not None:
         tree.links.new(uv.from_socket, wet.inputs["Vector"])
 
-    # ShaderNodeMix carries sockets for every data type at once, so they are picked by type rather than by
-    # index (index 0 is the float factor; the RGBA pair is not where it looks).
-    mix = tree.nodes.new('ShaderNodeMix')
-    mix.name = mix.label = mix_name
-    mix.data_type = 'RGBA'
-    mix.blend_type = 'MIX'
-    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
-    tree.links.new(dry.outputs["Color"], colours[0])
-    tree.links.new(wet.outputs["Color"], colours[1])
-    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
-
-    # everything the dry map fed now comes from the mix, so the wet set replaces it rather than sitting beside it.
-    # The target socket is taken before the link is removed: a removed NodeLink's sockets cannot be read.
-    for link in list(tree.links):
-        if link.from_node == dry and link.from_socket.name == "Color" and link.to_node != mix:
-            target = link.to_socket
-            tree.links.remove(link)
-            tree.links.new(result, target)
-
-    # the knob is a node with a fixed name, so a manifest row can address it; the shading control's driver then
-    # reads the global/override property, and nothing here has to know which one it is
-    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-    amount = _knob_node(tree, WET_AMOUNT_NODE, 'ShaderNodeValue', 0.0)
-    tree.links.new(amount.outputs["Value"], factor)
+    # one group node per *map* (the rain files replace different maps), all taking their Amount from one Value node
+    weather = _weather_node(material, weather_group("wet"), "UMA Wet", unique=True)
+    _feed(material, weather, "Dry", dry.outputs["Color"])
+    _feed(material, weather, "Wet", wet.outputs["Color"])
+    tree.links.new(_wet_amount_node(tree).outputs["Value"], _value_socket(weather, "Amount"))
+    _take_over(material, weather, dry)
     return True
 
 
 #: Marks the nodes this pass creates, so a second Shading run adopts them instead of stacking a second overlay.
 DIRT_NODE_PREFIX = "UMA Dirt "
 
-#: The tint dirt multiplies into the colour. The game's own is **unmeasured**: it would be `_GlobalDirtColor`,
-#: which the viewer ships as (0,0,0,0) with `_DirtRate` at 0,0,0 and never binds `_DirtTex` at all - so nothing
-#: here can be read off a render. This value is a dusty grey-brown, gentle on purpose: a *multiply* by it only
-#: takes the colour down a little, so the coarse mask cannot read as a blotch.
+#: The tint dirt multiplies into the colour, i.e. "how dark dirt is": white is no dirt at all, black is a blackout,
+#: and anything between is a wash over the existing colour. Chosen as a multiply rather than a mix *toward* the
+#: colour, and that is a correction rather than a taste - mixing toward a flat colour paints the mask's shape in it,
+#: so a user who lightened the tint got a white-washed model with visible mask edges instead of dirt (measured).
 #:
-#: Chosen as a multiply rather than as a flat mix toward the colour, and that is a correction rather than a taste:
-#: mixing *toward* a colour paints the mask's shape in that colour, so a user who lightened the tint got a
-#: white-washed model with visible mask edges instead of dirt (measured - that is exactly what came back from the
-#: first version). A multiply makes the tint mean "how dark dirt is": white is no dirt at all, black is full
-#: blackout, and every value between is a wash over the existing colour rather than a replacement for it.
+#: The game's own tint is unmeasured: it would be `_GlobalDirtColor`, which the viewer ships as (0,0,0,0) with
+#: `_DirtRate` at 0,0,0 and never binds `_DirtTex` at all, so there is no render to read it off.
 DIRT_COLOUR = (0.72, 0.66, 0.60, 1.0)
-
-#: The map a material's dirt overlay goes over: its base colour one. A `dirt=` token names one file per material
-#: rather than one per map, so there is no stem to pair with and the overlay is material-wide.
-DIRT_TARGET_SUFFIXES = ("_diff",)
-
 
 def dirt_stems(comment):
     """The dirt overlay files a material's `dirt=` tokens name."""
@@ -661,6 +785,11 @@ def dirt_stems(comment):
             if name and name not in stems:
                 stems.append(name)
     return stems
+
+
+#: The map a material's dirt overlay goes over: its base colour one. A `dirt=` token names one file per material
+#: rather than one per map, so there is no stem to pair with and the overlay is material-wide.
+DIRT_TARGET_SUFFIXES = ("_diff",)
 
 
 def _dirt_target(material):
@@ -704,12 +833,13 @@ def bind_dirt_maps(meshes, root):
     Idempotent: the nodes are named after the material, so a second run adopts them instead of adding another
     overlay on top.
     """
-    report = {"materials": 0, "bound": 0, "missing": [], "notes": []}
+    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "repaired": 0}
     for mesh in meshes:
         for slot in mesh.material_slots:
             material = slot.material
             if material is None or material.node_tree is None:
                 continue
+            report["repaired"] += _drop_stale_weather(material)
             comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
             stems = dirt_stems(comment)
             if not stems:
@@ -748,12 +878,12 @@ def _bind_dirt_socket(material, dirt_stem):
 
 
 def _bind_one_dirt(material, dirt_stem, root):
-    """One material's dirt overlay. True when wired, None when already wired, a string when it could not be."""
+    """One material's dirt overlay, applied by the shared `UMA Dirt` group. True when wired, None when already."""
     tree = material.node_tree
     target = _dirt_target(material)
     if target is None:
         return "no bound map to mix the dirt over"
-    if tree.nodes.get(DIRT_NODE_PREFIX + "Mix " + material.name) is not None:
+    if tree.nodes.get("UMA Dirt") is not None:
         return None
 
     path = os.path.join(os.path.dirname(bpy.path.abspath(target.image.filepath)), dirt_stem + ".png")
@@ -761,7 +891,7 @@ def _bind_one_dirt(material, dirt_stem, root):
         return "%s is named by the token but not beside the model" % (dirt_stem + ".png")
 
     dirt = tree.nodes.new('ShaderNodeTexImage')
-    dirt.name = dirt.label = DIRT_NODE_PREFIX + "Map " + material.name
+    dirt.name = dirt.label = DIRT_NODE_PREFIX + dirt_stem
     dirt.image = bpy.data.images.load(path, check_existing=True)
     # a mask, not a colour: nothing here should be decoded through the sRGB curve
     dirt.image.colorspace_settings.name = "Non-Color"
@@ -770,81 +900,11 @@ def _bind_one_dirt(material, dirt_stem, root):
     if uv is not None:
         tree.links.new(uv.from_socket, dirt.inputs["Vector"])
 
-    # three independent masks in RGB: their *maximum* is the coverage, so a mark that lives in red alone keeps
-    # its strength (luminance would give it 0.21 and, on the face - whose blue channel is empty - would dilute
-    # every mark). Measured, see bind_dirt_maps.
-    channels = tree.nodes.new('ShaderNodeSeparateColor')
-    channels.name = channels.label = DIRT_NODE_PREFIX + "Channels " + material.name
-    tree.links.new(dirt.outputs["Color"], channels.inputs["Color"])
-    coverage = tree.nodes.new('ShaderNodeMath')
-    coverage.name = coverage.label = DIRT_NODE_PREFIX + "Coverage " + material.name
-    coverage.operation = 'MAXIMUM'
-    tree.links.new(channels.outputs["Red"], coverage.inputs[0])
-    tree.links.new(channels.outputs["Green"], coverage.inputs[1])
-    union = tree.nodes.new('ShaderNodeMath')
-    union.name = union.label = DIRT_NODE_PREFIX + "Union " + material.name
-    union.operation = 'MAXIMUM'
-    tree.links.new(coverage.outputs["Value"], union.inputs[0])
-    tree.links.new(channels.outputs["Blue"], union.inputs[1])
-
-    # mask x strength, clamped: one driver per material reading the character's property
-    strength = tree.nodes.new('ShaderNodeMath')
-    strength.name = strength.label = DIRT_NODE_PREFIX + "Strength " + material.name
-    strength.operation = 'MULTIPLY'
-    strength.use_clamp = True
-    tree.links.new(union.outputs["Value"], strength.inputs[0])
-    # same shape as the rain: fixed-name knob nodes for the amount and the tint, driven by the settings rows
-    amount = _knob_node(tree, DIRT_AMOUNT_NODE, 'ShaderNodeValue', 0.0)
-    tree.links.new(amount.outputs["Value"], strength.inputs[1])
-
-    # MULTIPLY, not MIX: `A*(1-f) + (A*B)*f` is `A * lerp(1, tint, f)`, i.e. the dirt tint darkens the colour
-    # rather than replacing it, so a light tint is a light wash instead of a white model with mask-shaped edges.
-    mix = tree.nodes.new('ShaderNodeMix')
-    mix.name = mix.label = DIRT_NODE_PREFIX + "Mix " + material.name
-    mix.data_type = 'RGBA'
-    mix.blend_type = 'MULTIPLY'
-    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
-    tree.links.new(target.outputs["Color"], colours[0])
-    tree.links.new(_knob_node(tree, DIRT_TINT_NODE, 'ShaderNodeRGB', DIRT_COLOUR).outputs["Color"], colours[1])
-    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
-    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-    tree.links.new(strength.outputs["Value"], factor)
-
-    # everything the dry map fed now comes from the mix. The target socket is read before the link is removed:
-    # a removed NodeLink's sockets cannot be read afterwards.
-    for link in list(tree.links):
-        if link.from_node == target and link.from_socket.name == "Color" and link.to_node != mix:
-            fed = link.to_socket
-            tree.links.remove(link)
-            tree.links.new(result, fed)
+    weather = _weather_node(material, weather_group("dirt"), "UMA Dirt")
+    _feed(material, weather, "Colour", target.outputs["Color"])
+    _feed(material, weather, "Map", dirt.outputs["Color"])
+    _take_over(material, weather, target)
     return True
-
-
-# --- optional: contain the outline ---------------------------------------------------------------------
-#
-# Off by default, so shading behaves exactly as upstream unless it is switched on. What it is for:
-#
-# The Uma Outlines group offsets the shell with two terms. One is the mesh normal times Thickness (the real
-# width); the other is normalize(Position - Object Info.Location) scaled by the green channel of the
-# attribute the group reads, i.e. a direction offset. That Object Info node is wired to the group's Camera
-# input, and when that input is left unset geometry nodes falls back to the object itself - so the offset
-# points radially away from the model's origin instead of along the view ray, and the outline comes out far
-# larger than it should. Setting the camera field in the modifier by hand fixes that; this does it for you.
-#
-# The second half deals with what is *in* that attribute. UmaViewer's exporter writes the outline normal set
-# there; an Agemasen export packs the vertex colour (r, g, b, a) into the same UV pair instead, so the green
-# the group reads is the vertex colour's green - zero over most of the mesh (measured: 76% of corners on
-# 1002_00.pmx). The term is then scaled by the wrong data. Where that is the case the shell is given a
-# neutral width in an attribute of its own, and the group is pointed at it, leaving the export's own channels
-# alone. Measured on that model: with no width the shell lies on the surface and covers 7.9% - 10% of the
-# frame; at 0.25 it covers 0.00% and the render matches an un-outlined one. A contained outline, not a
-# correct one - the correct fix is the exporter writing the real set (docs/OUTLINES.md).
-
-#: The outline normal set the group reads by default, and what it is pointed at instead when that channel is
-#: not an outline set - `outline.source_attribute` and `outline.width_attribute` in the manifest, read per run.
-#: `outline.width` is the width written into it: 0.25 is the smallest value measured to stop the shell covering
-#: the model. The 0.25 *coverage* below is a different number and stayed in the code, because it is a measured
-#: threshold rather than a name the shader file decides, and it is passed in rather than read from a constant.
 
 
 def outline_width_coverage(mesh_obj, attribute_name):

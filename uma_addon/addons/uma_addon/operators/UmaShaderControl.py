@@ -605,7 +605,9 @@ def ensure_properties(obj, keys=None, seed=None, inherit=False):
             continue
         update = {"description": setting.get("description", "")}
         if setting["kind"] == "colour":
-            update["subtype"] = 'COLOR'
+            # subtype alone leaves a colour property with no range at all, and Blender's picker then cannot
+            # clamp its value: give it 0..1 like a colour should have
+            update.update(subtype='COLOR', min=0.0, max=1.0, soft_min=0.0, soft_max=1.0)
         else:
             update.update(min=INHERIT, max=setting.get("max", 8.0),
                           soft_min=setting.get("soft_min", 0.0), soft_max=setting.get("soft_max", 2.0))
@@ -986,11 +988,21 @@ def hook(context, roots=None, materials=None):
                 for path, _socket in targets:
                     variables = [("local", root, '["%s"]' % key), ("glob", host, '["%s"]' % key)]
                     if setting["kind"] == "colour":
+                        # **one decision for all four channels**, not one per channel. The sentinel is written
+                        # into every component, so a colour edited half-way through a picker used to resolve
+                        # channel by channel - some from the override, some from the global - and produced a
+                        # hybrid colour (measured: "changing the dirt intensity jumps to fried white", and the
+                        # value slider of the picker appearing dead because the channels it had not touched kept
+                        # inheriting). `flag` is channel 0, so the whole colour follows the override as soon as
+                        # the property stops being the sentinel, and the global otherwise.
+                        flag = [("flag", root, '["%s"][0]' % key), ("local", root, '["%s"]' % key),
+                                ("glob", host, '["%s"]' % key)]
                         for component in range(4):
                             per_component = [
-                                (name, id_object, '%s[%d]' % (data_path, component))
-                                for name, id_object, data_path in variables]
-                            curves = _add_driver(tree, path, component, expression, per_component)
+                                (name, id_object, data_path if name == "flag" else '%s[%d]' % (data_path, component))
+                                for name, id_object, data_path in flag]
+                            curves = _add_driver(tree, path, component, "local if flag >= 0 else glob",
+                                                 per_component)
                             entry["drivers"] += len(curves)
                             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
                     else:
