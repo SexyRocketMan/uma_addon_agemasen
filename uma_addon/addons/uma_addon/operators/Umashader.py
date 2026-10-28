@@ -415,7 +415,7 @@ def bind_wet_maps(meshes, root):
     Idempotent: the nodes are named by the map they replace, so a second run adopts them instead of stacking.
     """
     report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0, "repaired": 0,
-              "bypassed": 0}
+              "mirrored": 0}
     for mesh in meshes:
         for slot in mesh.material_slots:
             material = slot.material
@@ -446,17 +446,12 @@ def bind_wet_maps(meshes, root):
                     report["bound"] += 1
                 elif outcome is not None:
                     report["missing"].append("%s: %s" % (material.name, outcome))
-            # the maps of this material with no twin: link them straight through, past their empty pair
-            for candidate in [node for node in material.node_tree.nodes
-                              if node.type == 'TEX_IMAGE' and node.image is not None]:
-                try:
-                    kind = _wet_kind_of_image(candidate)
-                except (AttributeError, ValueError):
+            # a map with no twin: give its wet slot the same file, so the pair is a no-op at any value
+            for kind in ("diff", "shad_c", "base", "ctrl"):
+                if kind in bound_kinds:
                     continue
-                if kind in bound_kinds or kind not in ("diff", "shad_c", "base", "ctrl"):
-                    continue
-                if _bypass_wet_pair(material, candidate, kind):
-                    report["bypassed"] = report.get("bypassed", 0) + 1
+                if _mirror_wet_slot(material, kind):
+                    report["mirrored"] = report.get("mirrored", 0) + 1
     return report
 
 
@@ -800,39 +795,28 @@ def _wet_map(material, kind, wet_stem, wet_path):
     return True
 
 
-def _group_socket_for_kind(kind):
-    """The `Uma Shader` input a dry map of this kind feeds."""
-    return {"diff": "Diffuse Texture", "shad_c": "Shaded Texture",
-            "base": "Base Texture", "ctrl": " Ctrl Texture"}.get(kind, "")
+def _mirror_wet_slot(material, kind):
+    """Point a map's wet slot at its own dry file, for a material that has no rain twin for it.
 
-
-def _bypass_wet_pair(material, dry_node, kind):
-    """Link the dry map straight into the group, leaving its wet pair unreachable.
-
-    A map with no rain file must not go through the pair: at `Dry/Wet` 1 the pair would hand the group an *unbound*
-    image, i.e. black. Measured on 1001, the face has twins for its diffuse and shaded maps but not for base or ctrl,
-    so those two masks - which drive the toon term - would have gone black as soon as anyone raised `Dry/Wet`. Wiring
-    the dry map past the pair also takes the wet sampler out of the compiled shader for that material, which is how to
-    pay for nothing you do not use without a second material.
+    At any `Dry/Wet` value the pair then mixes the map with itself, so the look is the dry map and nothing has to be
+    rewired, deleted or left dangling - the graph reads the same on every material, which is what the first attempt
+    (relinking the dry map past the pair) did not. The cost is a second sample of the *same* image datablock, which
+    the measurement of all four pairs put inside the noise of a render.
     """
     tree = material.node_tree
-    node = next((item for item in tree.nodes
-                 if item.type == 'GROUP' and item.node_tree is not None
-                 and item.node_tree.name == "Uma Shader"), None)
-    socket = _map_socket(node, (_group_socket_for_kind(kind),)) if node is not None else None
-    if socket is None:
+    dry = next((node for node in tree.nodes
+                if node.type == 'TEX_IMAGE' and node.image is not None
+                and _wet_kind(os.path.splitext(os.path.basename(node.image.filepath))[0]) == kind), None)
+    if dry is None:
         return False
-    if any(link.from_node.name == dry_node.name for link in socket.links):
+    slot = _wet_slot_for(material, dry)
+    # the slot being *empty* is the case this exists for, so it is not a reason to stop
+    if slot is None or slot.name == dry.name:
         return False
-    for link in list(socket.links):
-        tree.links.remove(link)
-    tree.links.new(dry_node.outputs["Color"], socket)
+    if slot.image is None or slot.image.name != dry.image.name:
+        slot.image = dry.image
+        slot.interpolation = dry.interpolation
     return True
-
-
-def _wet_kind_of_image(node):
-    stem = os.path.splitext(os.path.basename(node.image.filepath))[0]
-    return _wet_kind(stem)
 
 
 def _wire_wet_into_copy(material, dry_node, kind):

@@ -163,13 +163,23 @@ the jitter of a render, because a toon shader of this size is dominated by maths
 Two materials would double the maintenance (two masters, two manifests, two suns) to save a cost that does not
 measure, so there is one.
 
-What *did* need doing is per map, and it is correctness rather than speed:
+What *did* need doing is per map, and it is correctness rather than speed: a map with **no rain file** must not go
+through its pair, because at `Dry/Wet` 1 the pair hands the group an unbound image - black. Measured, the face has
+twins for its diffuse and shaded maps but **not** for base or ctrl, so those two masks (which drive the toon term)
+went black the moment anyone raised the rain. This is why raising `Rain` moved 87.1% of pixels before and 82.7%
+after: the larger number was the bug.
 
-* a map with **no rain file** must not go through its pair. At `Dry/Wet` 1 the pair hands the group an unbound
-  image, i.e. black - and measured, the face has twins for its diffuse and shaded maps but **not** for base or ctrl,
-  so those two masks (which drive the toon term) went black the moment anyone raised the rain. The run now links the
-  dry map straight into the group for those maps, which also makes their wet sampler unreachable and therefore free.
-  This is why raising `Rain` moved 87.1% of pixels before and 82.7% after: the larger number was the bug.
+**The fix is a mirror, not a bypass.** For a map without a twin the run points that map's wet slot at the *dry* file,
+so the pair mixes the map with itself at any `Dry/Wet` value. Nothing is rewired, deleted or left dangling, and the
+graph reads the same on every material - which the first attempt (linking the dry map straight into the group, past
+the pair) did not: it worked, but it left a pair of nodes hanging off the input. Both versions render identically
+(measured: 0 of 26,354 pixels differ at `Rain` 1), and the mirror costs a second sample of the *same* image
+datablock, which is inside the jitter. Drivers would not do here: a driver sets a *value*, so the pair would still
+sample the unbound texture, and per-map factor knobs would add four rows to save nothing.
+
+**Labels are cleared on the weather nodes**, so the editor shows the name. The first version kept the author's own
+labels (`CtrlDry`, `CtrlWet`, `DiffDry`, …) and they turned out to be crossed against the recipe's numbering - a node
+named `Ctrl Map` labelled `CtrlWet` - which is exactly the confusion the names were introduced to end.
 
 **The dirt map got its own node too.** `Uma Shader` and `Uma Brows` now carry a `Dirt Map` image node wired to the
 group's `Dirt Map` input, so the run fills an image instead of building a chain - and because the group's socket
