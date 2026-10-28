@@ -1159,8 +1159,13 @@ class ApplyShader(bpy.types.Operator):
         wet_report = bind_wet_maps(character_meshes, wet_root) if wet_root is not None else \
             {"materials": 0, "bound": 0, "missing": [], "notes": []}
         if wet_report["bound"]:
-            steps and steps.note("rain maps: %d bound across %d material(s)"
-                                 % (wet_report["bound"], wet_report["materials"]))
+            # the property is created at 0 and nothing says so: a run that ends with the maps bound and the
+            # model looking exactly as before reads as "it did not work" (measured - that is how the user read
+            # it) unless the note says where the knob is and that it starts at the clean end
+            steps and steps.note("rain maps: %d bound across %d material(s) - the Wet property on %s starts at 0, "
+                                 "raise it for the rain look"
+                                 % (wet_report["bound"], wet_report["materials"],
+                                    wet_root.name if wet_root is not None else "the character root"))
         for note in wet_report["missing"]:
             print(f"[uma_addon] wet map not bound: {note}")
 
@@ -1170,8 +1175,10 @@ class ApplyShader(bpy.types.Operator):
         dirt_report = bind_dirt_maps(character_meshes, wet_root) if wet_root is not None else \
             {"materials": 0, "bound": 0, "missing": [], "notes": []}
         if dirt_report["bound"]:
-            steps and steps.note("dirt maps: %d overlay(s) across %d material(s)"
-                                 % (dirt_report["bound"], dirt_report["materials"]))
+            steps and steps.note("dirt maps: %d overlay(s) across %d material(s) - the Dirt property on %s starts "
+                                 "at 0, raise it for the dirty look"
+                                 % (dirt_report["bound"], dirt_report["materials"],
+                                    wet_root.name if wet_root is not None else "the character root"))
         for note in dirt_report["missing"]:
             print(f"[uma_addon] dirt map not bound: {note}")
 
