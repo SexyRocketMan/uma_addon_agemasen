@@ -6,7 +6,9 @@ A umamusume face carries five morphs that are not shape keys: the cheek blush, t
 manga, the static tears and the tear system. In the game each one is a `BindProperty` of a `FacialOtherMorph`
 driven by a *locator transform* - `Cheek_Ctrl`, `Shade_Ctrl`, `Manga_Ctrl`, `Tear{n}_Ctrl` - and a pmx has
 no field for any of it. The UmaViewer fork's exporter therefore writes them down instead
-(`docs/PMX_EXTENSIONS.md` in that repository):
+(`docs/PMX_EXTENSIONS.md` in that repository, which defines what is written; `docs/PMX_METADATA_CONTRACT.md`
+here defines what may be relied on, including the metadata format version rule and what to do when the
+texture folder did not travel with the model):
 
 * the model comment, `mmd_root.comment_e_text`, an `object morphs:` line for the binds that show and hide
   objects, as `name:bind type:locator part:objects` separated by `;`
