@@ -434,14 +434,18 @@ def _wet_socket_for(group, wet_stem):
     return _map_socket(group, ("Wet Map",))
 
 
-def _texture_for(material, stem):
-    """An image node in the copy that samples `stem`.png with the map's own UV, or None if the file is not there."""
+def _texture_for(material, stem, label="Wet"):
+    """An image node in the copy that samples `stem`.png with the map's own UV, or None if the file is not there.
+
+    `label` is only the node's name, so a material's node list says whether a map is the rain side (`UMA Wet Map ...`)
+    or the dirt one (`UMA Dirt Map ...`) without opening anything.
+    """
     source = next((node for node in material.node_tree.nodes
                    if node.type == 'TEX_IMAGE' and node.image), None)
     if source is None:
         return None
     tree = material.node_tree
-    name = WET_NODE_PREFIX + "Map " + stem
+    name = "UMA %s Map %s" % (label, stem)
     existing = tree.nodes.get(name)
     path = os.path.join(os.path.dirname(bpy.path.abspath(source.image.filepath)), stem + ".png")
     if existing is not None:
@@ -718,7 +722,7 @@ def _bind_dirt_socket(material, dirt_stem):
     groups = _group_with_sockets(material, (DIRT_STRENGTH_SOCKET, DIRT_MAP_SOCKET))
     if not groups:
         return False
-    image = _texture_for(material, dirt_stem)
+    image = _texture_for(material, dirt_stem, label="Dirt")
     if image is None:
         return False
     wired = False
