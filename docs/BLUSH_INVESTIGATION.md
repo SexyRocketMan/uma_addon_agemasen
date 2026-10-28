@@ -2,6 +2,34 @@
 
 Handoff for anyone picking up the blush. See also [`DECAL_BLENDING.md`](DECAL_BLENDING.md), which compares Unity's blend functions with
 Blender's, collects every solution that has been tried (including the ones that failed), and specifies the
+compositor route that is the only exact one.
+
+
+## Decision: a hand-made blush texture ships with the add-on
+
+Settled with the community after the analysis below: rather than require a compositor setup, the add-on
+**ships a hand-authored blush map** and draws the cheek with it. Nothing about the game's blend has to be
+reproduced, because the map carries its own transparency - it is an ordinary alpha-blended decal, which is the
+one thing Blender does well.
+
+Why it wins:
+
+* **cheap and robust** - no view layers, no separated object, no scene-level compositor tree, no dependence on
+  how the user renders; it works in Material Preview, the viewport and F12 alike;
+* it is an *asset*, so it can be improved without touching code, and artists can iterate on it directly;
+* it removes the resolution ceiling as a side effect: the game's map is 128x128 (`cheek0`) or 256x256
+  (`cheek1`), and a hand-made map only has to share the **UV layout**, not the resolution.
+
+What it means for implementation, when it lands: the decal material binds the shipped image instead of the
+exported `tex_chr1001_00_cheek0.png`, and the `blend=multiply` token stays as the explanation of *why* (so a
+consumer that does have a composer could still do it exactly). The hand-made map must be painted in the cheek
+map's UV space, or it will not line up with the face.
+
+The compositor route is kept in `DECAL_BLENDING.md` as the reference for **why** the game cannot be reproduced
+by blending alone - not as a plan.
+
+Handoff for anyone picking up the blush. See also [`DECAL_BLENDING.md`](DECAL_BLENDING.md), which compares Unity's blend functions with
+Blender's, collects every solution that has been tried (including the ones that failed), and specifies the
 compositor route that is the only exact one. Written after two attempts were reverted, so it records the failures
 as carefully as the facts: the point is to stop the next person repeating them.
 

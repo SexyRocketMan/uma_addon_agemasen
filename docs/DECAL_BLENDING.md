@@ -1,5 +1,12 @@
 # Decals that multiply: how the game draws them, why Blender cannot, and the one route that works
 
+## Status: this is not planned work any more
+
+The community's decision is to **ship a hand-made blush texture with the add-on** instead of requiring a
+compositor setup - cheaper, robust, and it works in every view mode. `BLUSH_INVESTIGATION.md` carries the
+decision and what it implies. Everything below is kept because it explains *why* blending alone cannot
+reproduce the game, which is what any future attempt has to start from - read it as analysis, not as a queue.
+
 The cheek blush is drawn by the game as a **multiply** overlay. Blender's material system has no multiply, so
 every approximation we tried failed in a predictable way, and the compositor is the only route that reproduces
 the game. This document fixes the findings, the failures, and the design, so the work does not restart from
