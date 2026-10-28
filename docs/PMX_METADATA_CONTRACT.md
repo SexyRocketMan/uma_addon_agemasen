@@ -135,10 +135,10 @@ there arrives in every copy for free - so nothing has to be built at shade time.
 
 | dry slot (recipe) | wet slot the run fills | Mix | goes to the group's |
 | --- | --- | --- | --- |
-| `Image Texture` (`*_diff`) | `Image Texture.008` | `Mix.003` | `Diffuse Texture` |
-| `Image Texture.002` (`*_shad_c`) | `Image Texture.007` | `Mix.002` | `Shaded Texture` |
-| `Image Texture.003` (`*_base`) | `Image Texture.005` | `Mix` | `Base Texture` |
-| `Image Texture.001` (`*_ctrl`) | `Image Texture.006` | `Mix.001` | ` Ctrl Texture` |
+| `Diffuse Map` (`*_diff`) | `Wet Diffuse Map` | `Dry/Wet Diffuse` | `Diffuse Texture` |
+| `Shaded Map` (`*_shad_c`) | `Wet Shaded Map` | `Dry/Wet Shaded` | `Shaded Texture` |
+| `Base Map` (`*_base`) | `Wet Base Map` | `Dry/Wet Base` | `Base Texture` |
+| `Ctrl Map` (`*_ctrl`) | `Wet Ctrl Map` | `Dry/Wet Ctrl` | ` Ctrl Texture` |
 
 All four Mixes take their Factor from one `Dry/Wet` value node, which is the knob:
 
@@ -153,6 +153,13 @@ a real bug, below.
 **Dirt: inside the group.** `Dirt Map` (Color), `Dirt` (Float), `Dirt Tint` (Color), then `max(r, g, b)` of the packed
 mask times `Dirt` (clamped) as the factor of a **MULTIPLY** mix on *both* colour chains - `UMA Dirt Diffuse` after
 `Mix.011`, `UMA Dirt Shaded` after `Mix.010` - all in one frame. Two settings rows address the two sockets.
+
+**Names are the API, labels are cosmetic.** Every node the manifest and the settings rows address carries a
+descriptive name - `Diffuse Map`, `Wet Shaded Map`, `Dry/Wet Ctrl`, `Iris Map`, `Cry Switch`, `Highlight Colour 0` -
+instead of `Image Texture.007` and `Color.001`. The recipe, the rows and the run all match on the *name*; the label is
+whatever reads best in the node editor. Renaming these was done once, across the master materials and the manifest
+together (recipes for `default`/`brows`/`eye`/`decal`, the three eye rows, and `source_image_nodes`), and verified by
+rendering: defaults, rain and dirt all measure exactly as they did before the rename.
 
 **Three defects found on the way, all now fixed:**
 
