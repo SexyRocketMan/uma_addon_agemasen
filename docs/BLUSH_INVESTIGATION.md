@@ -1,6 +1,8 @@
 # The cheek blush: what the game does, what we do, and what a fix has to solve
 
-Handoff for anyone picking up the blush. Written after two attempts were reverted, so it records the failures
+Handoff for anyone picking up the blush. See also [`DECAL_BLENDING.md`](DECAL_BLENDING.md), which compares Unity's blend functions with
+Blender's, collects every solution that has been tried (including the ones that failed), and specifies the
+compositor route that is the only exact one. Written after two attempts were reverted, so it records the failures
 as carefully as the facts: the point is to stop the next person repeating them.
 
 ## What the game does
