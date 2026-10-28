@@ -89,6 +89,40 @@ Measured result of attempt 2 on the deepest `cheek0` texel: emits `(1.0, 0.752, 
 `1.0 / 0.94 / 0.94` skin texel that darkens the face 6.1% in green and 12.1% in blue - green right, blue twice
 the game's drop, i.e. too warm.
 
+## Why Unity can do it and Blender cannot (the question worth answering first)
+
+**Unity does it in the shader, against the framebuffer.** ShaderLab lets a shader choose the blend *function*,
+not just an alpha: `Blend DstColor Zero` computes `src x dst`, which is a multiply against whatever is already
+in the framebuffer. That is what the game's cheek shader is - the asset is literally
+`charactermultiplycheek.shader` (`UmaAssetManager.cs`, loaded from the bundle) - so the game draws the cheek as a
+separate mesh after the face and the GPU multiplies them. Nothing needs to know the face's colour; the blending
+hardware has it.
+
+**Blender's material system has no blend functions.** Measured on 5.2: `material.blend_method` offers
+`OPAQUE / CLIP / HASHED / BLEND`, `material.surface_render_method` offers `DITHERED / BLENDED`, and the only
+mixing node is `MixShader`, which mixes a surface *with transparent* - the "over" operator. A Blender surface
+shader also cannot read the framebuffer, so "multiply whatever is behind me" is not expressible as a material
+at all. (Blender 2.7x had material blend modes including Multiply; 2.8 removed them, and the replacement EEVEE
+Next reduced the options further.)
+
+So the three ways to get a multiply in Blender, and what each costs:
+
+| route | exact? | cost |
+|---|---|---|
+| **compositor**: the decal on its own view layer or pass, then a `Mix` node in `Multiply` mode over the character | yes, per pixel - this is the real equivalent of `Blend DstColor Zero` | it is a render pipeline, not a material: nothing shows in Material Preview, the decal has to be isolated (a view layer, or an object/pass index), and the node tree becomes part of the deliverable |
+| **fold it into the face material**: sample the cheek map inside the *face* shader and multiply the albedo | yes | the cheek map and the face atlas are different parameterisations - see below - so this needs the cheek map baked (or projected) into the face's own UV space first |
+| **alpha approximation**: emit the map's colour with alpha | **no**, by construction (algebra below) | cheap, and wrong in a way that depends on the skin underneath it |
+
+**The UV situation, measured on character 1001 costume 00**: mmd_tools imports the model as **one mesh** with
+27 material slots and six UV layers, so the cheek decal is not a separate object with its own parameterisation -
+it is a set of faces in the same mesh whose `UVMap` coordinates point into the cheek map while the face's point
+into the face atlas. That is why an analytic mapping from one to the other failed (about 42 UV units of residual
+on a 0..1 map), and why the workable version of "fold it into the face" is a **bake**: render the cheek map from
+the decal faces into the face's UV space, then multiply it in the face shader. That was tried before and
+shelved as "ugly - a 128x128 multiply sprite magnified to 512x512" - but that verdict was reached while the
+*weak* map was the only one in play. `cheek1` is 256x256 with a drop three times stronger (see the table
+above), so a re-bake with it is worth re-measuring rather than assuming the old verdict still holds.
+
 ## Why this is genuinely hard
 
 Alpha blending computes `out = face x (1 - a) + emit x a`. To reproduce the game we need
@@ -102,8 +136,7 @@ emit = face x (map - 1 + a) / a
 `a = 1 - map` and every emitted channel must be **0** (black) - exact, but alpha is a single float, so all three
 channels darken together: the red channel would drop with green and blue, turning the blush grey rather than
 pink. There is no alpha-blended colour that reproduces a per-channel multiply; the tinted approximations only
-vary in how wrong they are. (Blender removed the old Multiply blend mode in 2.8, so there is no material-level
-shortcut either.)
+vary in how wrong they are - see the renderer table above for why there is no blend-function shortcut.
 
 ## Leads, in the order I would try them
 
