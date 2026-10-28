@@ -121,7 +121,35 @@ What a reader should do about it: check that every file it is about to use exist
 missing one by name, and **degrade** - drop the variant wiring, keep everything else working. Never fail the
 import over a missing variant map.
 
-## The compatibility report
+## What the Shading run hands the shader library
+
+Both looks are *bound*, not shaded from scratch: **the pass owns the file, the library owns the maths.**
+
+| look | library socket | fed by |
+| --- | --- | --- |
+| rain, strength | `Wet` (Float) - settings row `uma_shader_wet` | the panel, or the `Uma Sun` for every uma |
+| rain, maps | `Wet Diff`, `Wet Base`, `Wet Shad C`, `Wet Ctrl` (Color), or one shared `Wet Map` | one image node per map, made by the pass |
+| dirt, strength | `Dirt` (Float) - settings row `uma_shader_dirt` | the panel, or the sun |
+| dirt, tint | `Dirt Colour` (Color) - settings row `uma_shader_dirt_colour` | the panel, or the sun |
+| dirt, map | `Dirt Map` (Color) | one image node holding the packed mask |
+
+**Why colours and not images.** Blender 5.2 group trees cannot take an image input: `NodeTreeInterface.new_socket`
+accepts Float, Int, Bool, Vector, Color, Menu, Shader, Bundle and Closure, and `socket_type="NodeSocketImage"`
+raises `enum "NodeSocketImage" not found` (measured). So a library cannot sample a texture a pass hands it - it
+receives the **sampled colour**, and the pass keeps the image node that produces it, with the dry map's own UV,
+interpolation and colour space.
+
+**All or nothing per material.** The rain set replaces four different maps, so a library offering one shared
+`Wet Map` socket can take only the first of them; rather than link one map and drop three, a material whose maps do
+not all have a socket falls back to the injected chain. Measured on 1001: a library with `Wet` + the four
+per-map sockets takes all 18 rain maps across 7 materials with nothing injected; a library with only `Wet Map`
+gives the single-map materials (the brows) the socket route and injects for the rest; a library with neither gets
+the injected chain for everything, which is what the shipped `umashader-0.2.6` and `spork-1.0` do today.
+
+**When the socket route is taken, no `Wet`/`Dirt` property of ours is created** - the value lives in the settings
+row the panel writes (on the sun, overridden per uma), so the two mechanisms never fight over the same number.
+
+
 
 `MorphDrivers.report_compat()` / `report_compat_lines()` answer "can this add-on read this file, and what did it
 have to skip" - and `MorphDrivers`' own operator (**Set Up Advanced Morphs**, `uma.build_morph_drivers`) runs

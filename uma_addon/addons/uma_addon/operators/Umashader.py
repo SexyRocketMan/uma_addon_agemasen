@@ -279,6 +279,33 @@ WET_PROPERTY = "Wet"
 #: Marks the nodes this pass creates, so a second Shading run finds them instead of adding another pair.
 WET_NODE_PREFIX = "UMA Wet "
 
+#: The sockets a shader library may expose for the two weather looks, and the contract behind them.
+#:
+#: **Blender 5.2 groups cannot take an image input** - `NodeTreeInterface.new_socket` accepts Float, Int, Bool,
+#: Vector, Color, Menu, Shader, Bundle and Closure, and nothing else (measured: `socket_type="NodeSocketImage"`
+#: raises `enum "NodeSocketImage" not found`). So a library cannot sample a texture a pass hands it; what it can
+#: take is a **sampled colour**, one Color input per map, and the pass owns the image node that feeds it. That is
+#: the shape below: the strength and the tint are settings rows (panel + `Uma Sun`), the maps are Color inputs fed
+#: by one image node each, and the mixing lives in the library where the author can match the shader.
+#:
+#: Names are matched by what the map *is*, because the rain set replaces four different maps and a library wants
+#: them apart: the dry map's suffix picks the socket (`_diff` -> `Wet Diff`, and so on). A library that would
+#: rather have one socket for all of them can name it `Wet Map`. When no map socket matches, the pass falls back to
+#: injecting its own node chain, so every library keeps working - including the ones shipped today.
+WET_STRENGTH_SOCKET = "Wet"
+WET_SOCKETS_BY_SUFFIX = {
+    "_diff": ("Wet Diff", "Wet Map"),
+    "_base": ("Wet Base", "Wet Map"),
+    "_shad_c": ("Wet Shad C", "Wet ShadC", "Wet Map"),
+    "_ctrl": ("Wet Ctrl", "Wet Map"),
+}
+WET_SOCKETS = (WET_STRENGTH_SOCKET, "Wet Map", "Wet Diff", "Wet Base", "Wet Shad C", "Wet ShadC", "Wet Ctrl")
+
+DIRT_STRENGTH_SOCKET = "Dirt"
+DIRT_COLOUR_SOCKET = "Dirt Colour"
+DIRT_MAP_SOCKET = "Dirt Map"
+DIRT_SOCKETS = (DIRT_STRENGTH_SOCKET, DIRT_COLOUR_SOCKET, DIRT_MAP_SOCKET)
+
 
 def _uppermost_parent(obj):
     """The object a part belongs to, when the character resolution could not name it: the top of its parent chain.
@@ -289,6 +316,21 @@ def _uppermost_parent(obj):
     while obj is not None and obj.parent is not None:
         obj = obj.parent
     return obj
+
+
+def _group_with_sockets(material, wanted):
+    """Every group node of a copy whose tree offers all of `wanted` as inputs, in tree order."""
+    found = []
+    tree = getattr(material, "node_tree", None)
+    if tree is None:
+        return found
+    for node in tree.nodes:
+        if node.type != 'GROUP' or node.node_tree is None:
+            continue
+        names = {socket.name for socket in node.inputs}
+        if all(name in names for name in wanted):
+            found.append(node)
+    return found
 
 
 def wet_stems(comment):
@@ -334,18 +376,123 @@ def bind_wet_maps(meshes, root):
             if not stems:
                 continue
             report["materials"] += 1
+            wired = _bind_wet_sockets(material, stems)
+            if wired:
+                # the library mixes them itself: one image node per map, feeding its own Colour sockets, and the
+                # strength comes from the settings row rather than from a property of ours
+                report["bound"] += wired
+                report["sockets"] = report.get("sockets", 0) + 1
+                continue
             for stem in stems:
                 outcome = _bind_one_wet(material, stem, root)
                 if outcome is True:
                     report["bound"] += 1
                 elif outcome is not None:
                     report["missing"].append("%s: %s" % (material.name, outcome))
-    if report["bound"] and WET_PROPERTY not in root:
+    # with the sockets in play the strength is a *settings row* on the sun and the root (see WET_SOCKETS), so a
+    # property of our own would sit beside it and mean the same thing under a different name
+    if report["bound"] and not report.get("sockets") and WET_PROPERTY not in root:
         root[WET_PROPERTY] = 0.0
         root.id_properties_ui(WET_PROPERTY).update(
             min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
             description="Rain: 0 is the dry maps, 1 the game's wet set (exported with PmxTextureVariants)")
     return report
+
+
+def _map_socket(group, candidates):
+    """The first of `candidates` the group offers as an input, or None."""
+    names = {socket.name for socket in group.inputs}
+    for name in candidates:
+        if name in names:
+            return group.inputs[name]
+    return None
+
+
+def _wet_socket_for(group, wet_stem):
+    """The socket a rain map belongs on: named after the dry map it replaces, or the library's one shared one."""
+    dry_stem = wet_stem[:-len("_wet")] if wet_stem.endswith("_wet") else wet_stem
+    for suffix, candidates in WET_SOCKETS_BY_SUFFIX.items():
+        if dry_stem.endswith(suffix):
+            return _map_socket(group, candidates)
+    return _map_socket(group, ("Wet Map",))
+
+
+def _texture_for(material, stem):
+    """An image node in the copy that samples `stem`.png with the map's own UV, or None if the file is not there."""
+    source = next((node for node in material.node_tree.nodes
+                   if node.type == 'TEX_IMAGE' and node.image), None)
+    if source is None:
+        return None
+    tree = material.node_tree
+    name = WET_NODE_PREFIX + "Map " + stem
+    existing = tree.nodes.get(name)
+    path = os.path.join(os.path.dirname(bpy.path.abspath(source.image.filepath)), stem + ".png")
+    if existing is not None:
+        return existing
+    if not os.path.exists(path):
+        return None
+    image = tree.nodes.new('ShaderNodeTexImage')
+    image.name = image.label = name
+    image.image = bpy.data.images.load(path, check_existing=True)
+    image.interpolation = source.interpolation
+    image.image.colorspace_settings.name = source.image.colorspace_settings.name
+    uv = next((link for link in tree.links
+               if link.to_node == source and link.to_socket.name == "Vector"), None)
+    if uv is not None:
+        tree.links.new(uv.from_socket, image.inputs["Vector"])
+    return image
+
+
+def _wet_socket_plan(material, stems):
+    """`[(stem, socket)]` for every rain map, or None when any one of them has nowhere to go.
+
+    The rain set replaces four different maps. A library that offers four sockets gets all four; one that offers a
+    single shared `Wet Map` socket can only take the first, and rather than link one map and silently drop three -
+    which would be a half-applied look nobody asked for - the whole material falls back to the injected chain.
+    """
+    if not stems:
+        return None
+    groups = [node for node in material.node_tree.nodes
+              if node.type == 'GROUP' and node.node_tree is not None
+              and _map_socket(node, (WET_STRENGTH_SOCKET,)) is not None]
+    if not groups:
+        return None
+    # sockets are deduped by their data path, not by identity: Blender hands out a fresh wrapper for the same
+    # socket on every attribute access, so `socket is entry[1]` is always False and four maps would pile onto one
+    # input (measured - the last link wins and the other three vanish).
+    plan = []
+    taken = set()
+    for stem in stems:
+        placed = None
+        for group in groups:
+            socket = _wet_socket_for(group, stem)
+            if socket is None:
+                continue
+            path = socket.path_from_id()
+            if socket.is_linked or path in taken:
+                continue
+            placed = (stem, socket)
+            taken.add(path)
+            break
+        if placed is None:
+            return None
+        plan.append(placed)
+    return plan
+
+
+def _bind_wet_sockets(material, stems):
+    """Feed the library's own rain sockets: how many maps were wired, or 0 when the material needs injection."""
+    plan = _wet_socket_plan(material, stems)
+    if not plan:
+        return 0
+    wired = 0
+    for stem, socket in plan:
+        image = _texture_for(material, stem)
+        if image is None:
+            return 0
+        material.node_tree.links.new(image.outputs["Color"], socket)
+        wired += 1
+    return wired
 
 
 def _bind_one_wet(material, wet_stem, root):
@@ -492,17 +639,41 @@ def bind_dirt_maps(meshes, root):
             if not stems:
                 continue
             report["materials"] += 1
+            if _bind_dirt_socket(material, stems[0]):
+                # as for rain: the group owns the maths (including how the three mask channels combine), the pass
+                # owns the file
+                report["bound"] += 1
+                report["sockets"] = report.get("sockets", 0) + 1
+                continue
             outcome = _bind_one_dirt(material, stems[0], root)
             if outcome is True:
                 report["bound"] += 1
             elif outcome is not None:
                 report["missing"].append("%s: %s" % (material.name, outcome))
-    if report["bound"] and DIRT_PROPERTY not in root:
+    if report["bound"] and not report.get("sockets") and DIRT_PROPERTY not in root:
         root[DIRT_PROPERTY] = 0.0
         root.id_properties_ui(DIRT_PROPERTY).update(
             min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
             description="Dirt: 0 is clean, 1 the game's dirt maps at full strength (exported with PmxTextureVariants)")
     return report
+
+
+def _bind_dirt_socket(material, dirt_stem):
+    """Feed the library's own `Dirt Map` socket with the packed mask. True when wired this way."""
+    groups = _group_with_sockets(material, (DIRT_STRENGTH_SOCKET, DIRT_MAP_SOCKET))
+    if not groups:
+        return False
+    image = _texture_for(material, dirt_stem)
+    if image is None:
+        return False
+    wired = False
+    for group in groups:
+        socket = _map_socket(group, (DIRT_MAP_SOCKET,))
+        if socket is None or socket.is_linked:
+            continue
+        material.node_tree.links.new(image.outputs["Color"], socket)
+        wired = True
+    return wired
 
 
 def _bind_one_dirt(material, dirt_stem, root):
@@ -1185,10 +1356,15 @@ class ApplyShader(bpy.types.Operator):
             # the property is created at 0 and nothing says so: a run that ends with the maps bound and the
             # model looking exactly as before reads as "it did not work" (measured - that is how the user read
             # it) unless the note says where the knob is and that it starts at the clean end
-            steps and steps.note("rain maps: %d bound across %d material(s) - the Wet property on %s starts at 0, "
-                                 "raise it for the rain look"
-                                 % (wet_report["bound"], wet_report["materials"],
-                                    wet_root.name if wet_root is not None else "the character root"))
+            if wet_report.get("sockets"):
+                steps and steps.note("rain maps: %d bound on the shader's own Wet Map socket - the Wet setting "
+                                     "drives them (panel, or the Uma Sun for every uma)"
+                                     % wet_report["bound"])
+            else:
+                steps and steps.note("rain maps: %d bound across %d material(s) - the Wet property on %s starts at "
+                                     "0, raise it for the rain look"
+                                     % (wet_report["bound"], wet_report["materials"],
+                                        wet_root.name if wet_root is not None else "the character root"))
         for note in wet_report["missing"]:
             print(f"[uma_addon] wet map not bound: {note}")
 
@@ -1198,10 +1374,15 @@ class ApplyShader(bpy.types.Operator):
         dirt_report = bind_dirt_maps(character_meshes, wet_root) if wet_root is not None else \
             {"materials": 0, "bound": 0, "missing": [], "notes": []}
         if dirt_report["bound"]:
-            steps and steps.note("dirt maps: %d overlay(s) across %d material(s) - the Dirt property on %s starts "
-                                 "at 0, raise it for the dirty look"
-                                 % (dirt_report["bound"], dirt_report["materials"],
-                                    wet_root.name if wet_root is not None else "the character root"))
+            if dirt_report.get("sockets"):
+                steps and steps.note("dirt maps: %d bound on the shader's own Dirt Map socket - the Dirt setting "
+                                     "drives them (panel, or the Uma Sun for every uma)"
+                                     % dirt_report["bound"])
+            else:
+                steps and steps.note("dirt maps: %d overlay(s) across %d material(s) - the Dirt property on %s "
+                                     "starts at 0, raise it for the dirty look"
+                                     % (dirt_report["bound"], dirt_report["materials"],
+                                        wet_root.name if wet_root is not None else "the character root"))
         for note in dirt_report["missing"]:
             print(f"[uma_addon] dirt map not bound: {note}")
 
