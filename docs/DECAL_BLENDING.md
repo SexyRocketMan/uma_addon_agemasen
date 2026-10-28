@@ -93,13 +93,38 @@ decal layer wants, because its alpha is 1 inside the geometry and it emits the m
 
 ### Limits worth accepting up front
 
-* The compositor applies to **renders** (F12), not to the viewport or Material Preview. A user who judges the
-  look in the viewport will still see the white sheet; the render is what is right.
+* The result shows in the **Rendered** viewport and in F12 renders, because both run the compositor - so this
+  is not a render-only feature and can be judged while working. Material Preview does not run the
+  compositor and still shows the white sheet, which is worth saying in the checkbox's tooltip.
 * It is per **scene**, so the tree has to coexist with whatever compositing the user already has.
 * Splitting the mesh is a structural change to the imported model; the add-on already does the same for the face
   (`FaceNormals.split_face_into_object`), so there is a precedent and a pattern to copy.
 * If a future character ships an *additive* decal, the same tree handles it: the second Mix node's mode is the
   only thing that changes. Today nothing else needs it.
+
+### Why a shader trick cannot avoid the object split
+
+The obvious hope is that a material can route itself to a compositor layer, so the decal never has to become its
+own object. Checked, and the hope does not survive contact with what a multiply needs:
+
+* **AOVs** (`ShaderNodeOutputAOV`) are the closest thing: a shader writing a named pass that the compositor
+  reads off the Render Layers node. But `Scene.aovs` does not exist in 5.2's EEVEE - AOVs are a Cycles feature -
+  and even where they exist they carry the *decal's* colour and mask, not the face underneath it.
+* **Material Index + `ID Mask`**, or **Cryptomatte (material mode)**, give a matte for the decal material. Also
+  only a mask.
+* **UV pass + `MapUV`** can sample the cheek map in screen space, which is a real compositor-decal technique and
+  would replace the decal's own emission as the source of its colour. Still only the decal side.
+* **Holdout** in the decal makes the render transparent there, which destroys the face colour instead of
+  preserving it.
+
+The reason none of them helps is not a limitation of any one node: a multiply has **two operands**, and one of
+them is the shaded face *without* the decal. In Unity the blend hardware has that operand for free. In a
+compositor it has to be rendered, and the only way to render "the character without those faces" is to be able
+to exclude them - which a view layer can only do per object. Hence the split: it is not an implementation
+shortcut, it is what makes the second operand exist.
+
+(The one alternative is rendering the character twice into two layers with the decal hidden the second time,
+which is the same work plus a second render.)
 
 ## Recommendation
 
