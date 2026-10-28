@@ -165,6 +165,41 @@ the injected chain for everything, which is what the shipped `umashader-0.2.6` a
 **When the socket route is taken, no `Wet`/`Dirt` property of ours is created** - the value lives in the settings
 row the panel writes (on the sun, overridden per uma), so the two mechanisms never fight over the same number.
 
+### Adding the sockets to the master (the recipe, with measured coordinates)
+
+The group is `Uma Shader` in `operators/shaders/Umashaders-0.2.6.blend`. To add an interface socket: enter the
+group (select its Group node in a master material of `Icosphere of Materials Collection`, Tab), then
+**N panel → Group → Inputs → +**. A socket added there appears as an input pin on the Group node of *every* material
+copy at once, which is the whole point - the mixing is written once.
+
+| what to add | type | default |
+| --- | --- | --- |
+| `Wet Diffuse Texture`, `Wet Shaded Texture`, `Wet Base Texture`, `Wet Ctrl Texture` | Color | black |
+| `Wet` | Float | 0 |
+| `Dirt Map` | Color | black (black = no dirt) |
+| `Dirt` | Float | 0 |
+| `Dirt Colour` | Color | (0.42, 0.35, 0.30, 1) |
+
+Where each existing map input is *consumed* - measured on the shipped group, walking through its reroutes, which is
+the only way to find these in a 225-node graph with 138 reroutes and 12 Group Input nodes:
+
+| group input | consumed by | what to insert before it |
+| --- | --- | --- |
+| `Diffuse Texture` | `Mix.011` input **A** (B is `Diffuse Color`) | a Mix (Color) with A = `Diffuse Texture`, B = `Wet Diffuse Texture`, Factor = `Wet` |
+| `Shaded Texture` | `Mix.010` input **A** (B is `Shaded Color`) | the same, for the shaded pair |
+| `Base Texture` | `Separate Color` (its `.Color`) and a nested `Group` | a wet mix on the colour before the split |
+| `Ctrl Texture` | `Separate Color.001` | as above |
+
+For dirt, the pair to hang it on is the same two mixes: their results feed `Hue/Saturation/Value.001` (diffuse) and
+`Hue/Saturation/Value` (shaded), so putting the dirt mix between the mix and the hue/saturation node applies it to
+the colour *before* intensity and saturation, which is how the game's `_DirtTex` reads. The coverage needs three
+nodes: `Separate Color` on `Dirt Map`, two `Math (MAXIMUM)` for the largest channel, `Math (MULTIPLY)` by `Dirt`,
+then `Mix (MIX)` from the colour toward `Dirt Colour` by that factor.
+
+Nothing else needs to change: the passes create one image node per rain/dirt file (with the dry map's UV,
+interpolation and colour space), link it into whichever of the accepted socket names the group offers, and fill the
+rest with the dry map.
+
 
 
 `MorphDrivers.report_compat()` / `report_compat_lines()` answer "can this add-on read this file, and what did it
