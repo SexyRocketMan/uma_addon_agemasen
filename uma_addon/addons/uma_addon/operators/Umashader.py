@@ -366,6 +366,146 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
     return report
 
 
+# --- optional: the rain maps ---------------------------------------------------------------------------
+#
+#: The property the wet set is driven by, on the character's root: 0 is the dry maps the material is shaded
+#: with, 1 is the rain set. A property rather than a swap so it can be animated or dialled, which is the whole
+#: point of exporting the maps instead of baking a look.
+WET_PROPERTY = "Wet"
+
+#: Marks the nodes this pass creates, so a second Shading run finds them instead of adding another pair.
+WET_NODE_PREFIX = "UMA Wet "
+
+
+def _uppermost_parent(obj):
+    """The object a part belongs to, when the character resolution could not name it: the top of its parent chain.
+
+    The property the rain maps are driven by lives on that object (MorphDrivers puts its own on the same one),
+    so this only has to be the same answer, not a clever one.
+    """
+    while obj is not None and obj.parent is not None:
+        obj = obj.parent
+    return obj
+
+
+def wet_stems(comment):
+    """The dry maps a material's `wet=` tokens replace, as file stems.
+
+    The exporter names the rain map after the dry one it replaces (`tex_bdy1001_00_diff` ->
+    `..._diff_wet`), so the pairing needs no table: strip the suffix and that is the map to mix against.
+    """
+    stems = []
+    for token in (comment or "").split():
+        if not token.startswith("wet="):
+            continue
+        for name in token[len("wet="):].split(","):
+            name = name.strip()
+            if name.endswith("_wet") and name not in stems:
+                stems.append(name)
+    return stems
+
+
+def bind_wet_maps(meshes, root):
+    """Give a material's maps their rain twin, mixed in by `root["Wet"]`.
+
+    The exporter writes the game's rain set beside the dry maps and names them per material with a `wet=`
+    token, because a pmx material has one texture slot. Here each named file is loaded as a second image and
+    mixed over the map it replaces, with one driver per map reading a single property on the character - so
+    the look is a value the user can dial or animate, in Blender, without re-exporting.
+
+    Read from the tokens rather than guessed from names: a map is only replaced when the comment says a wet
+    file exists for it, and a token whose dry map is not bound on this material is reported rather than
+    silently skipped (the tail's `area` map is one: the manifest binds diff/ctrl/shad_c/base/emi, so an area
+    wet map has nothing to mix against).
+
+    Idempotent: the nodes are named by the map they replace, so a second run adopts them instead of stacking.
+    """
+    report = {"materials": 0, "bound": 0, "missing": [], "notes": []}
+    for mesh in meshes:
+        for slot in mesh.material_slots:
+            material = slot.material
+            if material is None or material.node_tree is None:
+                continue
+            comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
+            stems = wet_stems(comment)
+            if not stems:
+                continue
+            report["materials"] += 1
+            for stem in stems:
+                outcome = _bind_one_wet(material, stem, root)
+                if outcome is True:
+                    report["bound"] += 1
+                elif outcome is not None:
+                    report["missing"].append("%s: %s" % (material.name, outcome))
+    if report["bound"] and WET_PROPERTY not in root:
+        root[WET_PROPERTY] = 0.0
+        root.id_properties_ui(WET_PROPERTY).update(
+            min=0.0, max=1.0, soft_min=0.0, soft_max=1.0,
+            description="Rain: 0 is the dry maps, 1 the game's wet set (exported with PmxTextureVariants)")
+    return report
+
+
+def _bind_one_wet(material, wet_stem, root):
+    """One map's rain twin. True when wired, None when already wired, a string when it could not be."""
+    dry_stem = wet_stem[:-len("_wet")]
+    tree = material.node_tree
+    dry = next((node for node in tree.nodes
+                if node.type == 'TEX_IMAGE' and node.image
+                and os.path.splitext(os.path.basename(node.image.filepath))[0] == dry_stem), None)
+    if dry is None:
+        return "%s is not bound on this material" % dry_stem
+
+    wet_name = WET_NODE_PREFIX + dry_stem
+    mix_name = WET_NODE_PREFIX + "Mix " + dry_stem
+    if tree.nodes.get(mix_name) is not None:
+        return None
+
+    path = os.path.join(os.path.dirname(bpy.path.abspath(dry.image.filepath)), wet_stem + ".png")
+    if not os.path.exists(path):
+        return "%s is named by the token but not beside the model" % (wet_stem + ".png")
+
+    wet = tree.nodes.new('ShaderNodeTexImage')
+    wet.name = wet.label = wet_name
+    wet.image = bpy.data.images.load(path, check_existing=True)
+    wet.interpolation = dry.interpolation
+    wet.image.colorspace_settings.name = dry.image.colorspace_settings.name
+    uv = next((link for link in tree.links
+               if link.to_node == dry and link.to_socket.name == "Vector"), None)
+    if uv is not None:
+        tree.links.new(uv.from_socket, wet.inputs["Vector"])
+
+    # ShaderNodeMix carries sockets for every data type at once, so they are picked by type rather than by
+    # index (index 0 is the float factor; the RGBA pair is not where it looks).
+    mix = tree.nodes.new('ShaderNodeMix')
+    mix.name = mix.label = mix_name
+    mix.data_type = 'RGBA'
+    mix.blend_type = 'MIX'
+    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
+    tree.links.new(dry.outputs["Color"], colours[0])
+    tree.links.new(wet.outputs["Color"], colours[1])
+    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
+
+    # everything the dry map fed now comes from the mix, so the wet set replaces it rather than sitting beside it.
+    # The target socket is taken before the link is removed: a removed NodeLink's sockets cannot be read.
+    for link in list(tree.links):
+        if link.from_node == dry and link.from_socket.name == "Color" and link.to_node != mix:
+            target = link.to_socket
+            tree.links.remove(link)
+            tree.links.new(result, target)
+
+    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
+    driver = factor.driver_add("default_value").driver
+    driver.type = "SCRIPTED"
+    variable = driver.variables.new()
+    variable.name = "wet"
+    variable.type = "SINGLE_PROP"
+    variable.targets[0].id_type = 'OBJECT'
+    variable.targets[0].id = root
+    variable.targets[0].data_path = '["%s"]' % WET_PROPERTY
+    driver.expression = "wet"
+    return True
+
+
 # --- optional: contain the outline ---------------------------------------------------------------------
 #
 # Off by default, so shading behaves exactly as upstream unless it is switched on. What it is for:
@@ -820,9 +960,10 @@ class ApplyShader(bpy.types.Operator):
         # which is the "half shaded" report. `character_objects` is the shader control's own resolution, so both
         # features agree on what "the character" is.
         character_meshes = []
+        character_root = None
         if character_objects is not None:
             try:
-                _root, found = character_objects(context)
+                character_root, found = character_objects(context)
                 character_meshes = [mesh for mesh in found if mesh is not None]
             except Exception:  # noqa: BLE001 - never take the shading run down over this
                 character_meshes = []
@@ -898,6 +1039,11 @@ class ApplyShader(bpy.types.Operator):
                 # `material_copies_check.py`). Re-running Shading is now idempotent: same material object, same name,
                 # no orphans. The tag is `uma_shader_source`, set below and on every copy this add-on makes.
                 old_mat_name = old_mat.name
+                # The pmx comment has to survive the copy: it is what every token reader looks at - the rain
+                # maps' wet=, the tear scroll's scroll=, the advanced morphs' morph= - and a shaded copy
+                # that drops it blinds all of them (measured: the rain pass found no material carrying wet=).
+                # Read before the copy because the old material is removed below when it had no other user.
+                old_comment = getattr(getattr(old_mat, "mmd_material", None), "comment", "") or ""
                 reused = old_mat.get(ShaderManifest.SOURCE_PROPERTY) == manifest["id"]
                 if reused:
                     new_mat = old_mat
@@ -916,6 +1062,11 @@ class ApplyShader(bpy.types.Operator):
                 # on the reuse path as well, so a copy shaded before the tag existed picks it up on its next run
                 # instead of having to be re-shaded from scratch.
                 new_mat[ShaderManifest.ROLE_PROPERTY] = role
+                if old_comment:
+                    try:
+                        new_mat.mmd_material.comment = old_comment
+                    except AttributeError:
+                        pass
                 # A name that says what the material is for: the model's own name plus the part this run matched it
                 # as (`bdy`, `hair`, `face`, ...). Derived rather than allocated, so it stops moving - and stripped
                 # of a suffix this same run already added, or a third Shading run would read `mtl_x [hair] [hair]`.
@@ -949,6 +1100,17 @@ class ApplyShader(bpy.types.Operator):
                                     decal_report["multiply"]))
         for note in decal_report["notes"]:
             print(f"[uma_addon] {note}")
+
+        # The rain maps, after the decal copies exist so every material has its nodes. Driven by one property
+        # per character (see bind_wet_maps), and gated on the tokens: no wet= means nothing to bind.
+        wet_root = character_root or _uppermost_parent(obj)
+        wet_report = bind_wet_maps(character_meshes, wet_root) if wet_root is not None else \
+            {"materials": 0, "bound": 0, "missing": [], "notes": []}
+        if wet_report["bound"]:
+            steps and steps.note("rain maps: %d bound across %d material(s)"
+                                 % (wet_report["bound"], wet_report["materials"]))
+        for note in wet_report["missing"]:
+            print(f"[uma_addon] wet map not bound: {note}")
 
         # **Every** material says what it is, not only the ones this run shapes. A part carries its part id
         # (`[face]`, `[hair]`), a decal carries `[decal]`, and anything the manifest has no rule for - the sub-parts
