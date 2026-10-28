@@ -622,11 +622,17 @@ DIRT_PROPERTY = "Dirt"
 #: Marks the nodes this pass creates, so a second Shading run adopts them instead of stacking a second overlay.
 DIRT_NODE_PREFIX = "UMA Dirt "
 
-#: What a dirty pixel turns toward. The game's own tint is **unmeasured**: it would be `_GlobalDirtColor`, which
-#: the viewer ships as (0,0,0,0) with `_DirtRate` at 0,0,0 and never binds `_DirtTex` at all - so nothing here can
-#: be read off a render. This value is a dusty brown that reads as dirt over skin and cloth, and it lives on the
-#: mix node for the user to change.
-DIRT_COLOUR = (0.42, 0.35, 0.30, 1.0)
+#: The tint dirt multiplies into the colour. The game's own is **unmeasured**: it would be `_GlobalDirtColor`,
+#: which the viewer ships as (0,0,0,0) with `_DirtRate` at 0,0,0 and never binds `_DirtTex` at all - so nothing
+#: here can be read off a render. This value is a dusty grey-brown, gentle on purpose: a *multiply* by it only
+#: takes the colour down a little, so the coarse mask cannot read as a blotch.
+#:
+#: Chosen as a multiply rather than as a flat mix toward the colour, and that is a correction rather than a taste:
+#: mixing *toward* a colour paints the mask's shape in that colour, so a user who lightened the tint got a
+#: white-washed model with visible mask edges instead of dirt (measured - that is exactly what came back from the
+#: first version). A multiply makes the tint mean "how dark dirt is": white is no dirt at all, black is full
+#: blackout, and every value between is a wash over the existing colour rather than a replacement for it.
+DIRT_COLOUR = (0.72, 0.66, 0.60, 1.0)
 
 #: The map a material's dirt overlay goes over: its base colour one. A `dirt=` token names one file per material
 #: rather than one per map, so there is no stem to pair with and the overlay is material-wide.
@@ -670,7 +676,7 @@ def bind_dirt_maps(meshes, root):
     contributes 0.21 of its strength through luminance and dilutes a face map whose marks are red and green,
     while `max` takes the union of coverage, which is what "dirty where any layer says so" means:
 
-        colour_out = mix(colour_dry, Dirt Colour, max(dirt.r, dirt.g, dirt.b) * Dirt)
+        colour_out = colour_dry * lerp(1, Dirt tint, max(dirt.r, dirt.g, dirt.b) * Dirt)
 
     Which channel is what the game loads it for is **not known**: the shader's interface says the map arrives
     through `_DirtTex` and is weighted by a per-material `_DirtRate` *Vector4*, a per-material `_DirtScale`
@@ -791,10 +797,12 @@ def _bind_one_dirt(material, dirt_stem, root):
     variable.targets[0].data_path = '["%s"]' % DIRT_PROPERTY
     driver.expression = "dirt"
 
+    # MULTIPLY, not MIX: `A*(1-f) + (A*B)*f` is `A * lerp(1, tint, f)`, i.e. the dirt tint darkens the colour
+    # rather than replacing it, so a light tint is a light wash instead of a white model with mask-shaped edges.
     mix = tree.nodes.new('ShaderNodeMix')
     mix.name = mix.label = DIRT_NODE_PREFIX + "Mix " + material.name
     mix.data_type = 'RGBA'
-    mix.blend_type = 'MIX'
+    mix.blend_type = 'MULTIPLY'
     colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
     tree.links.new(target.outputs["Color"], colours[0])
     colours[1].default_value = DIRT_COLOUR

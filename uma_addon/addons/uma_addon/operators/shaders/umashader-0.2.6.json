@@ -620,46 +620,6 @@
         1.0
       ],
       "description": "Colour multiplied into every decal's map. White leaves the art alone; dimming it pulls the whole set back without touching their alpha"
-    },
-    {
-      "key": "uma_shader_wet",
-      "input": "Wet",
-      "name": "Rain",
-      "section": "Wet & Dirt",
-      "kind": "number",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "0 is the dry maps, 1 the game's rain set. The rain maps are exported beside the dry ones (texture variants) and bound by the Shading run; this dials them, and the Uma Sun's value applies to every uma in the scene."
-    },
-    {
-      "key": "uma_shader_dirt",
-      "input": "Dirt",
-      "name": "Dirt",
-      "section": "Wet & Dirt",
-      "kind": "number",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "0 is clean, 1 the game's dirt maps at full strength. The dirt map is three independent masks in RGB (the face's blue channel is empty), so the shader takes their maximum as coverage rather than a luminance weighting."
-    },
-    {
-      "key": "uma_shader_dirt_colour",
-      "input": "Dirt Colour",
-      "name": "Dirt colour",
-      "section": "Wet & Dirt",
-      "kind": "colour",
-      "default": [
-        0.42,
-        0.35,
-        0.3,
-        1.0
-      ],
-      "description": "What a dirty pixel turns toward. The game's own tint is not recoverable: `_GlobalDirtColor` and `_DirtRate` ship zeroed, `_DirtTex` is never bound, and CharaShaderEffectData's dirt index has no application in the decompile - so this is a look, not a reconstruction."
     }
   ]
 }
