@@ -580,8 +580,14 @@ def _bind_wet_sockets(material, stems):
 #: library: created on demand, shared by every copy that needs them, and named by the add-on so a second run finds
 #: them instead of making another. That is what keeps a copy down to a group node and its image nodes instead of a
 #: chain per material, without editing a library graph that every other author would then have to understand.
-WET_GROUP = "UMA Wet"
+WET_GROUP = "Dry/Wet"
 DIRT_GROUP = "UMA Dirt"
+
+#: The shipped library's side of the dirt overlay: the pass hands it the packed mask and the settings rows drive
+#: the amount and the tint. These are the sockets `Umashaders-0.2.6.blend` now carries.
+DIRT_GROUP_SOCKET = "Dirt Map"
+DIRT_AMOUNT_SOCKET = "Dirt"
+DIRT_TINT_SOCKET = "Dirt Tint"
 
 
 def _interface_name(socket):
@@ -632,16 +638,16 @@ def weather_group(kind):
             group.links.new(group_input.outputs["Dry"], colours[0])
             group.links.new(group_input.outputs["Wet"], colours[1])
             factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-            group.links.new(group_input.outputs["Amount"], factor)
+            group.links.new(group_input.outputs["Mix"], factor)
             result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
             group.links.new(result, group_output.inputs["Color"])
 
         return _make_group(WET_GROUP, (("Dry", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
                                        ("Wet", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                       ("Amount", 'NodeSocketFloat', 0.0)), build)
+                                       ("Mix", 'NodeSocketFloat', 0.0)), build)
 
     def build(group, group_input, group_output):
-        # the three masks' maximum is the coverage, then a MULTIPLY mix so the tint darkens rather than replaces
+        # kept for libraries without the dirt sockets; the shipped one has them and takes the mask directly
         split = group.nodes.new('ShaderNodeSeparateColor')
         split.location = (-400.0, -200.0)
         group.links.new(group_input.outputs["Map"], split.inputs["Color"])
@@ -677,6 +683,14 @@ def weather_group(kind):
                                     ("Map", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
                                     ("Amount", 'NodeSocketFloat', 0.0),
                                     ("Tint", 'NodeSocketColor', DIRT_COLOUR)), build)
+
+
+def _drop_old_dirt_group(material):
+    """Remove the copy-side dirt group an earlier build put in, once the library does the work."""
+    for node in [node for node in material.node_tree.nodes
+                 if node.type == 'GROUP' and node.node_tree is not None
+                 and node.node_tree.name == DIRT_GROUP]:
+        material.node_tree.nodes.remove(node)
 
 
 def _weather_node(material, group, node_name, unique=False):
@@ -754,10 +768,10 @@ def _bind_one_wet(material, wet_stem, root):
         tree.links.new(uv.from_socket, wet.inputs["Vector"])
 
     # one group node per *map* (the rain files replace different maps), all taking their Amount from one Value node
-    weather = _weather_node(material, weather_group("wet"), "UMA Wet", unique=True)
+    weather = _weather_node(material, weather_group("wet"), "Dry/Wet", unique=True)
     _feed(material, weather, "Dry", dry.outputs["Color"])
     _feed(material, weather, "Wet", wet.outputs["Color"])
-    tree.links.new(_wet_amount_node(tree).outputs["Value"], _value_socket(weather, "Amount"))
+    tree.links.new(_wet_amount_node(tree).outputs["Value"], _value_socket(weather, "Mix"))
     _take_over(material, weather, dry)
     return True
 
@@ -854,6 +868,9 @@ def bind_dirt_maps(meshes, root):
             outcome = _bind_one_dirt(material, stems[0], root)
             if outcome is True:
                 report["bound"] += 1
+            elif outcome == "library":
+                report["bound"] += 1
+                report["library"] = report.get("library", 0) + 1
             elif outcome is not None:
                 report["missing"].append("%s: %s" % (material.name, outcome))
     return report
@@ -899,6 +916,22 @@ def _bind_one_dirt(material, dirt_stem, root):
                if link.to_node == target and link.to_socket.name == "Vector"), None)
     if uv is not None:
         tree.links.new(uv.from_socket, dirt.inputs["Vector"])
+
+    # The shipped library carries the dirt maths itself, on both colour chains and after its inputs - which is
+    # what makes dirt visible on the shaded side too, and what stops the rain maps from overriding it. Hand it the
+    # mask and stop there; a library without those sockets gets the copy-side chain below.
+    library = [node for node in tree.nodes
+               if node.type == 'GROUP' and node.node_tree is not None
+               and _map_socket(node, (DIRT_AMOUNT_SOCKET,)) is not None
+               and _map_socket(node, (DIRT_GROUP_SOCKET,)) is not None]
+    if library:
+        for node in library:
+            socket = _map_socket(node, (DIRT_GROUP_SOCKET,))
+            for link in list(socket.links):
+                tree.links.remove(link)
+            tree.links.new(dirt.outputs["Color"], socket)
+        _drop_old_dirt_group(material)
+        return "library"
 
     weather = _weather_node(material, weather_group("dirt"), "UMA Dirt")
     _feed(material, weather, "Colour", target.outputs["Color"])

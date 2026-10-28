@@ -123,60 +123,65 @@ import over a missing variant map.
 
 ## Where the weather maths lives
 
-The maths is **two node-group datablocks created by the Shading run**, not nodes in the material copies and not an
-edit to the shipped library:
+Two different places, because the two looks have different problems to solve:
 
-| datablock | inputs | output |
+| look | where | why |
 | --- | --- | --- |
-| `UMA Wet` | `Dry` (Color), `Wet` (Color), `Amount` (Float) | `Color` - `mix(dry, wet, amount)` |
-| `UMA Dirt` | `Colour` (Color), `Map` (Color), `Amount` (Float), `Tint` (Color) | `Color` - `colour * lerp(1, tint, max(r,g,b of map) * amount)` |
+| rain | **outside** the shader group, in a `Dry/Wet` group the run creates per file | it *replaces* individual dry maps, so it belongs where those maps are fed - and one group of three inputs (`Dry`, `Wet`, `Mix`) documents itself better than a chain of nodes per map |
+| dirt | **inside** the shipped `Uma Shader` group | it has to land after the group's own colour work, on *both* colour chains, or it is invisible where the shaded side draws and the rain maps overwrite it |
 
-The rain files replace *different* dry maps, so each map gets its own `UMA Wet` node; the dirt set is one overlay per
-material, so it gets one `UMA Dirt`. What a copy therefore carries is **one image node and one group node per map**
-- measured on 1001: the body 5 + 5 (four rain maps and the dirt one), the face 3 + 3, the hair and tail 2 + 2, for a
-total of 31 nodes on the body's material against ~21 before the feature. Earlier builds put the same maths in the
-copies as loose nodes (61 nodes' worth of mixes, maths and knobs); this is the same result with the arithmetic
-written once per file.
-
-Both groups are created on first use, are found by name on later runs, and are plain datablocks in the user's own
-file - so nothing outside it changes and nothing of the shipped `Uma Shader` group (225 nodes) is touched.
-
-**The knobs are the groups' inputs**, addressed by the manifest rows for the `default` role (body, face, hair, tail):
+**The rain side.** `Dry/Wet` is one node-group datablock (`Dry`, `Wet` (Color), `Mix` (Float) -> `Color`) created on
+first use and shared by every copy. Each rain map gets one image node and one `Dry/Wet` node, all of them taking
+their `Mix` from one `UMA Wet Amount` node per material, which is the single thing the settings row addresses:
 
 ```json
-{"key": "uma_shader_wet",         "target": {"node": "UMA Wet Amount", "socket": "Value"}}
-{"key": "uma_shader_dirt",        "target": {"node": "UMA Dirt",       "socket": "Amount"}}
-{"key": "uma_shader_dirt_colour", "target": {"node": "UMA Dirt",       "socket": "Tint"}}
+{"key": "uma_shader_wet", "target": {"node": "UMA Wet Amount", "socket": "Value"}}
 ```
 
-`UMA Wet Amount` is the one `Value` node every `UMA Wet` group node in a material takes its Amount from, which is
-what makes a single row drive all of a material's rain maps. Measured on a shaded 1001: 60 drivers on the weather
-nodes, and `uma_shader_wet` / `uma_shader_dirt` / `uma_shader_dirt_colour` on both the sun and the character root
-(the root left at -1, the control's "inherit the global" value).
+**The dirt side.** `Umashaders-0.2.6.blend` now carries three inputs - `Dirt Map` (Color), `Dirt` (Float),
+`Dirt Tint` (Color) - and the maths inside the group:
 
-**The dirt tint means "how dark dirt is".** It is multiplied in, so white is no dirt at all, black is a blackout and
-anything between is a wash over the existing colour. That is a correction to the first version, which mixed *toward*
-the colour and so painted the mask's shape in it - lightening the tint produced a white-washed model with visible
-mask edges instead of dirt.
+| node | what it does |
+| --- | --- |
+| `UMA Dirt Channels`, `UMA Dirt Coverage R G`, `UMA Dirt Coverage RGB` | `max(r, g, b)` of the packed mask - the three channels are independent masks, and the face's blue is empty |
+| `UMA Dirt Amount` | that times `Dirt`, clamped |
+| `UMA Dirt Diffuse`, `UMA Dirt Shaded` | a **MULTIPLY** mix on both colour chains, after `Mix.011` and `Mix.010` respectively, so the colour is dirtied before the hue/saturation stage and *both* the lit and the shaded side carry it |
 
-**A re-run repairs an older scene.** The per-material chains an earlier build injected are removed by name before the
-shared groups are wired, so a re-shade replaces them instead of doubling the look.
+All of it sits in one frame (`UMA Dirt Frame`) so it reads as one block in the graph, and it is the only thing the
+shipped library gained (232 nodes, 31 inputs, up from 225/27). The run hands `Dirt Map` the mask file and stops;
+the two settings rows address the sockets directly:
 
-Verified through the settings properties, rendering 1001_00 at each setting:
+```json
+{"key": "uma_shader_dirt",        "input": "Dirt"}
+{"key": "uma_shader_dirt_colour", "input": "Dirt Tint"}
+```
+
+**Two defects that decided this split**, both reported from a render:
+
+* *"dirt only appears on diffuse regions, not shaded ones"* - it was applied to the dry albedo map, which feeds the
+  diffuse chain only. The shaded colour comes from a different map, so nothing reached it. Inside the group, after
+  both chains, it covers both.
+* *"the wet textures override the dirt"* - the rain mix replaced the dry map upstream of the dirt, so the dirt was
+  overwritten. Dirt now runs after the group's inputs, i.e. downstream of whatever the rain group produced.
+
+**The tint means "how dark dirt is".** It is multiplied in, so white is no dirt at all, black is a blackout and
+anything between is a wash over the existing colour - a correction to the first version, which mixed *toward* the
+colour and painted the mask's shape in it. Measured through the settings properties on 1001_00:
 
 | setting | result |
 | --- | --- |
 | defaults (`Rain` 0, `Dirt` 0) | **0 of 26,354 opaque pixels differ** from the pre-feature baseline |
+| `Dirt` 1 | 56.5% of pixels differ; mean colour -0.018, 90% of pixels move less than 0.052 |
+| `Dirt` 1 *with* `Rain` 1 | 57.0% of pixels differ from the rain-only render - dirt is no longer hidden |
 | `Rain` 1 | 82.7% of pixels differ, biggest channel delta 0.443 |
-| `Dirt` 1 | 59.5% differ, biggest delta 0.102 |
-| `Dirt` 1 with the tint set to white | **0 of 26,354 differ** |
 
-Two smaller corrections ride along, both from the same report:
+**Colour inheritance is all-or-nothing.** The drivers used to apply `local if local >= 0 else glob` per channel, so a
+colour half-edited in a picker resolved channel by channel - some from the override, some from the global - which
+read as the model jumping to a fried white and as the picker's value slider doing nothing. Channel 0 is now the flag
+for all four channels, and colour properties carry a real 0..1 range.
 
-* **a colour row's inheritance is all-or-nothing.** The drivers used to apply `local if local >= 0 else glob` per
-  channel, so a colour half-edited in a picker resolved channel by channel - some from the override, some from the
-  global - which read as the model jumping to a fried white and as the picker's value slider doing nothing. Channel 0
-  is now the flag for all four, and colour properties carry a real 0..1 range.
+**A re-run repairs an older scene**: the per-material chains earlier builds injected are removed by name, and the
+copy-side dirt group is dropped once the library does the work.
 
 ## Verifying a file, from the export repository
 

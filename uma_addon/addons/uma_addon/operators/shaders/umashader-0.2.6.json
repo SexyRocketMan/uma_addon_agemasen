@@ -640,11 +640,6 @@
     },
     {
       "key": "uma_shader_dirt",
-      "material": "default",
-      "target": {
-        "node": "UMA Dirt",
-        "socket": "Amount"
-      },
       "name": "Dirt",
       "section": "Wet & Dirt",
       "kind": "number",
@@ -653,15 +648,11 @@
       "max": 1.0,
       "soft_min": 0.0,
       "soft_max": 1.0,
-      "description": "0 is clean, 1 the game's dirt maps at full strength. The dirt map is three independent masks in RGB (the face's blue channel is empty), so the run takes their maximum as coverage."
+      "description": "0 is clean, 1 the game's dirt maps at full strength. The dirt map is three independent masks in RGB (the face's blue channel is empty), so the run takes their maximum as coverage.",
+      "input": "Dirt"
     },
     {
       "key": "uma_shader_dirt_colour",
-      "material": "default",
-      "target": {
-        "node": "UMA Dirt",
-        "socket": "Tint"
-      },
       "name": "Dirt colour",
       "section": "Wet & Dirt",
       "kind": "colour",
@@ -671,7 +662,8 @@
         0.6,
         1.0
       ],
-      "description": "The tint dirt multiplies into the colour, so it means how dark dirt is: white is no dirt at all, black is a blackout, and anything between is a wash over the existing colour. The game's own value is not recoverable (`_GlobalDirtColor` ships as zero and `_DirtTex` is never bound)."
+      "description": "The tint dirt multiplies into the colour, so it means how dark dirt is: white is no dirt at all, black is a blackout, and anything between is a wash over the existing colour. The game's own value is not recoverable (`_GlobalDirtColor` ships as zero and `_DirtTex` is never bound).",
+      "input": "Dirt Tint"
     }
   ]
 }
