@@ -165,93 +165,48 @@ the injected chain for everything, which is what the shipped `umashader-0.2.6` a
 **When the socket route is taken, no `Wet`/`Dirt` property of ours is created** - the value lives in the settings
 row the panel writes (on the sun, overridden per uma), so the two mechanisms never fight over the same number.
 
-### Adding the sockets to the master (the recipe, with measured coordinates)
+### The sockets are in the shipped master, as of 2.35.3
 
-The group is `Uma Shader` in `operators/shaders/Umashaders-0.2.6.blend`. To add an interface socket: enter the
-group (select its Group node in a master material of `Icosphere of Materials Collection`, Tab), then
-**N panel → Group → Inputs → +**. A socket added there appears as an input pin on the Group node of *every* material
-copy at once, which is the whole point - the mixing is written once.
+`Umashaders-0.2.6.blend` now carries the interface and the maths, so a Shading run takes the socket route on it
+without anything else being done. What was added, all inside the `Uma Shader` group:
 
-| what to add | type | default |
+| new interface socket | type | default |
 | --- | --- | --- |
 | `Wet Diffuse Texture`, `Wet Shaded Texture`, `Wet Base Texture`, `Wet Ctrl Texture` | Color | black |
 | `Wet` | Float | 0 |
-| `Dirt Map` | Color | black (black = no dirt) |
+| `Dirt Map` | Color | black (= no dirt) |
 | `Dirt` | Float | 0 |
 | `Dirt Colour` | Color | (0.42, 0.35, 0.30, 1) |
 
-Where each existing map input is *consumed* - measured on the shipped group, walking through its reroutes, which is
-the only way to find these in a 225-node graph with 138 reroutes and 12 Group Input nodes:
-
-| group input | consumed by | what to insert before it |
+| new node | what it does | fed by |
 | --- | --- | --- |
-| `Diffuse Texture` | `Mix.011` input **A** (B is `Diffuse Color`) | a Mix (Color) with A = `Diffuse Texture`, B = `Wet Diffuse Texture`, Factor = `Wet` |
-| `Shaded Texture` | `Mix.010` input **A** (B is `Shaded Color`) | the same, for the shaded pair |
-| `Base Texture` | `Separate Color` (its `.Color`) and a nested `Group` | a wet mix on the colour before the split |
-| `Ctrl Texture` | `Separate Color.001` | as above |
+| `UMA Wet Diffuse` | `mix(Diffuse Texture, Wet Diffuse Texture, Wet)` before the existing colour mix | `Mix.011.A` now comes from it |
+| `UMA Wet Shaded` | the same for the shaded colour | `Mix.010.A` |
+| `UMA Wet Base` / `UMA Wet Ctrl` | the same for the two mask maps, before they are split | `Separate Color`, `Separate Color.001` |
+| `UMA Dirt Map Split`, `UMA Dirt Coverage R G`, `UMA Dirt Coverage RGB` | `max(r, g, b)` of the packed mask | `Dirt Map` |
+| `UMA Dirt Amount` | that × `Dirt`, clamped | the two coverage maths |
+| `UMA Dirt Diffuse` / `UMA Dirt Shaded` | `mix(colour, Dirt Colour, amount)`, applied before the hue/saturation stage | the diffuse and shaded chains |
 
-For dirt, the pair to hang it on is the same two mixes: their results feed `Hue/Saturation/Value.001` (diffuse) and
-`Hue/Saturation/Value` (shaded), so putting the dirt mix between the mix and the hue/saturation node applies it to
-the colour *before* intensity and saturation, which is how the game's `_DirtTex` reads. The coverage needs three
-nodes: `Separate Color` on `Dirt Map`, two `Math (MAXIMUM)` for the largest channel, `Math (MULTIPLY)` by `Dirt`,
-then `Mix (MIX)` from the colour toward `Dirt Colour` by that factor.
+**Verified, not assumed.** Rendering 1001_00 through the real pipeline, with the library before and after the change:
 
-Nothing else needs to change: the passes create one image node per rain/dirt file (with the dry map's UV,
-interpolation and colour space), link it into whichever of the accepted socket names the group offers, and fill the
-rest with the dry map.
-
-
-
-`MorphDrivers.report_compat()` / `report_compat_lines()` answer "can this add-on read this file, and what did it
-have to skip" - and `MorphDrivers`' own operator (**Set Up Advanced Morphs**, `uma.build_morph_drivers`) runs
-them on every press and prints the lines to the console. It changes nothing in the scene.
-
-It reports, in the order a user hits them:
-
-| what | example from a real file |
-|---|---|
-| the metadata format, and whether it is newer than this add-on knows | `metadata format 2 (stated)` / `metadata format 1 (no version line - read as 1)` |
-| the `export settings:` line, and any key it does not recognise | `morph_names=short_english … ` plus `! morph names were exported as 'short_english' - any name this add-on looks for must match that` |
-| which model lines are present | `object morphs: read: 20 bind(s)`, `texture variants: wet 11, dirt 2 …` |
-| per material, what it did with each token | `tokens driven: 17 / recognised, not driven: 3 / pending: 0 / shader keys ignored: 301 / unknown: 0` |
-| material names the `object morphs:` line points at that the scene lacks | `! 2 material name(s) … are not in the scene` |
-| properties its `morph=` tokens name that the material does not carry | informational: expected before a Shading run, a rename after one |
-
-Three verdicts worth knowing by name:
-
-* **`pending`** - a token this add-on recognises and does not drive yet. Empty as of 2.34: `wet=` and `dirt=`
-  were the only entries, and both have passes now, so they count as `driven`.
-* **`unknown`** - a token nobody recognises. Normally 0; anything here came from a newer exporter, and the
-  format rule says ignoring it is correct.
-* **`shader keys ignored`** - the `uma1 …` shader line, counted not listed. Large by design (≈300 across a
-  character): this add-on does not read it.
-
-Two things it deliberately does **not** do: it does not check files on disk (a pmx does not record where it was
-imported from - `Tools/probe_texture_usage.py` in the export repository answers that, token references
-included), and it does not treat a missing material property as a warning, because before a Shading run none of
-them exist yet.
-
-**When a model carries no deploy morphs**, the sentence is different for each of the four situations, because
-"nothing to do" and "something broke" used to read identically:
-
-| the file | what the report says |
+| comparison | result |
 | --- | --- |
-| healthy | no note at all |
-| `extra_morphs=off` in its settings line | `no deploy morphs, because it was exported with extra_morphs=off - the parts are not in this file by design` |
-| no settings line and no format line (or format 1) | `no deploy morphs and no `export settings:` line (metadata format 1): a pre-2.34 export, which predates them` |
-| no settings line but the comment claims format 2+ | `the comment was stripped or rewritten, and there is no way to tell a design choice from a failure` |
-| `extra_morphs=on` and still no keys | `NO deploy morphs although the export says extra_morphs=on: ... a setup or import failure rather than a missing feature` |
+| before vs after, at the defaults (`Wet` 0, `Dirt` 0) | **0 of 26,354 opaque pixels differ**, biggest channel delta 0.0000 |
+| `Dirt` 0 → 1 | 56.5% of opaque pixels differ, biggest delta 0.612 |
+| `Wet` 0 → 1 | 80.9% of opaque pixels differ, biggest delta 0.443 |
 
-All four were exercised on real files: a normal export (13 deploy keys), `-NoExtraMorphs`, that same file with
-the `export settings:` line stripped in memory, and the same file with the line rewritten to claim
-`extra_morphs=on`.
+The knobs are the settings rows, so they arrive as `uma_shader_wet`, `uma_shader_dirt` and `uma_shader_dirt_colour`
+on **both** the `Uma Sun` (global) and each character's root (per-uma override), and the Shading run hooks one
+driver per copy for them - measured present on the sun and the root after a run.
 
-Measured against three real files while it was written: a legacy export (predating every line added here -
-`format 1`, 20 object binds, 3 `morph=` properties not yet on the material), a current one with
-`morph_names=short_english extra_morphs=off texture_variants=on` (settings parsed, both notes raised, and the
-variant tokens driven rather than pending since the rain and dirt passes landed), and one exported with
-`-NoExtraMorphs` (no tokens at all - see the note in the export repository's `Config.PmxExtraMorphsTip`, which
-used to claim the opposite of what that switch does).
+**What a Shading run leaves in the copies now**: one image node per map that material actually has (`UMA Wet Map
+<stem>` / `UMA Dirt Map <stem>`), the links into the weather sockets, and nothing else - measured on 1001 with
+variants: 60 image nodes, 45 rain links, 39 dry-fallback links, 15 dirt links, and 6 mix chains left in exactly one
+material (the tail, whose `area` wet map has no socket, so it falls back as a whole).
+
+**Note for a scene shaded before 2.35.3**: the rain and dirt knobs used to be custom properties of ours on the
+character root (`Wet`, `Dirt`). They are now settings rows (`uma_shader_wet`, `uma_shader_dirt`), so an old value
+sits on the root unread - set the knob again from the panel, or copy the old number over.
 
 ## Verifying a file, from the export repository
 
