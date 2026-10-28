@@ -39,7 +39,17 @@ nothing here, and one version for the whole format is what a reader can act on.
 | material comment | `morph=` | `MorphDrivers` (positional: `name:bind type:part:property`) |
 | material comment | `blend=multiply` | `MorphDrivers.decal_materials` (substring) **and** `Umashader.wire_multiply_transparency`, which gives the decal its transparency from its own map |
 | material comment | `scroll=<cols>x<rows>` | `MorphDrivers` / `Umashader` (substring + parse) |
+| material comment | `wet=` | `Umashader.bind_wet_maps`: each named file is mixed over the map it replaces, driven by one `Wet` property (0 dry, 1 rain) on the character's root |
 | material *name* | role suffix `[face]`, `[decal]`, `[stock]` | `MorphDrivers.role_suffix` / `base_material_name` |
+
+Two things this reader needs in order to see any of it, both learned the hard way:
+
+* **A shaded material is a copy of the library master, so the pmx comment has to be carried onto it.** Every
+  token lives in `mmd_material.comment`; a copy that drops it blinds the whole list above. That is now done in
+  the shading pass (after the decal pass, which already did it).
+* **`dirt=` is read by nothing yet.** The wet set replaces inputs the shader already has; the uma shader has no
+  dirt slot (the game's `_DirtTex`/`_DirtScale`/`_DirtRate` belong to the game shader), so wiring dirt means
+  adding an input to the shader library. The maps are exported and the tokens are there, unused.
 
 ## What it ignores today, on purpose or pending
 
