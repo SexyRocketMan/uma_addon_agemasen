@@ -154,6 +154,33 @@ a real bug, below.
 mask times `Dirt` (clamped) as the factor of a **MULTIPLY** mix on *both* colour chains - `UMA Dirt Diffuse` after
 `Mix.011`, `UMA Dirt Shaded` after `Mix.010` - all in one frame. Two settings rows address the two sockets.
 
+### One material, not two - and what pays for it
+
+The master material carries the wet pairs whether or not a character has rain maps, so the question is whether a
+model without them pays for the samplers and mixes. Measured on 1001 at 384x384 in EEVEE, warm shaders, three
+renders each: **0.34 s with the pairs present against 0.34 s with every pair bypassed** - the difference is inside
+the jitter of a render, because a toon shader of this size is dominated by maths, not by four extra texture fetches.
+Two materials would double the maintenance (two masters, two manifests, two suns) to save a cost that does not
+measure, so there is one.
+
+What *did* need doing is per map, and it is correctness rather than speed:
+
+* a map with **no rain file** must not go through its pair. At `Dry/Wet` 1 the pair hands the group an unbound
+  image, i.e. black - and measured, the face has twins for its diffuse and shaded maps but **not** for base or ctrl,
+  so those two masks (which drive the toon term) went black the moment anyone raised the rain. The run now links the
+  dry map straight into the group for those maps, which also makes their wet sampler unreachable and therefore free.
+  This is why raising `Rain` moved 87.1% of pixels before and 82.7% after: the larger number was the bug.
+
+**The dirt map got its own node too.** `Uma Shader` and `Uma Brows` now carry a `Dirt Map` image node wired to the
+group's `Dirt Map` input, so the run fills an image instead of building a chain - and because the group's socket
+defaults to black, a material with no dirt token needs nothing at all (black mask, no texture fetch). The run also
+had a second, older path that left a *second* image node beside the master's, which is the "same mess again" - it is
+gone, and any leftover is removed by name on a re-run.
+
+Its colour space matters and was wrong: the mask is now read as **Non-Color**, so the coverage is the file's raw value.
+The first build inherited the dry map's sRGB setting, which gamma-decoded a mask - the dirt pattern was therefore a
+different (and wrong) shape; dirt at 1 against clean moved 56.5% of pixels before the fix and 73.9% after.
+
 **Names are the API, labels are cosmetic.** Every node the manifest and the settings rows address carries a
 descriptive name - `Diffuse Map`, `Wet Shaded Map`, `Dry/Wet Ctrl`, `Iris Map`, `Cry Switch`, `Highlight Colour 0` -
 instead of `Image Texture.007` and `Color.001`. The recipe, the rows and the run all match on the *name*; the label is

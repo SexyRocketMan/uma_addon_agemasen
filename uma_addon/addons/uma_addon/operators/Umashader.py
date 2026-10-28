@@ -294,7 +294,8 @@ DIRT_COLOUR = (0.72, 0.66, 0.60, 1.0)
 #: `UMA Wet Amount` is *current* (the one knob every wet group node in a material takes its Amount from), so it is
 #: deliberately not in this list.
 STALE_WEATHER_NODES = ("UMA Wet Mix ", "UMA Dirt Mix ", "UMA Dirt Channels ", "UMA Dirt Coverage ",
-                       "UMA Dirt Union ", "UMA Dirt Strength ", "UMA Dirt Amount", "UMA Dirt Tint")
+                       "UMA Dirt Union ", "UMA Dirt Strength ", "UMA Dirt Amount", "UMA Dirt Tint",
+                       "UMA Dirt Map ", "UMA Wet Map ", "UMA Wet tex", "UMA Wet Amount")
 
 #: The `Value` node every wet group node of one material takes its Amount from - the rain maps replace *different*
 #: dry maps, so each gets its own group node, and this is the one node the settings row has to address.
@@ -413,7 +414,8 @@ def bind_wet_maps(meshes, root):
 
     Idempotent: the nodes are named by the map they replace, so a second run adopts them instead of stacking.
     """
-    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0, "repaired": 0}
+    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0, "repaired": 0,
+              "bypassed": 0}
     for mesh in meshes:
         for slot in mesh.material_slots:
             material = slot.material
@@ -436,12 +438,25 @@ def bind_wet_maps(meshes, root):
                 report["bound"] += wired
                 report["sockets"] = report.get("sockets", 0) + 1
                 continue
+            bound_kinds = set()
             for stem in stems:
+                bound_kinds.add(_wet_kind(stem[:-len("_wet")]))
                 outcome = _bind_one_wet(material, stem, root)
                 if outcome is True:
                     report["bound"] += 1
                 elif outcome is not None:
                     report["missing"].append("%s: %s" % (material.name, outcome))
+            # the maps of this material with no twin: link them straight through, past their empty pair
+            for candidate in [node for node in material.node_tree.nodes
+                              if node.type == 'TEX_IMAGE' and node.image is not None]:
+                try:
+                    kind = _wet_kind_of_image(candidate)
+                except (AttributeError, ValueError):
+                    continue
+                if kind in bound_kinds or kind not in ("diff", "shad_c", "base", "ctrl"):
+                    continue
+                if _bypass_wet_pair(material, candidate, kind):
+                    report["bypassed"] = report.get("bypassed", 0) + 1
     return report
 
 
@@ -785,6 +800,41 @@ def _wet_map(material, kind, wet_stem, wet_path):
     return True
 
 
+def _group_socket_for_kind(kind):
+    """The `Uma Shader` input a dry map of this kind feeds."""
+    return {"diff": "Diffuse Texture", "shad_c": "Shaded Texture",
+            "base": "Base Texture", "ctrl": " Ctrl Texture"}.get(kind, "")
+
+
+def _bypass_wet_pair(material, dry_node, kind):
+    """Link the dry map straight into the group, leaving its wet pair unreachable.
+
+    A map with no rain file must not go through the pair: at `Dry/Wet` 1 the pair would hand the group an *unbound*
+    image, i.e. black. Measured on 1001, the face has twins for its diffuse and shaded maps but not for base or ctrl,
+    so those two masks - which drive the toon term - would have gone black as soon as anyone raised `Dry/Wet`. Wiring
+    the dry map past the pair also takes the wet sampler out of the compiled shader for that material, which is how to
+    pay for nothing you do not use without a second material.
+    """
+    tree = material.node_tree
+    node = next((item for item in tree.nodes
+                 if item.type == 'GROUP' and item.node_tree is not None
+                 and item.node_tree.name == "Uma Shader"), None)
+    socket = _map_socket(node, (_group_socket_for_kind(kind),)) if node is not None else None
+    if socket is None:
+        return False
+    if any(link.from_node.name == dry_node.name for link in socket.links):
+        return False
+    for link in list(socket.links):
+        tree.links.remove(link)
+    tree.links.new(dry_node.outputs["Color"], socket)
+    return True
+
+
+def _wet_kind_of_image(node):
+    stem = os.path.splitext(os.path.basename(node.image.filepath))[0]
+    return _wet_kind(stem)
+
+
 def _wire_wet_into_copy(material, dry_node, kind):
     """Feed the copy's dry map in, and route its consumers to the group's mixed output."""
     node = _wet_group_node(material)
@@ -931,12 +981,10 @@ def bind_dirt_maps(meshes, root):
             if not stems:
                 continue
             report["materials"] += 1
-            if _bind_dirt_socket(material, stems[0]):
-                # as for rain: the group owns the maths (including how the three mask channels combine), the pass
-                # owns the file
-                report["bound"] += 1
-                report["sockets"] = report.get("sockets", 0) + 1
-                continue
+            # one path only: `_bind_one_dirt` fills the master material's `Dirt Map` node when the library has one,
+            # hands the mask to a library that has the sockets but no node, and builds the copy-side chain for a
+            # library with neither. The older `_bind_dirt_socket` ran first here and left a second image node behind
+            # ("UMA Dirt Map <stem>" beside the master's), which is the mess this replaces.
             outcome = _bind_one_dirt(material, stems[0], root)
             if outcome is True:
                 report["bound"] += 1
@@ -956,24 +1004,6 @@ def _drop_old_dirt_group(material):
         material.node_tree.nodes.remove(node)
 
 
-def _bind_dirt_socket(material, dirt_stem):
-    """Feed the library's own `Dirt Map` socket with the packed mask. True when wired this way."""
-    groups = _group_with_sockets(material, (DIRT_STRENGTH_SOCKET, DIRT_MAP_SOCKET))
-    if not groups:
-        return False
-    image = _texture_for(material, dirt_stem, label="Dirt")
-    if image is None:
-        return False
-    wired = False
-    for group in groups:
-        socket = _map_socket(group, (DIRT_MAP_SOCKET,))
-        if socket is None or socket.is_linked:
-            continue
-        material.node_tree.links.new(image.outputs["Color"], socket)
-        wired = True
-    return wired
-
-
 def _bind_one_dirt(material, dirt_stem, root):
     """One material's dirt overlay, applied by the shared `UMA Dirt` group. True when wired, None when already."""
     tree = material.node_tree
@@ -986,6 +1016,17 @@ def _bind_one_dirt(material, dirt_stem, root):
     path = os.path.join(os.path.dirname(bpy.path.abspath(target.image.filepath)), dirt_stem + ".png")
     if not os.path.exists(path):
         return "%s is named by the token but not beside the model" % (dirt_stem + ".png")
+
+    # the master material carries the `Dirt Map` image node already, wired to the group's socket, so the run only
+    # fills it and builds nothing in the copy. A library without one gets the copy-side chain below.
+    slot = tree.nodes.get('Dirt Map')
+    if slot is not None and slot.type == 'TEX_IMAGE':
+        image = bpy.data.images.load(path, check_existing=True)
+        if slot.image is None or slot.image.name != image.name:
+            slot.image = image
+            slot.image.colorspace_settings.name = 'Non-Color'
+        _drop_old_dirt_group(material)
+        return 'library'
 
     dirt = tree.nodes.new('ShaderNodeTexImage')
     dirt.name = dirt.label = DIRT_NODE_PREFIX + dirt_stem
