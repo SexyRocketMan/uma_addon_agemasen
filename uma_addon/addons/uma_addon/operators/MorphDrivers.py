@@ -485,6 +485,39 @@ def build_tear_scroll(roots=None, claimed=None):
 
 
 
+def _why_no_deploy_morphs(comment):
+    """Why a model carries no deploy morphs - three different answers, and only one of them is a problem.
+
+    Measured need (the user's): the old single sentence - "the mesh carries no deploy morphs" - read the same
+    for a model exported before the advanced morphs existed and for a current export whose setup did not land.
+    Those are opposite situations, so the sentence has to say which one it is:
+
+    * `extra_morphs=off` in the export settings: the parts are *not in the file*, by request. Nothing to do;
+    * no export settings line at all: a format-1 export (pre-2.34), written before the line and before the
+      morphs. Nothing to do but re-export;
+    * `extra_morphs=on`: the export says the morphs are in there, so their absence means this add-on or the
+      importer lost them - a real failure, and the sentence says so.
+    """
+    if not comment:
+        return ("no deploy morphs, and no model comment at all: a plain MMD model or a pre-2.34 export, "
+                "so there is nothing to expect")
+    lines = _model_lines(comment)
+    extra = _export_settings(lines.get("export settings")).get("extra_morphs")
+    if extra == "off":
+        return ("no deploy morphs, because it was exported with extra_morphs=off - the parts are not in this "
+                "file by design, so there is nothing to do")
+    if extra is None:
+        version = lines.get("metadata format") or "1"
+        if version.isdigit() and int(version) >= 2:
+            return ("no deploy morphs and no `export settings:` line, although the comment claims metadata format "
+                    "%s - the exporter writes that line together with the format, so the comment was stripped or "
+                    "rewritten, and there is no way to tell a design choice from a failure" % version)
+        return ("no deploy morphs and no `export settings:` line (metadata format %s): a pre-2.34 export, which "
+                "predates them - re-export to get them" % version)
+    return ("NO deploy morphs although the export says extra_morphs=%s: the file was written with them, so this "
+            "is a setup or import failure rather than a missing feature" % extra)
+
+
 def report_export(roots=None):
     """What the export's extra morphs actually turned into, read back from the imported model.
 
@@ -516,7 +549,7 @@ def report_export(roots=None):
                                     "TearDrop")) and name not in report["deploy"]:
                     report["deploy"].append(name)
         if not report["deploy"]:
-            report["notes"].append("%s: the mesh carries no deploy morphs" % root.name)
+            report["notes"].append("%s: %s" % (root.name, _why_no_deploy_morphs(comment)))
     return report
 
 

@@ -136,6 +136,21 @@ imported from - `Tools/probe_texture_usage.py` in the export repository answers 
 included), and it does not treat a missing material property as a warning, because before a Shading run none of
 them exist yet.
 
+**When a model carries no deploy morphs**, the sentence is different for each of the four situations, because
+"nothing to do" and "something broke" used to read identically:
+
+| the file | what the report says |
+| --- | --- |
+| healthy | no note at all |
+| `extra_morphs=off` in its settings line | `no deploy morphs, because it was exported with extra_morphs=off - the parts are not in this file by design` |
+| no settings line and no format line (or format 1) | `no deploy morphs and no `export settings:` line (metadata format 1): a pre-2.34 export, which predates them` |
+| no settings line but the comment claims format 2+ | `the comment was stripped or rewritten, and there is no way to tell a design choice from a failure` |
+| `extra_morphs=on` and still no keys | `NO deploy morphs although the export says extra_morphs=on: ... a setup or import failure rather than a missing feature` |
+
+All four were exercised on real files: a normal export (13 deploy keys), `-NoExtraMorphs`, that same file with
+the `export settings:` line stripped in memory, and the same file with the line rewritten to claim
+`extra_morphs=on`.
+
 Measured against three real files while it was written: a legacy export (predating every line added here -
 `format 1`, 20 object binds, 3 `morph=` properties not yet on the material), a current one with
 `morph_names=short_english extra_morphs=off texture_variants=on` (settings parsed, both notes raised, 12 pending
