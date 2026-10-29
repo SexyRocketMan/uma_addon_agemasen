@@ -11,39 +11,167 @@
     "eye_inner": "Spork Eye Inner",
     "outline": "Uma Outline Material"
   },
-  "source_image_nodes": ["mmd_base_tex", "Image Texture"],
+  "source_image_nodes": [
+    "mmd_base_tex",
+    "Image Texture",
+    "Diffuse Map",
+    "Iris Map"
+  ],
   "parts": [
-    {"id": "eye_inner", "match": ["eye inner", "eye_inner"], "material": "eye_inner"},
-    {"id": "bdy", "match": ["bdy", "body"], "material": "default"},
-    {"id": "hair", "match": ["hair"], "material": "default"},
-    {"id": "brows", "match": ["mayu"], "material": "brows"},
-    {"id": "face", "match": ["face", "mayu"], "material": "default"},
-    {"id": "tail", "match": ["tail"], "material": "default"},
-    {"id": "eye", "match": ["eye"], "material": "eye"}
+    {
+      "id": "eye_inner",
+      "match": [
+        "eye inner",
+        "eye_inner"
+      ],
+      "material": "eye_inner"
+    },
+    {
+      "id": "bdy",
+      "match": [
+        "bdy",
+        "body"
+      ],
+      "material": "default"
+    },
+    {
+      "id": "hair",
+      "match": [
+        "hair"
+      ],
+      "material": "default"
+    },
+    {
+      "id": "brows",
+      "match": [
+        "mayu"
+      ],
+      "material": "brows"
+    },
+    {
+      "id": "face",
+      "match": [
+        "face",
+        "mayu"
+      ],
+      "material": "default"
+    },
+    {
+      "id": "tail",
+      "match": [
+        "tail"
+      ],
+      "material": "default"
+    },
+    {
+      "id": "eye",
+      "match": [
+        "eye"
+      ],
+      "material": "eye"
+    }
   ],
   "textures": {
     "default": [
-      {"node": "mmd_base_tex", "source": true, "colorspace": "sRGB"},
-      {"node": "Image Texture", "replace": ["diff", "ctrl"], "colorspace": "Non-Color", "keywords": ["ctrl"]},
-      {"node": "Image Texture.001", "replace": ["diff", "shad_c"], "colorspace": "sRGB"},
-      {"node": "Image Texture.002", "replace": ["diff", "base"], "colorspace": "Non-Color", "keywords": ["base"]}
+      {
+        "node": "Diffuse Map",
+        "source": true,
+        "colorspace": "sRGB"
+      },
+      {
+        "node": "Shaded Map",
+        "replace": [
+          "diff",
+          "shad_c"
+        ],
+        "colorspace": "sRGB"
+      },
+      {
+        "node": "Base Map",
+        "replace": [
+          "diff",
+          "base"
+        ],
+        "colorspace": "Non-Color",
+        "keywords": [
+          "base"
+        ]
+      }
     ],
     "brows": [
-      {"node": "mmd_base_tex", "source": true, "colorspace": "sRGB"},
-      {"node": "Image Texture", "replace": ["diff", "ctrl"], "colorspace": "Non-Color", "keywords": ["ctrl"]},
-      {"node": "Image Texture.001", "replace": ["diff", "shad_c"], "colorspace": "sRGB"},
-      {"node": "Image Texture.002", "replace": ["diff", "base"], "colorspace": "Non-Color", "keywords": ["base"]}
+      {
+        "node": "Diffuse Map",
+        "source": true,
+        "colorspace": "sRGB"
+      },
+      {
+        "node": "Shaded Map",
+        "replace": [
+          "diff",
+          "shad_c"
+        ],
+        "colorspace": "sRGB"
+      },
+      {
+        "node": "Base Map",
+        "replace": [
+          "diff",
+          "base"
+        ],
+        "colorspace": "Non-Color",
+        "keywords": [
+          "base"
+        ]
+      }
     ],
     "eye": [
-      {"node": "Image Texture", "source": true, "colorspace": "sRGB"},
-      {"node": "Image Texture.001", "replace": ["eye0", "eyehi00"], "colorspace": "Non-Color", "optional": true},
-      {"node": "Image Texture.002", "replace": ["eye0", "eyehi01"], "colorspace": "Non-Color", "optional": true},
-      {"node": "Image Texture.003", "replace": ["eye0", "eyehi02"], "colorspace": "Non-Color", "optional": true}
+      {
+        "node": "Iris Map",
+        "source": true,
+        "colorspace": "sRGB"
+      },
+      {
+        "node": "Highlight Map 0",
+        "replace": [
+          "eye0",
+          "eyehi00"
+        ],
+        "colorspace": "Non-Color",
+        "optional": true
+      },
+      {
+        "node": "Highlight Map 1",
+        "replace": [
+          "eye0",
+          "eyehi01"
+        ],
+        "colorspace": "Non-Color",
+        "optional": true
+      },
+      {
+        "node": "Highlight Map 2",
+        "replace": [
+          "eye0",
+          "eyehi02"
+        ],
+        "colorspace": "Non-Color",
+        "optional": true
+      }
     ],
     "eye_inner": [
-      {"node": "mmd_base_tex", "source": true, "colorspace": "sRGB"},
-      {"node": "Image Texture", "replace": ["diff", "base"], "colorspace": "Non-Color", "keywords": ["base"]},
-      {"node": "Image Texture.001", "replace": ["diff", "shad_c"], "colorspace": "sRGB"}
+      {
+        "node": "Diffuse Map",
+        "source": true,
+        "colorspace": "sRGB"
+      },
+      {
+        "node": "Shaded Map",
+        "replace": [
+          "diff",
+          "shad_c"
+        ],
+        "colorspace": "sRGB"
+      }
     ]
   },
   "outline": {
@@ -51,34 +179,140 @@
     "modifier": "Uma Outlines",
     "material": "outline",
     "blend": "Umashaders.blend",
-    "inputs": {"depth_offset": {"name": "Depth Offset", "identifier": "Input_15", "value": 0.1}, "camera": {"name": "Camera", "identifier": "Input_13"}, "material": {"name": "Outline Material", "identifier": "Input_18"}},
+    "inputs": {
+      "depth_offset": {
+        "name": "Depth Offset",
+        "identifier": "Input_15",
+        "value": 0.1
+      },
+      "camera": {
+        "name": "Camera",
+        "identifier": "Input_13"
+      },
+      "material": {
+        "name": "Outline Material",
+        "identifier": "Input_18"
+      }
+    },
     "source_attribute": "UV3",
     "width_attribute": "UMA_OutlineWidth",
     "width": 0.25
   },
   "sun": "Uma Sun [DO NOT DELETE]",
-  "group_hints": ["Simple Diff + Shaded"],
+  "group_hints": [
+    "Simple Diff + Shaded"
+  ],
   "settings": [
-    {"key": "spork_shadow_softness", "input": "Shadow Softness", "section": "Shadow Softness", "kind": "number",
-     "default": 0.15, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
-     "description": "How far the lit side fades into the shaded side. His own default is 0.15; 0 is a hard two-tone split and 1 is the whole band"},
-    {"key": "spork_emission_strength", "input": "Emission Strength", "section": "Emission", "kind": "number",
-     "default": 0.0, "min": 0.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0,
-     "description": "Glow added on top of the shaded look, off at 0.0 as his own files ship it"},
-    {"key": "spork_eye_cry", "material": "eye", "target": {"node": "Value", "socket": "Value"},
-     "name": "Crying", "section": "Eye highlights", "kind": "number", "default": 0.0, "min": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0,
-     "description": "0 rests the eyes dry, 1 is the wet-eye look: the highlights grow and start to wander. The eye is Looper's graph in Spork's library, so this is the same `CrySwitch` the Looper shader's own row drives"},
-    {"key": "spork_eye_tremble_rate", "material": "eye", "target": {"group": "NoiseGenerator", "socket": "TimeScale"},
-     "name": "Tremble rate", "section": "Eye highlights", "kind": "number", "default": 2.0, "min": 0.0, "max": 20.0, "soft_min": 0.0, "soft_max": 8.0,
-     "description": "How fast the highlight angles wander (the shared NoiseGenerator group's TimeScale). 2 is the shipped value; 0 freezes the wander"},
-    {"key": "spork_eye_tremble_amount", "material": "eye", "target": {"group": "NoiseGenerator", "socket": "Gain"},
-     "name": "Tremble amount", "section": "Eye highlights", "kind": "number", "default": 0.15, "min": 0.0, "max": 2.0, "soft_min": 0.0, "soft_max": 0.6,
-     "description": "How far the highlights wander from where they rest (NoiseGenerator Gain). 0.15 is the shipped value"},
-    {"key": "spork_eye_color_hi0", "material": "eye", "target": {"node": "Color", "socket": "Color"},
-     "name": "Highlight colour", "section": "Eye highlights", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
-     "description": "Tint multiplied into the first highlight layer. White leaves the map alone"},
-    {"key": "spork_eye_color_hi1", "material": "eye", "target": {"node": "Color.001", "socket": "Color"},
-     "name": "Second highlight colour", "section": "Eye highlights", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0],
-     "description": "Tint multiplied into the second highlight layer"}
+    {
+      "key": "spork_shadow_softness",
+      "input": "Shadow Softness",
+      "section": "Shadow Softness",
+      "kind": "number",
+      "default": 0.15,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "How far the lit side fades into the shaded side. His own default is 0.15; 0 is a hard two-tone split and 1 is the whole band"
+    },
+    {
+      "key": "spork_emission_strength",
+      "input": "Emission Strength",
+      "section": "Emission",
+      "kind": "number",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 8.0,
+      "soft_min": 0.0,
+      "soft_max": 3.0,
+      "description": "Glow added on top of the shaded look, off at 0.0 as his own files ship it"
+    },
+    {
+      "key": "spork_eye_cry",
+      "material": "eye",
+      "target": {
+        "node": "Cry Switch",
+        "socket": "Value"
+      },
+      "name": "Crying",
+      "section": "Eye highlights",
+      "kind": "number",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "0 rests the eyes dry, 1 is the wet-eye look: the highlights grow and start to wander. The eye is Looper's graph in Spork's library, so this is the same `CrySwitch` the Looper shader's own row drives"
+    },
+    {
+      "key": "spork_eye_tremble_rate",
+      "material": "eye",
+      "target": {
+        "group": "NoiseGenerator",
+        "socket": "TimeScale"
+      },
+      "name": "Tremble rate",
+      "section": "Eye highlights",
+      "kind": "number",
+      "default": 2.0,
+      "min": 0.0,
+      "max": 20.0,
+      "soft_min": 0.0,
+      "soft_max": 8.0,
+      "description": "How fast the highlight angles wander (the shared NoiseGenerator group's TimeScale). 2 is the shipped value; 0 freezes the wander"
+    },
+    {
+      "key": "spork_eye_tremble_amount",
+      "material": "eye",
+      "target": {
+        "group": "NoiseGenerator",
+        "socket": "Gain"
+      },
+      "name": "Tremble amount",
+      "section": "Eye highlights",
+      "kind": "number",
+      "default": 0.15,
+      "min": 0.0,
+      "max": 2.0,
+      "soft_min": 0.0,
+      "soft_max": 0.6,
+      "description": "How far the highlights wander from where they rest (NoiseGenerator Gain). 0.15 is the shipped value"
+    },
+    {
+      "key": "spork_eye_color_hi0",
+      "material": "eye",
+      "target": {
+        "node": "Highlight Colour 0",
+        "socket": "Color"
+      },
+      "name": "Highlight colour",
+      "section": "Eye highlights",
+      "kind": "colour",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "description": "Tint multiplied into the first highlight layer. White leaves the map alone"
+    },
+    {
+      "key": "spork_eye_color_hi1",
+      "material": "eye",
+      "target": {
+        "node": "Highlight Colour 1",
+        "socket": "Color"
+      },
+      "name": "Second highlight colour",
+      "section": "Eye highlights",
+      "kind": "colour",
+      "default": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "description": "Tint multiplied into the second highlight layer"
+    }
   ]
 }
