@@ -1356,10 +1356,10 @@ class ShaderControlOverride(Operator):
             # start the override from what the character shows now, so switching it on changes nothing
             global_value = read_value(host, self.key, setting) or setting["default"]
             write_value(root, self.key, global_value)
-            self.report({'INFO'}, "%s now overrides %s (at %s)" % (root.name, setting["input"], global_value))
+            self.report({'INFO'}, "%s now overrides %s (at %s)" % (root.name, setting_label(setting), global_value))
         else:
             write_value(root, self.key, INHERIT if setting["kind"] == "number" else (INHERIT,) * 4)
-            self.report({'INFO'}, "%s follows the global %s again" % (root.name, setting["input"]))
+            self.report({'INFO'}, "%s follows the global %s again" % (root.name, setting_label(setting)))
         _settle(context, host, root)
         return {'FINISHED'}
 
@@ -1434,7 +1434,7 @@ class ShaderControlResetRow(Operator):
             write_value(sun, self.key, setting["default"])
             _settle(context, sun)
             self.report({'INFO'}, "%s back to the shader's own default (%s)"
-                        % (setting["input"], setting["default"]))
+                        % (setting_label(setting), setting["default"]))
             return {'FINISHED'}
         root, _objects = character_objects(context)
         if root is None:
@@ -1444,7 +1444,7 @@ class ShaderControlResetRow(Operator):
         value = read_value(sun, self.key, setting)
         write_value(root, self.key, value if value is not None else setting["default"])
         _settle(context, sun, root)
-        self.report({'INFO'}, "%s: %s is back to the global value" % (root.name, setting["input"]))
+        self.report({'INFO'}, "%s: %s is back to the global value" % (root.name, setting_label(setting)))
         return {'FINISHED'}
 
 
