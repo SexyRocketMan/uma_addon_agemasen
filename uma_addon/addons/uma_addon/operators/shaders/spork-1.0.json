@@ -313,6 +313,50 @@
         1.0
       ],
       "description": "Tint multiplied into the second highlight layer"
+    },
+    {
+      "key": "uma_shader_wet",
+      "material": "default",
+      "target": {
+        "node": "Dry/Wet",
+        "socket": "Value"
+      },
+      "name": "Rain",
+      "section": "Wet & Dirt",
+      "kind": "number",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "0 is the dry maps, 1 the game's rain set. The rain maps are exported beside the dry ones (texture variants) and bound by the Shading run, which mixes them in before the shader's own colour inputs; this dials that mix. The Uma Sun's value applies to every uma."
+    },
+    {
+      "key": "uma_shader_dirt",
+      "name": "Dirt",
+      "section": "Wet & Dirt",
+      "kind": "number",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "0 is clean, 1 the game's dirt maps at full strength.",
+      "input": "Dirt"
+    },
+    {
+      "key": "uma_shader_dirt_colour",
+      "name": "Dirt colour",
+      "section": "Wet & Dirt",
+      "kind": "colour",
+      "default": [
+        0.72,
+        0.66,
+        0.6,
+        1.0
+      ],
+      "description": "The tint dirt multiplies into the colour: white is no dirt at all, black is a blackout.",
+      "input": "Dirt Tint"
     }
   ]
 }
