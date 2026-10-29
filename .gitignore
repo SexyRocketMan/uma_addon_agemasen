@@ -6,3 +6,9 @@ __pycache__/
 # Blender keeps a backup of a file it overwrote (X.blend1). uild_spork_library.py produced one when it was
 # re-run, and 2.26.1 shipped it by accident - committed and packed beside the real library. Never a source file.
 *.blend1
+
+# The library tools (Tools/port_spork_group.py, Tools/add_spork_decal.py and the patch_*.py scripts in the exporter
+# repository) write a `.bak` of the file they are about to change. 2.35.18 swept one into a commit with `git add -A`;
+# a `.bak` beside a library is only ever that tool's own safety copy, never a source file.
+*.bak
+
