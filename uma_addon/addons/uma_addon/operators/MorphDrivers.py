@@ -371,8 +371,18 @@ def setup_advanced_morphs(roots=None):
     for root in _roots(roots):
         names = decal_materials([root])
         scoped = set(_character_materials(root))
-        materials = [m for m in bpy.data.materials
-                     if m in scoped and any(base_material_name(m.name) == name for name in names)]
+        # `==` is not enough: mmd_tools leaves the second copy of a material as `<name>.001`, so the right eye's
+        # `@_@` material was left out of this loop entirely - it kept the rotate node `build_spin` gave it (that pass
+        # matches by prefix) but not the CLIP its turn needs, and the spiral showed its neighbours in the corners.
+        # Measured on 1001: `mtl_eff_chr_emo_eye_000` came out CLIP and `mtl_eff_chr_emo_eye_000.001` REPEAT.
+        def _is_decal_copy(material):
+            for name in names:
+                bare = base_material_name(material.name)
+                if bare == name or bare.startswith(name + "."):
+                    return True
+            return False
+
+        materials = [m for m in bpy.data.materials if m in scoped and _is_decal_copy(m)]
         for material in materials:
             material.surface_render_method = "BLENDED"
             material.use_transparent_shadow = True
