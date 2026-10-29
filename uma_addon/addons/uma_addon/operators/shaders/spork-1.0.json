@@ -255,6 +255,46 @@
       "description": "Glow added on top of the shaded look, off at 0.0 as his own files ship it"
     },
     {
+      "key": "spork_highlight_color",
+      "input": "Highlight Color",
+      "name": "Highlight colour",
+      "section": "Light",
+      "kind": "colour",
+      "default": [
+        0.6386,
+        0.4212,
+        0.4204,
+        1.0
+      ],
+      "description": "The colour of the highlight pass his newer group adds - a second diffuse lit with this instead of the material's own maps, so the lit side picks up a warm edge. His own value is 0.6386, 0.4212, 0.4204; white makes the highlight neutral. It is a small part of the surface by design (measured: a green highlight moved 2.9% of a bust view), and it does nothing on the FACE variant, which has no such socket"
+    },
+    {
+      "key": "spork_light_intensity",
+      "input": "Light Intensity",
+      "name": "Light intensity",
+      "section": "Light",
+      "kind": "number",
+      "default": 0.0,
+      "min": -3.0,
+      "max": 1.0,
+      "soft_min": -3.0,
+      "soft_max": 1.0,
+      "description": "Raises or lowers where his group's shadow threshold sits, i.e. how much of the surface counts as lit. His own default is 0; his group clamps it between -3 and 0.99, so a positive value flattens the shadow almost away and a negative one grows it"
+    },
+    {
+      "key": "spork_colored_light",
+      "input": "Colored Light",
+      "name": "Coloured light",
+      "section": "Light",
+      "kind": "number",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 1.0,
+      "soft_min": 0.0,
+      "soft_max": 1.0,
+      "description": "Blends between the lit colour picking up the light's own tint (1, his default) and his curved, uncoloured ramp (0). At 0 the highlight branch is dropped, so a scene lit with a strongly coloured sun reads flatter"
+    },
+    {
       "key": "spork_eye_cry",
       "material": "eye",
       "target": {
