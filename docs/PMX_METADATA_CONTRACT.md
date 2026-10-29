@@ -234,6 +234,33 @@ Rendered through the settings properties on 1001_00:
 half-edited in a picker can no longer resolve channel by channel (that was the "fried white" and the dead value
 slider), and colour properties carry a real 0..1 range.
 
+## The shipped blush, and where the weather rows live
+
+**Multiply decals get a texture the add-on ships.** The cheek's map is a *multiply* sheet: its colour lives in the
+map's own values, so an alpha-blended decal drawn from it paints a near-white patch over the skin instead of a blush -
+measured in the cheek region, the game's map rendered `0.764 / 0.757 / 0.758` where the skin around it is about
+`0.62 / 0.54 / 0.60`. No alpha trick fixes that, because a decal cannot reproduce a multiply.
+
+The community's decision was to ship one instead of asking anyone to use the compositor: a hand-made blush drawn
+against the cheek's own UV layout, carrying its own transparency. It lives at
+`shaders/shipped_textures/blush.png` (512x512, **93.1% of pixels transparent**, alpha 0..0.75) and the manifest
+declares it:
+
+```json
+"shipped_textures": {"blush": "shipped_textures/blush.png"}
+```
+
+`Umashader.apply_decal_material` uses it for any decal whose material comment says `blend=multiply`, and leaves every
+other decal on its own texture - measured: only `mtl_chr1001_00_cheek` took it, all eight eye manga and the four tear
+sheets kept theirs. In the cheek region the shipped map renders `0.724 / 0.651 / 0.641`, i.e. warm rather than white:
+a blush. The rest of the model is unchanged, and because the cheek decal is collapsed at rest the default render is
+pixel-identical to before (0 of 26,354).
+
+**The weather knobs are panel rows, not hidden properties.** Both shaders declare them in a `Wet & Dirt` section -
+`Rain` (the master `Dry/Wet` value), `Dirt` and `Dirt colour` - so they draw as rows with the shader's other settings,
+on the `Uma Sun` as globals and on each character as overrides. Sections come from the manifest
+(`SECTION_ORDER = table["sections"]`), so a shader that adds rows in a new section gets the section for free.
+
 ## Verifying a file, from the export repository
 
 * `uv run Tools/pmx_inspect.py names|morphs|check <file.pmx>` - names, morphs, and the eye contract this

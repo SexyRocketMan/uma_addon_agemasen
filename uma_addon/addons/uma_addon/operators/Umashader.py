@@ -201,6 +201,16 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
     return True
 
 
+def shipped_texture(manifest, key):
+    """The path of a texture the add-on ships, from the manifest's `shipped_textures` block."""
+    relative = (manifest.get("shipped_textures") or {}).get(key)
+    if not relative:
+        return None
+    base = os.path.dirname(ShaderManifest.path_for(manifest["id"]))
+    path = os.path.join(base, relative)
+    return path if os.path.exists(path) else None
+
+
 def apply_decal_material(manifest, masters, decal_names, meshes):
     """Give every decal slot the library's unlit material, bound to that slot's own map.
 
@@ -249,6 +259,14 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
             name = old.name
             users = old.users
             comment = getattr(getattr(old, "mmd_material", None), "comment", "") or ""
+            # a multiply decal keeps its colour only in the map's own values, so an alpha-blended layer needs a map
+            # that carries the transparency: the add-on ships one, drawn against the same UV layout, and it goes in
+            # place of the game's white-background sheet. Every other decal keeps its own texture.
+            if "blend=multiply" in comment:
+                blush = shipped_texture(manifest, "blush")
+                if blush is not None:
+                    image_path = blush
+                    report["notes"].append("%s: the shipped blush stands in for the game's multiply map" % old.name)
             new = master.copy()
             slot.material = new
             if users <= 1:

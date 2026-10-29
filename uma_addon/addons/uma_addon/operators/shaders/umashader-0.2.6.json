@@ -668,5 +668,8 @@
       "description": "The tint dirt multiplies into the colour, so it means how dark dirt is: white is no dirt at all, black is a blackout, and anything between is a wash over the existing colour. The game's own value is not recoverable (`_GlobalDirtColor` ships as zero and `_DirtTex` is never bound).",
       "input": "Dirt Tint"
     }
-  ]
+  ],
+  "shipped_textures": {
+    "blush": "shipped_textures/blush.png"
+  }
 }
