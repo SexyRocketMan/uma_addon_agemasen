@@ -359,12 +359,14 @@ def root_object(obj):
 def _hint_matches(tree_name, hints):
     """Whether a group's node tree is a shader this control drives: named exactly, or named with a Blender suffix.
 
-    **Not a substring**, which is what it was until 2.34, and Spork's new file is the reason: it carries both
-    `Simple Diff + Shaded` and `Simple Diff + Shaded FACE`, and a substring test makes the FACE variant a second
-    "shader group" inside every material that wears it - the panel would drive its `Shadow Softness`/`Emission
-    Strength` too, and a material wearing *only* the FACE variant would count as a shader copy while being a
-    different thing. (Measured: the FACE variant really does offer both of those sockets, so the failure would have
-    been quiet rather than loud - the same shape as the 0.2.6 outline bug.)
+    **Not a substring**, which is what it was until 2.34, and Spork's file is the reason: it carries both
+    `Simple Diff + Shaded` and `Simple Diff + Shaded FACE`, and a substring test made the FACE variant match the
+    plain hint. Since 2.35.18 the FACE variant *is* a shader this control drives - it is the face role's master - so
+    the spork manifest declares it as a second hint, **exactly**. That keeps the two questions apart: which names
+    count is the manifest's declaration, and matching one of them is exact - a list of hints never picks up a
+    neighbour by prefix, which is what made the earlier substring test dangerous (a material wearing only the FACE
+    variant would have counted as a copy of a different shader, quietly: it offers `Shadow Softness` and
+    `Emission Strength` too).
 
     The `.001` suffix stays allowed: appending a second library renames a node group exactly the way it renames a
     material (`Uma Shader.001`), and that rename is the one case the substring test was covering.
@@ -822,6 +824,38 @@ def _should_report(setting, material):
     return bool(shader_nodes(material))
 
 
+def master_sockets(context, shader_id, manifest=None):
+    """`{role: {socket names}}` offered by the masters the shader's own library carries.
+
+    A copy is only *expected* to have a row's socket when its role's master has it. Spork's `face` role wears
+    `Simple Diff + Shaded FACE`, which deliberately has no `Highlight Color`, so a `Highlight Color` row must not be
+    reported missing on a face copy - while a body copy whose master *does* offer it and whose own group does not is
+    a real fault worth a note. Asking the library in the scene keeps this true for any future shader that gives one
+    role a smaller group, without a hard-coded list of which roles get which socket.
+    """
+    manifest = manifest or MANIFEST or {}
+    collection = library_collection(context, shader_id)
+    if collection is None:
+        return {}
+    from . import Umashader      # local: Umashader imports this module back for the table
+    offered = {}
+    for role, material in Umashader.library_masters(collection, manifest).items():
+        names = set()
+        for node in shader_nodes(material):
+            names.update(socket.name for socket in node.inputs)
+        offered[role] = names
+    return offered
+
+
+def _role_wants_socket(setting, material, offered):
+    """Whether this copy's role is meant to offer the row's socket: decided by the role's master, not by the copy."""
+    socket = setting.get("input")
+    if setting.get("target") or not socket:
+        return True
+    names = (offered or {}).get(material_role(material))
+    return True if names is None else socket in names
+
+
 def _own_driver_paths(material):
     """The driver paths this control owns, so it can clear and re-create them without touching anything else."""
     paths = set()
@@ -959,6 +993,7 @@ def hook(context, roots=None, materials=None):
             report["notes"].append("%s is used by more than one character (%s), so it takes the first one's "
                                    "overrides" % (name, ", ".join(sorted(set(owners)))))
 
+    offered_by_role = {}
     for root, _objects, copies in characters:
         entry = {"root": root.name, "materials": len(copies), "drivers": 0, "missing": [], "shaders": []}
         for material in copies:
@@ -976,11 +1011,16 @@ def hook(context, roots=None, materials=None):
                 entry["missing"].append("%s / every setting (no node tree)" % material.name)
                 continue
             unhook([material])          # idempotent: hooking twice leaves one driver per setting, not two
+            offered = offered_by_role.get(TABLE_ID)
+            if offered is None:
+                # what each role's *master* offers, asked once per shader: the "missing" report has to know that a
+                # role can legitimately have a smaller group than another (Spork's face, with no Highlight Color)
+                offered = offered_by_role[TABLE_ID] = master_sockets(context, TABLE_ID, manifest)
             for setting in SETTINGS:
                 key = setting["key"]
                 targets = setting_targets(material, setting)
                 if not targets:
-                    if _should_report(setting, material):
+                    if _should_report(setting, material) and _role_wants_socket(setting, material, offered):
                         entry["missing"].append("%s / %s (%s)"
                                                 % (material.name, setting_label(setting), TABLE_ID))
                     continue
