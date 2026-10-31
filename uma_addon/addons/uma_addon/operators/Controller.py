@@ -1383,7 +1383,33 @@ class MMRRig(bpy.types.Operator):
         t_bone.color.custom.normal = (pose_bones.get('torso')).color.custom.normal
         t_bone.color.custom.select = (pose_bones.get('torso')).color.custom.select
 
-        t_bone.custom_shape = bpy.data.objects["WGT-RIG-" + RIG.name + "_root"]
+        # `torso_root` wears `root`'s own widget. Ask the rig for it instead of rebuilding its name: rigify calls a
+        # widget `WGT-<the generated rig's name>_<bone>`, and that rig's name is derived from the metarig
+        # (`rigify/generate.py`, `"RIG-" + metarig.name`) - which line 1006 has already renamed and line 1012 renames
+        # again. A name rebuilt here therefore matches the object that exists only while nothing else holds it.
+        # Measured, on a file that already contains `RIG-MMR-<model armature>` - what a run interrupted between the
+        # generate and the rename leaves behind, along with the metarig this run deletes at the end: the new rig is
+        # created as `RIG-MMR-<model>.001`, every widget follows that name, and the rebuilt lookup raised
+        # `KeyError: 'bpy_prop_collection[key]: key "..._root" not found'`, which took the rest of the run with it and
+        # left the metarig in the scene. The `root` bone carries the right object whatever that object is called.
+        widget = rigify.pose.bones["root"].custom_shape if "root" in rigify.pose.bones else None
+        if widget is None:
+            # the old name, still tried first among the fallbacks: it is what the object is called whenever that
+            # chain does line up
+            widget = bpy.data.objects.get("WGT-RIG-" + RIG.name + "_root")
+        if widget is None:
+            # a `_root` widget of this model under whatever name it ended up with - every one of them contains the
+            # model armature's name, because the generated rig's name does
+            widget = next((obj for obj in bpy.data.objects
+                           if obj.name.startswith("WGT") and obj.name.endswith("_root")
+                           and mmd_arm.name in obj.name), None)
+        if widget is not None:
+            t_bone.custom_shape = widget
+        else:
+            # a custom shape is cosmetic, so a missing one must not end the run: the metarig removal, the bone
+            # collections and the hiding below all come after this line
+            self.report({'WARNING'}, "no widget for 'torso_root': the rig is generated, but that control keeps the "
+                                     "default bone shape")
         # 加入集合
         t_bone = data_bones.get('torso_root')
         rigify.data.collections_all['Torso (Redirect)'].assign(t_bone)
