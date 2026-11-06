@@ -113,13 +113,18 @@ def _remove(holder, name):
 #: The two controls, as custom properties on the master bone - animatable, and visible in the N-panel.
 AMOUNT_PROP = "Skirt_Amount"
 OFFSET_PROP = "Skirt_Offset"
-AMOUNT_DESCRIPTION = "How much the master moves the skirt: 1 = as wired, 0 = the master does nothing"
-OFFSET_DESCRIPTION = "A constant flare, in degrees, applied to every panel whatever the master is doing"
+AMOUNT_DESCRIPTION = ("How much the master moves the skirt: 1 = as wired, 0 = the master does nothing, "
+                      "2 = twice the transfer")
+OFFSET_DESCRIPTION = ("A constant flare in degrees, added on top of whatever the master does - independent of "
+                      "Amount")
 
 #: The bone the Offset channel reads: a child of the master, so a constant flare adds to the master's own rotation
 #: instead of replacing it. Its Z location carries the value, because that is what a `TRANSFORM` can read.
 OFFSET_BONE = "UMA_skirt_offset"
 OFFSET_CONSTRAINT = "UMA_skirt_master_offset"
+
+#: The second copy slot that carries the part of `Skirt_Amount` above 1 (an influence cannot exceed 1).
+EXTRA_CONSTRAINT = "UMA_skirt_master_extra"
 OFFSET_DEGREES = 45.0
 
 
@@ -234,8 +239,11 @@ class SkirtMasterPlain(bpy.types.Operator):
             if offset_bone is None:
                 offset_bone = edit.new(OFFSET_BONE)
             offset_bone.use_deform = False
-            offset_bone.head = master.head
-            offset_bone.tail = master.tail
+            # **below the master, not on top of it**: coincident the two are indistinguishable in the viewport,
+            # and moving this bone's rest position does not move the channel (the transform reads its *local*
+            # location, which the driver owns)
+            offset_bone.head = master.head + Vector((0.0, 0.0, -0.12))
+            offset_bone.tail = offset_bone.head + (master.tail - master.head)
             offset_bone.parent = master
             offset_bone.use_connect = False
         finally:
@@ -281,6 +289,19 @@ class SkirtMasterPlain(bpy.types.Operator):
             lift.owner_space = 'LOCAL'
             lift.target_space = 'LOCAL'
             lifted += 1
+
+            # **the excess of Amount above 1**: a constraint's influence cannot pass 1, so a second copy slot
+            # carries whatever is left over. At Amount 1.0 its influence is 0 and it changes nothing; at 2.0
+            # it is a second full copy, which doubles the transfer instead of silently capping it.
+            _remove(holder, EXTRA_CONSTRAINT)
+            extra = holder.constraints.new('COPY_ROTATION')
+            extra.name = EXTRA_CONSTRAINT
+            extra.target = model
+            extra.subtarget = NUMBERS.SKIRT_MASTER_NAME
+            extra.owner_space = 'LOCAL'
+            extra.target_space = 'LOCAL_OWNER_ORIENT'
+            extra.mix_mode = 'BEFORE'
+            extra.influence = 0.0
 
             # **and every link below the root follows the one above it.** The model's bones are parented to
             # each other, so they inherit rotation regardless - but a root that turns and children that only
@@ -343,16 +364,26 @@ class SkirtMasterPlain(bpy.types.Operator):
         master_pose = model.pose.bones.get(NUMBERS.SKIRT_MASTER_NAME)
         if master_pose is not None:
             # **the two controls**, declared on the master so they are animatable from the N-panel
-            _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 1.0, AMOUNT_DESCRIPTION)
+            _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 2.0, AMOUNT_DESCRIPTION)
             _declare(master_pose, OFFSET_PROP, 0.0, -OFFSET_DEGREES, OFFSET_DEGREES, OFFSET_DESCRIPTION)
             offset_pose = model.pose.bones.get(OFFSET_BONE)
             if offset_pose is not None:
                 _drive_offset(offset_pose, model)
+                # **the bias is not scaled by the gain** - that is the whole difference between a gain and a
+                # multiplier, and driving the offset channel's influence from Amount made `Offset 45` read as
+                # no flare at all when Amount was 0 (measured: 235.6 mm against 479.5 mm)
+                offset_pose.lock_location = (True, True, False)
             # Amount drives every constraint this operator wrote - measured at 41 constraints on the reported
             # model, the drivers cost 20.5 ms/frame against 22.1 ms without them (below the noise)
             for pose_bone in model.pose.bones:
                 for constraint in pose_bone.constraints:
-                    if constraint.name.startswith("UMA_skirt"):
+                    if not constraint.name.startswith("UMA_skirt"):
+                        continue
+                    if constraint.name == OFFSET_CONSTRAINT:
+                        continue          # the bias: independent of Amount on purpose
+                    if constraint.name == EXTRA_CONSTRAINT:
+                        _drive_influence(constraint, model, "max(amount - 1.0, 0.0)")
+                    else:
                         _drive_influence(constraint, model)
             # **its own channels, clamped the way the reference clamps them**: X and Y locked (the master only
             # slides up and down), and a Z window of -5 mm..+5 cm rather than a symmetric one. The lock is the
@@ -384,6 +415,11 @@ class SkirtMasterPlain(bpy.types.Operator):
                     str(tuple(master_pose.lock_location)) if master_pose else "no master")
         audit.check("Skirt Master", "the offset channel exists on every panel",
                     offset_channels == len(panels), "%d of %d panels" % (offset_channels, len(panels)))
+        audit.check("Skirt Master", "the bias keeps its own influence",
+                    all(next((c.influence for c in model.pose.bones[root].constraints
+                              if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
+                        for root, _hem, _chain in panels),
+                    "%d offset channel(s) at influence 1" % offset_channels)
         audit.check("Skirt Master", "both controls are on the master",
                     master_pose is not None and AMOUNT_PROP in master_pose.keys()
                     and OFFSET_PROP in master_pose.keys(),
