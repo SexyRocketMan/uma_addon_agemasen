@@ -14,13 +14,15 @@ class DampedTrackProperties(bpy.types.PropertyGroup):
             arm = bpy.context.active_object
             if arm is None or arm.type != 'ARMATURE':
                 return False
+            # **every** bone in the list, not just the first. `return False` used to sit inside this loop, so
+            # a rig without the first bone (a costume with no tail) read the toggle as off, and a rig whose
+            # first bone simply had no constraint read it as off even when the rest carried one.
             for bone_name in bone_names:
-                if bone_name in arm.pose.bones:
-                    pbone = arm.pose.bones[bone_name]
-                    for c in pbone.constraints:
-                        if c.name.endswith(__addon_name__):
-                            return True
-                return False
+                if bone_name not in arm.pose.bones:
+                    continue
+                for c in arm.pose.bones[bone_name].constraints:
+                    if c.name.endswith(__addon_name__):
+                        return True
             return False
         return get
 
@@ -34,6 +36,8 @@ class DampedTrackProperties(bpy.types.PropertyGroup):
                 for bone_name in bone_names:
                     if bone_name in arm.pose.bones:
                         pbone = arm.pose.bones[bone_name]
+                        if any(c.name.endswith(__addon_name__) for c in pbone.constraints):
+                            continue        # already on: a second press must not stack another damped track
                         if pbone.children:
                             c = pbone.constraints.new(type='DAMPED_TRACK')
                             c.name += __addon_name__

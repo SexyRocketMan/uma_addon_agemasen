@@ -471,6 +471,11 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             return
         mesh = _uma_mesh_of(root)
 
+        # The rows below need the deploy keys and the two clocks, and **nothing drew the operator that
+        # makes them**: `uma.build_morph_drivers` was reachable only from F3, while this panel's own error
+        # text said "run Set Up Advanced Morphs". The button now lives where the rows are.
+        layout.operator("uma.build_morph_drivers", icon='SHAPEKEY_DATA')
+
         box = layout.box()
         box.label(text="Animated decals", icon='PLAY')
         for prop, label in (("Spin_Speed", "Spin of @_@ (turns/s)"),
