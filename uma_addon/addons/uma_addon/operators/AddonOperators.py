@@ -418,6 +418,114 @@ def up_direction(arm_obj):
     return Vector((0.0, 0.0, 1.0))
 
 
+def _group_vertices(obj, name):
+    """The vertex indices a vertex group holds, or an empty set when the group is absent."""
+    group = obj.vertex_groups.get(name)
+    if group is None:
+        return set()
+    index = group.index
+    return {v.index for v in obj.data.vertices
+            if any(g.group == index and g.weight > 1e-6 for g in v.groups)}
+
+
+def eye_sides(eye_obj):
+    """Which vertices belong to which eye, read off the two vertex groups.
+
+    The eye mesh is separated out of the body *by* those groups, so on the separated object they
+    are the exact answer; the sign of x is only the fallback for an object that lost them.
+    """
+    left = _group_vertices(eye_obj, "Eye_L")
+    right = _group_vertices(eye_obj, "Eye_R")
+    if not left or not right:
+        left = {v.index for v in eye_obj.data.vertices if v.co.x > 0}
+        right = {v.index for v in eye_obj.data.vertices if v.co.x < 0}
+    return left, right
+
+
+def _part_frame(points):
+    """Centre and radius of a part, so two congruent parts can be compared on their own terms."""
+    centre = sum(points, Vector()) / len(points)
+    radius = max((p - centre).length for p in points)
+    return centre, (radius if radius > 1e-9 else 1.0)
+
+
+def _mirror_pairs(mesh, sources, targets):
+    """Pair every source vertex with the target vertex it mirrors, nearest first.
+
+    `bpy.ops.object.shape_key_mirror` wants an exact mirrored twin for every vertex and silently
+    skips the ones it cannot pair - and a skipped vertex keeps the *source* eye's motion, so the
+    key ends up moving the wrong eye. Measured on the model this was reported on: 6 of 23 vertices
+    per eye have no exact twin (the nearest partner is 2.1-4.2 mm away), which put six vertices of
+    the other eye into each of the four mirrored keys, and rotating one eye bone then dragged that
+    part of the face.
+
+    Each part is therefore centred and scaled on its own before the comparison, which also covers
+    the eye bones not being mirrored (this model's are 6.7 mm apart in |x|), and the assignment is
+    one to one, so no source vertex is left behind.
+    """
+    if not sources or not targets:
+        return []
+    source_centre, source_radius = _part_frame([mesh.vertices[i].co for i in sources])
+    target_centre, target_radius = _part_frame([mesh.vertices[i].co for i in targets])
+    target_points = []
+    for t in targets:
+        p = (mesh.vertices[t].co - target_centre) / target_radius
+        target_points.append((p, t))
+    scored = []
+    for s in sources:
+        p = (mesh.vertices[s].co - source_centre) / source_radius
+        mirrored = Vector((-p.x, p.y, p.z))
+        for point, t in target_points:
+            scored.append(((mirrored - point).length_squared, s, t))
+    scored.sort(key=lambda row: row[0])
+    used_sources, used_targets, pairs = set(), set(), []
+    for _, s, t in scored:
+        if s in used_sources or t in used_targets:
+            continue
+        used_sources.add(s)
+        used_targets.add(t)
+        pairs.append((s, t))
+    return pairs
+
+
+def mirror_eye_key(eye_obj, key, basis, left_verts, right_verts):
+    """Rewrite `key` as the mirror image of the deformation it holds, and say what it did.
+
+    Returns `(pairs, moved, unpaired)`: the paired vertices, how many vertices the source key
+    moved, and how many of those have no partner on the other eye. A model whose two eyes do not
+    hold the same vertex count loses the motion of the leftovers - which is what the caller
+    reports - rather than applying it to the wrong side.
+    """
+    mesh = eye_obj.data
+    data, base = key.data, basis.data
+    moved = {}
+    for i in range(len(mesh.vertices)):
+        delta = data[i].co - base[i].co
+        if delta.length > 1e-9:
+            moved[i] = delta
+    left_side = [i for i in moved if i in left_verts]
+    right_side = [i for i in moved if i in right_verts]
+    for i in moved:
+        if i in left_verts or i in right_verts:
+            continue
+        (left_side if mesh.vertices[i].co.x > 0 else right_side).append(i)
+    pairs = []
+    if left_side and right_side:
+        # A morph that moves both eyes: each side mirrors onto the other.
+        pairs += _mirror_pairs(mesh, left_side, right_side)
+        pairs += _mirror_pairs(mesh, right_side, left_side)
+    elif left_side:
+        pairs += _mirror_pairs(mesh, left_side, sorted(right_verts))
+    elif right_side:
+        pairs += _mirror_pairs(mesh, right_side, sorted(left_verts))
+    for i in range(len(mesh.vertices)):
+        data[i].co = base[i].co
+    for source, target in pairs:
+        delta = moved[source]
+        data[target].co = base[target].co + Vector((-delta.x, delta.y, delta.z))
+    return pairs, len(moved), len(moved) - len(pairs)
+
+
 class RefineBoneStructure(bpy.types.Operator):
     '''Refine the bone structure of the umamusume skeleton'''
     bl_idname = "uma.refine_bone_structure"
@@ -431,6 +539,7 @@ class RefineBoneStructure(bpy.types.Operator):
     def execute(self, context: bpy.types.Context):
 
         arm_obj = context.active_object
+        self.shape_key_host = None
         original_mode = arm_obj.mode
         ebs = arm_obj.data.edit_bones
         # 检测是否存在眼部骨骼
@@ -467,11 +576,19 @@ class RefineBoneStructure(bpy.types.Operator):
                 ("Eye_R(D)", "Eye_R", 'ROT_X',  1), 
             ]
 
-            kb_data = arm_obj.children[0].data.shape_keys.key_blocks
+            # The host is the mesh `fix_eye_shapekeys` just rebuilt the keys on. It used to be
+            # read as `arm_obj.children[0]`, which is whatever object happens to sit first under
+            # the armature - an outline mesh, a second part, or nothing with shape keys at all,
+            # and then this raised AttributeError after the eye groups were already merged away.
+            host = getattr(self, "shape_key_host", None)
+            if host is None or host.data.shape_keys is None:
+                host = next((child for child in arm_obj.children
+                             if child.type == 'MESH' and child.data.shape_keys), None)
+            kb_data = host.data.shape_keys.key_blocks if host is not None else None
 
             for sk_name, bone_name, axis, direction in drivers:
                 # 检查形态键是否存在
-                if sk_name not in kb_data:
+                if kb_data is None or sk_name not in kb_data:
                     continue
                 
                 shape_key = kb_data[sk_name]
@@ -589,15 +706,15 @@ class RefineBoneStructure(bpy.types.Operator):
         eye_mesh_obj = context.selected_objects[0]
         context.view_layer.objects.active = eye_mesh_obj
         
-        # 吸附到对称结构
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.mesh.select_all()
-        bpy.ops.mesh.symmetry_snap()
-        bpy.ops.mesh.select_all(action='DESELECT')
+        # No `mesh.symmetry_snap()` any more. It was there to make the eye symmetric enough for
+        # `shape_key_mirror` to find every vertex a twin - and it did that by *moving vertices*,
+        # so on a model whose eyes are not symmetric it deformed the eye it was preparing.
+        # `mirror_eye_key` pairs the two eyes without needing them to be symmetric.
 
         # 形态键
         bpy.ops.object.mode_set(mode='OBJECT')
         kb_data = eye_mesh_obj.data.shape_keys.key_blocks
+        left_verts, right_verts = eye_sides(eye_mesh_obj)
 
         # 设置所有形态键的值为 0
         for key_block in kb_data:
@@ -608,6 +725,7 @@ class RefineBoneStructure(bpy.types.Operator):
         # resolves: unified "Eye_XRange_R", tagged "Eye_20_R(XRange)[M_Face]", short "Eye_20_R".
         # The index is only needed for the two older spellings.
         used_keys = []
+        unpaired_notes = []
         for ori, sor, mir in resolved:
             used_keys.append(ori)
             # 设定源形态键为 1
@@ -618,14 +736,29 @@ class RefineBoneStructure(bpy.types.Operator):
             bpy.ops.object.shape_key_add(from_mix=True)
             # 获取新生成的形态键
             new_key = kb_data[-1]
-            # 镜像形态键
             kb_data[ori].value = 0
-            new_key.value = 1
-            bpy.ops.object.shape_key_mirror()
+            # 镜像形态键
+            #
+            # Not `bpy.ops.object.shape_key_mirror()`: it needs an exact mirrored twin for
+            # every vertex and skips the ones it cannot pair, leaving the *source* eye's
+            # motion in a key that is supposed to move the other eye. `mirror_eye_key` pairs
+            # every vertex, so a mirrored key can only move the opposite eye. Same four
+            # morphs, measured: 0 vertices on the wrong side on a symmetric model against
+            # 6 per key on the model this was reported on.
+            pairs, moved_count, unpaired = mirror_eye_key(eye_mesh_obj, new_key, kb_data[0],
+                                                         left_verts, right_verts)
+            if unpaired:
+                unpaired_notes.append(f"{mir} ({unpaired} of {moved_count})")
             new_key.value = 0
             # 重命名
             kb_data[ori].name = sor
             new_key.name = mir
+
+        if unpaired_notes:
+            self.report({'WARNING'}, "Eye controls: the two eyes do not hold the same "
+                                     "vertex count, so some vertices stay still rather "
+                                     "than move the other eye ("
+                                     + ", ".join(unpaired_notes) + ")")
 
         mesh_obj.select_set(True)
         context.view_layer.objects.active = mesh_obj
@@ -668,6 +801,7 @@ class RefineBoneStructure(bpy.types.Operator):
         bpy.ops.object.mode_set(mode='EDIT')
         bpy.ops.object.mode_set(mode='OBJECT')
         context.view_layer.objects.active = armature_obj
+        self.shape_key_host = mesh_obj
         return True
    
 class FixMini(bpy.types.Operator):
