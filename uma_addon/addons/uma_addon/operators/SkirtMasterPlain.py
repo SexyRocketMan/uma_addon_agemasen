@@ -112,11 +112,13 @@ def _remove(holder, name):
 
 #: The two controls, as custom properties on the master bone - animatable, and visible in the N-panel.
 AMOUNT_PROP = "Skirt_Amount"
-OFFSET_PROP = "Skirt_Offset"
+#: Retired in 2.35.29: a property driving this bone's vertical travel made the bone un-posable, and a control
+#: nobody can drag cannot be verified either. The bone is the control now; `Skirt_Amount` is still a property.
+OFFSET_PROP = None
 AMOUNT_DESCRIPTION = ("How much the master moves the skirt: 1 = as wired, 0 = the master does nothing, "
                       "2 = twice the transfer")
-OFFSET_DESCRIPTION = ("A constant flare in degrees, added on top of whatever the master does - independent of "
-                      "Amount")
+OFFSET_DESCRIPTION = ("(retired) the constant flare is the `%s` bone's vertical travel, dragged by hand or "
+                      "keyed, and it adds on top of whatever the master does")
 
 #: The bone the Offset channel reads: a child of the master, so a constant flare adds to the master's own rotation
 #: instead of replacing it. Its Z location carries the value, because that is what a `TRANSFORM` can read.
@@ -152,7 +154,8 @@ def _drive_influence(constraint, arm, expression="min(max(amount, 0.0), 1.0)"):
     return driver
 
 
-def _drive_offset(offset_pose, arm):
+def _retired_drive_offset(offset_pose, arm):
+    """Kept for reference only: the offset bone is a control now, so nothing may drive its travel."""
     """Drive the offset bone's vertical travel from `Skirt_Offset`, so that +/-45 deg fills the lift window."""
     offset_pose.driver_remove("location", 2)
     driver = offset_pose.driver_add("location", 2).driver
@@ -365,14 +368,29 @@ class SkirtMasterPlain(bpy.types.Operator):
         if master_pose is not None:
             # **the two controls**, declared on the master so they are animatable from the N-panel
             _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 2.0, AMOUNT_DESCRIPTION)
-            _declare(master_pose, OFFSET_PROP, 0.0, -OFFSET_DEGREES, OFFSET_DEGREES, OFFSET_DESCRIPTION)
+            if OFFSET_PROP and OFFSET_PROP in master_pose.keys():
+                del master_pose[OFFSET_PROP]      # the bone replaced it; a stale property would read as a control
             offset_pose = model.pose.bones.get(OFFSET_BONE)
             if offset_pose is not None:
-                _drive_offset(offset_pose, model)
-                # **the bias is not scaled by the gain** - that is the whole difference between a gain and a
-                # multiplier, and driving the offset channel's influence from Amount made `Offset 45` read as
-                # no flare at all when Amount was 0 (measured: 235.6 mm against 479.5 mm)
+                # **the bone is the control**, so nothing drives its travel. X and Y stay locked (it is a
+                # vertical slider, like the master), Z is free to drag and to key, and a LIMIT_LOCATION clamps
+                # it to the window the transform maps - a control whose last centimetre does nothing is worse
+                # than one that stops.
+                offset_pose.driver_remove("location", 2)
                 offset_pose.lock_location = (True, True, False)
+                offset_pose.rotation_mode = 'XYZ'
+                offset_pose.lock_rotation = (True, True, True)
+                stopped = offset_pose.constraints.get(NUMBERS.SKIRT_TRAVEL_CONSTRAINT)
+                if stopped is None:
+                    stopped = offset_pose.constraints.new('LIMIT_LOCATION')
+                    stopped.name = NUMBERS.SKIRT_TRAVEL_CONSTRAINT
+                stopped.owner_space = 'LOCAL'
+                stopped.use_min_x = stopped.use_max_x = False
+                stopped.use_min_y = stopped.use_max_y = False
+                stopped.use_min_z = stopped.use_max_z = True
+                stopped.min_z = -NUMBERS.SKIRT_LIFT_DOWN_M
+                stopped.max_z = NUMBERS.SKIRT_LIFT_UP_M
+                stopped.use_transform_limit = True
             # Amount drives every constraint this operator wrote - measured at 41 constraints on the reported
             # model, the drivers cost 20.5 ms/frame against 22.1 ms without them (below the noise)
             for pose_bone in model.pose.bones:
@@ -420,11 +438,15 @@ class SkirtMasterPlain(bpy.types.Operator):
                               if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
                         for root, _hem, _chain in panels),
                     "%d offset channel(s) at influence 1" % offset_channels)
-        audit.check("Skirt Master", "both controls are on the master",
-                    master_pose is not None and AMOUNT_PROP in master_pose.keys()
-                    and OFFSET_PROP in master_pose.keys(),
-                    "%s=%.2f %s=%.1f deg" % (AMOUNT_PROP, master_pose[AMOUNT_PROP], OFFSET_PROP,
-                                             master_pose[OFFSET_PROP]) if master_pose else "no master")
+        audit.check("Skirt Master", "the amount control is on the master",
+                    master_pose is not None and AMOUNT_PROP in master_pose.keys(),
+                    "%s=%.2f" % (AMOUNT_PROP, master_pose[AMOUNT_PROP]) if master_pose else "no master")
+        movable = model.pose.bones.get(OFFSET_BONE)
+        audit.check("Skirt Master", "the offset bone can be dragged (Z free, not driven)",
+                    movable is not None and not tuple(movable.lock_location)[2]
+                    and not any(curve.data_path.startswith('pose.bones["%s"].location' % OFFSET_BONE)
+                                for curve in (model.animation_data.drivers if model.animation_data else [])),
+                    "lock_location=%s" % (str(tuple(movable.lock_location)) if movable else "no bone"))
         audit.check("Skirt Master", "no rigify bones were needed", not _rigify_bones(model),
                     ", ".join(_rigify_bones(model)[:4]) or "none in the rig")
         self.report({'INFO'}, "%s: %d panel(s), %d master link(s), %d lift(s), %d chain link(s), "
