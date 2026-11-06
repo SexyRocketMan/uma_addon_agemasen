@@ -348,8 +348,14 @@ class ControllerPanel(BasePanel, bpy.types.Panel):
         layout.operator(BakeFKtoIK.bl_idname, icon='SNAP_ON')
         if SkirtMasterPlain is not None:
             # The skirt master without rigify, for the rigs that keep their skirt family plain - the chain
-            # path below needs rigify bones the damped-track users deliberately do not have.
-            layout.operator(SkirtMasterPlain.bl_idname, icon='CON_TRACKTO')
+            # path below needs rigify bones the damped-track users deliberately do not have. The hinge count is
+            # a scene setting drawn beside the button, because it is geometry: changing it means reshaping the
+            # panels before anything is wired.
+            row = layout.row(align=True)
+            row.operator(SkirtMasterPlain.bl_idname, icon='CON_TRACKTO')
+            # `ControllerPanel.draw` has no `scene_props` local of its own - it reads `obj_props` - so this
+            # panel resolves the scene group here rather than borrowing a name that is not in scope
+            row.prop(getattr(context.scene, "uma_scene", None), "skirt_links", text="links")
         if CollapseRig is not None:
             layout.operator(CollapseRig.bl_idname, icon='ARMATURE_DATA')
 

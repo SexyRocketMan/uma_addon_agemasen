@@ -383,6 +383,14 @@ class UmaScene(bpy.types.PropertyGroup):
                     "blended overlays with clipped maps, and the @_@ eye manga turns from the character's Spin_Speed "
                     "property. A step of its own, runnable without a Shading pass")
 
+    skirt_links: IntProperty(
+        name="Skirt links",
+        default=0, min=0, max=12,
+        description="Hinges per skirt panel for the plain-bone skirt master. 0 keeps the bones the model has; "
+                    "anything else asks the skirt reshape for that many first - it subdivides the bones and "
+                    "rewrites the vertex weights, and the bend is a sum over the links, so this is what the "
+                    "response is made of")
+
     # Which shader library this scene shades with: the id of a manifest in `operators/shaders/`, empty meaning the
     # add-on's default. A scene property rather than a preference, because the shader travels with the scene - and a
     # **StringProperty** rather than an EnumProperty, deliberately: an enum whose `items` is a callback cannot have a

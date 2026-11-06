@@ -196,12 +196,15 @@ class SkirtMasterPlain(bpy.types.Operator):
         if model is None:
             self.report({'ERROR'}, "no armature in the scene")
             return {'CANCELLED'}
-        if self.Links:
+        # the panel draws the count as a scene setting, so the button can ask for six hinges without the F9
+        # redo panel; a script that passes `Links=` still wins
+        links = int(self.Links or getattr(getattr(context.scene, "uma_scene", None), "skirt_links", 0) or 0)
+        if links:
             # **more hinges, before anything is wired**: the chain is what the cascade compounds, so the count
             # belongs to the geometry. `SkirtReshape` does the subdividing *and* the vertex weights, which is the
             # half that cannot be faked by adding bones alone.
-            report = _reshape(model, self.Links)
-            audit.log("Skirt Master", "links: asked for %d per panel -> %s", self.Links, report)
+            report = _reshape(model, links)
+            audit.log("Skirt Master", "links: asked for %d per panel -> %s", links, report)
 
         panels = skirt_panels(model)
         audit.log("Skirt Master", "model %r: %d skirt panel(s) %s",
@@ -268,7 +271,7 @@ class SkirtMasterPlain(bpy.types.Operator):
         finally:
             bpy.ops.object.mode_set(mode='OBJECT')
 
-        linked = lifted = chained = offset_channels = 0
+        linked = lifted = chained = offset_channels = extras = 0
         flares = {}
         for root, hem, chain in panels:
             holder = model.pose.bones.get(root)
@@ -321,6 +324,7 @@ class SkirtMasterPlain(bpy.types.Operator):
             extra.target_space = 'LOCAL_OWNER_ORIENT'
             extra.mix_mode = 'BEFORE'
             extra.influence = 0.0
+            extras += 1
 
             # **and every link below the root follows the one above it.** The model's bones are parented to
             # each other, so they inherit rotation regardless - but a root that turns and children that only
@@ -448,6 +452,10 @@ class SkirtMasterPlain(bpy.types.Operator):
         audit.check("Skirt Master", "the master is locked in X and Y",
                     master_pose is not None and tuple(master_pose.lock_location)[:2] == (True, True),
                     str(tuple(master_pose.lock_location)) if master_pose else "no master")
+        audit.check("Skirt Master", "the gain slot above 1 exists on every panel",
+                    extras == len(panels),
+                    "%d of %d panels (a model rigged before 2.35.28 has none, so scaling above 1 does "
+                    "nothing until the operator is run again)" % (extras, len(panels)))
         audit.check("Skirt Master", "the offset channel exists on every panel",
                     offset_channels == len(panels), "%d of %d panels" % (offset_channels, len(panels)))
         audit.check("Skirt Master", "the bias keeps its own influence",
@@ -469,8 +477,9 @@ class SkirtMasterPlain(bpy.types.Operator):
         audit.check("Skirt Master", "no rigify bones were needed", not _rigify_bones(model),
                     ", ".join(_rigify_bones(model)[:4]) or "none in the rig")
         self.report({'INFO'}, "%s: %d panel(s), %d master link(s), %d lift(s), %d chain link(s), "
-                    "%d offset channel(s)%s"
+                    "%d offset channel(s), %d gain slot(s)%s"
                     % (NUMBERS.SKIRT_MASTER_NAME, len(panels), linked, lifted, chained, offset_channels,
+                       extras,
                        "" if created else " (master reused)"))
         audit.write_report()
         return {'FINISHED'}

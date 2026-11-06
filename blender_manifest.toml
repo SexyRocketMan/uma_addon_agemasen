@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "uma_addon"
-version = "2.35.30"
+version = "2.35.31"
 name = "UMA Addon (Agemasen edition)"
 tagline = "UmaViewer workflow - Pumpkin Rig chains and one-control shading"
 maintainer = "小微在线上, RemoveChestnut"
