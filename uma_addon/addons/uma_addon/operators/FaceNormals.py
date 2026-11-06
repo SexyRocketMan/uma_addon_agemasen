@@ -68,6 +68,8 @@ except ImportError:  # pragma: no cover - only when that file is deleted
 
 from bpy.types import Operator
 
+from ..utils import naming
+
 #: The tag reported by the operators and printed when the step runs, so a report can be told from a stale build.
 TAG = "face-normals-3"
 
@@ -574,7 +576,27 @@ def follow_head(copy, armature, head):
 #: polygons together, and a copy frozen at rest feeds the transfer a lid shape the destination no longer has. Driving
 #: these two from the face's own `Key` datablock is what keeps the donor deforming like the surface its normals are
 #: transferred onto. Everything else on the copy is still removed: being *static* is the property the feature rests on.
-KEPT_COPY_KEYS = ("Eye_EyeHideA_L", "Eye_EyeHideA_R")
+#
+# Asked for by **meaning** since 2.35.21: (group, tag, side, index 22) and not a literal name. The pair
+# this used to be only matches the unified spelling (`Eye_EyeHideA_L`); a mode 0 export spells the same
+# key `Eye_22_L(EyeHideA)[M_Face]` and a mode 1 export `Eye_22_L`, so on those the copy kept **no** key
+# at all and this feature silently degraded to the pre-2.34 fully static copy - the blink artefact it
+# exists to remove came back, with nothing in the log to say so.
+KEPT_COPY_KEY_GROUP = "Eye"
+KEPT_COPY_KEY_TAG = "EyeHideA"
+KEPT_COPY_KEY_INDEX = 22
+
+
+def kept_key_names(keys):
+    """The names in `keys` that close the eyelid, in whatever spelling this model carries."""
+    names = [block.name if hasattr(block, "name") else block for block in keys]
+    wanted = set()
+    for side in ("L", "R"):
+        found = naming.find(names, KEPT_COPY_KEY_GROUP, KEPT_COPY_KEY_TAG, side,
+                            KEPT_COPY_KEY_INDEX, mesh="M_Face")
+        if found:
+            wanted.add(found)
+    return wanted
 
 
 def kept_key_blocks(obj):
@@ -582,8 +604,8 @@ def kept_key_blocks(obj):
     keys = getattr(getattr(obj, "data", None), "shape_keys", None)
     if keys is None:
         return []
-    wanted = {name.lower() for name in KEPT_COPY_KEYS}
-    return [block for block in keys.key_blocks if block.name.lower() in wanted]
+    wanted = kept_key_names(keys.key_blocks)
+    return [block for block in keys.key_blocks if block.name in wanted]
 
 
 def keep_face_keys(copy, face_obj, trace=None):
@@ -606,7 +628,8 @@ def keep_face_keys(copy, face_obj, trace=None):
     keep = {block.name for block in kept_key_blocks(copy)}
     if not keep:
         copy.shape_key_clear()
-        return "no %s key on the face, so the copy stays fully static" % "/".join(KEPT_COPY_KEYS)
+        return ("no %s.%s eye morph on the face (looked for the tagged, short and unified spellings),"
+                " so the copy stays fully static" % (KEPT_COPY_KEY_GROUP, KEPT_COPY_KEY_TAG))
     for block in list(keys.key_blocks):
         if block.name == "Basis" or block.name in keep:
             continue
@@ -785,7 +808,7 @@ def copy_topology_mismatch(copy, face_obj):
     # has been replaced under it - the keys do not change topology, which is what this function is about
     keys = getattr(copy.data, "shape_keys", None)
     if keys is not None:
-        allowed = {"basis"} | {name.lower() for name in KEPT_COPY_KEYS}
+        allowed = {"basis"} | {name.lower() for name in kept_key_names(keys.key_blocks)}
         unexpected = [block.name for block in keys.key_blocks if block.name.lower() not in allowed]
         if unexpected:
             return "the copy has shape keys again (%s)" % ", ".join(unexpected[:3])
