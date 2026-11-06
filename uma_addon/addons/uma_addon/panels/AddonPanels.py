@@ -8,6 +8,10 @@ try:
 except ImportError:
     CollapseRig = None
 try:
+    from ..operators.SkirtMasterPlain import SkirtMasterPlain
+except ImportError:
+    SkirtMasterPlain = None
+try:
     from ..operators.RigifyChains import RigifyChains, RigifyChainRules
 except ImportError:
     RigifyChains = RigifyChainRules = None
@@ -342,6 +346,10 @@ class ControllerPanel(BasePanel, bpy.types.Panel):
             layout.operator(ToggleTwistConstraints.bl_idname, text="Auto Twist")
         layout.operator(GenerateIK.bl_idname, icon='BONE_DATA')
         layout.operator(BakeFKtoIK.bl_idname, icon='SNAP_ON')
+        if SkirtMasterPlain is not None:
+            # The skirt master without rigify, for the rigs that keep their skirt family plain - the chain
+            # path below needs rigify bones the damped-track users deliberately do not have.
+            layout.operator(SkirtMasterPlain.bl_idname, icon='CON_TRACKTO')
         if CollapseRig is not None:
             layout.operator(CollapseRig.bl_idname, icon='ARMATURE_DATA')
 
