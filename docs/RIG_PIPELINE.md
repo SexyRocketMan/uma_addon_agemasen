@@ -37,11 +37,18 @@ additionally releases the MMD parent (`_release_wired_bones :3730`, called `:419
 exactly `Physics.py`'s targets — are chains by default, and the ears are pinned by
 `"fixed_families": {"Ear": "spines.basic_tail"}` (`:845`, overridable at `:1759`).
 
-**Good news:** a family set to `OFF` already skips all three steps (`resolve_rule_modes :1810-1818`) — the metarig
-insertion, the link constraint and the parent release. Widgets and control bones are not the problem: they never
-exist without a `rigify_type` (`:3569`). So "raw bone mode" is a **UX and reporting gap**, not missing machinery:
-`OFF` is not reachable for the ears in Simple mode and nothing tells the user "these stay plain so a damped track
-can drive them".
+**Good news:** a family set to `OFF` (the dropdown's `none`) already skips all three steps
+(`resolve_rule_modes :1810-1818`) — the metarig insertion, the link constraint and the parent release. Widgets and
+control bones are not the problem: they never exist without a `rigify_type` (`:3569`). The model's own bones are
+never deleted or replaced by any of this; `none` only declines to build a control on top of them.
+
+That was a **UX gap**, and it is closed in 2.35.24: a pinned family's row (the ears) was drawn as a locked label,
+so `none` could not be chosen for exactly the family a damped track needs. It is a dropdown now, with the pin
+named (`pinned: spines.basic_tail` / `overrides the pin`) and the `none` tooltip saying what it is for. Measured
+before shipping: the row starts at the pin's own mode, so an untouched dialog changes nothing; with `none` the
+first rule deciding `Ear_01_L` is `{type: "", skip: True, setup_off: True}` — the ears really are left plain; with
+the pin chosen the run reports `fixed` and types them `spines.basic_tail` as before
+(`Tools/verify_rig_plain_bones.py`).
 
 ## The skirt master
 
@@ -93,3 +100,4 @@ per-family "plain" in Simple mode; anything for facial controls.
    and `Tools/verify_physics_panel.py` checks it; the *chained* case is covered by item 1.)
 3. Does `rigify_chains` really refuse an MMR-only-rigged model, as `_already_wired` implies?
 4. Is the chain constraint present on `Ear_01_L` / `Sp_Hi_Tail0_B_00` after a default run?
+

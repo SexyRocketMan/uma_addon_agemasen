@@ -1152,7 +1152,8 @@ TYPE_MODES = {
 # max"*); what a type *does* is rigify's own documentation, and what it does *here* is in the module docstring and
 # in the trace of a run.
 TYPE_CHOICES = [
-    (MODE_OFF, "none", "No control of its own: the bones keep MMR's behaviour"),
+    (MODE_OFF, "none", "No control of its own - plain bones that keep their own rotation, so a damped\n"
+                      " track, a driven rotation or a hand key can move them"),
     (MODE_STUB, "basic.super_copy", "One control per bone, no chain"),
     (MODE_TAIL, "spines.basic_tail", "A chain per root with tweak controls, curling when a control is pushed"),
     (MODE_SPLINE, "limbs.spline_tentacle", "A chain driven by a spline, posed at its `_master` bone"),
@@ -4845,7 +4846,15 @@ class RigifyChains(bpy.types.Operator):
                 row = column.row(align=True)
                 row.label(text="  " + item.family)
                 if item.fixed:
-                    row.label(text="%s (fixed)" % item.fixed, icon='LOCKED')
+                    # **editable, despite the pin.** The row was a locked label, so `none` - the answer a
+                    # damped track needs - could not be chosen for the ears at all, even though the engine
+                    # honours the override and reports it ("fixed (spines.basic_tail), overridden by the
+                    # setup"). The pin is still the `default`, so leaving the row alone changes nothing.
+                    right = row.row(align=True)
+                    right.prop(item, "mode", text="")
+                    right.label(text="pinned: %s" % item.fixed if item.mode == TYPE_MODES.get(item.fixed)
+                                else "overrides the pin",
+                                icon='LOCKED' if item.mode == TYPE_MODES.get(item.fixed) else 'ERROR')
                 else:
                     right = row.row(align=True)
                     right.prop(item, "mode", text="")
@@ -4856,7 +4865,7 @@ class RigifyChains(bpy.types.Operator):
             box = column.box()
             box.label(text="What each group gets:")
             for group in SIMPLE_GROUPS:
-                if not any(item.group == group and not item.fixed for item in self.Families):
+                if not any(item.group == group for item in self.Families):
                     continue
                 box.prop(self, "%s_Mode" % group)
             locked = [(item.family, item.fixed) for item in self.Families if item.fixed]
