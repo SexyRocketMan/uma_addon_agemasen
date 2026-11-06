@@ -7,6 +7,7 @@ from mathutils import Vector
 from ..config import __addon_name__
 
 from ..utils import naming
+from ..utils import audit
 
 from ..utils.Utils import assign_bone_to_collection
 from ..utils import compat
@@ -418,6 +419,28 @@ def up_direction(arm_obj):
     return Vector((0.0, 0.0, 1.0))
 
 
+def eye_symmetry(eye_obj):
+    """`(paired, total, worst)` - how many of the eye's vertices have an exact mirror twin, in metres.
+
+    The four control keys are built by pairing one eye's vertices with the other's, so this is the number that
+    decides whether a model *could* ever have shown the pre-2.35.20 defect (where a vertex with no exact twin was
+    left carrying the source eye's motion). It is logged as information, not as a failure: an asymmetric eye is a
+    property of the model, and 2.35.20+ mirrors it correctly either way.
+    """
+    from mathutils import kdtree
+
+    left, right = eye_sides(eye_obj)
+    points = [eye_obj.data.vertices[i].co.copy() for i in sorted(left | right)]
+    if not points:
+        return 0, 0, 0.0
+    tree = kdtree.KDTree(len(points))
+    for index, point in enumerate(points):
+        tree.insert(point, index)
+    tree.balance()
+    distances = [tree.find(Vector((-p.x, p.y, p.z)))[2] for p in points]
+    paired = sum(1 for d in distances if d < 1e-4)
+    return paired, len(points), max(distances)
+
 def _group_vertices(obj, name):
     """The vertex indices a vertex group holds, or an empty set when the group is absent."""
     group = obj.vertex_groups.get(name)
@@ -540,6 +563,9 @@ class RefineBoneStructure(bpy.types.Operator):
 
         arm_obj = context.active_object
         self.shape_key_host = None
+        # Not a rollback step: this operator is explicitly not reversible (see `Controller.py`'s own note),
+        # so it opens a step to hold the checks and the timing, and says so rather than pretending to undo.
+        audit_step = audit.begin("Refine Structure", target=arm_obj)
         original_mode = arm_obj.mode
         ebs = arm_obj.data.edit_bones
         # 检测是否存在眼部骨骼
@@ -625,6 +651,7 @@ class RefineBoneStructure(bpy.types.Operator):
         if arm_obj.mode != original_mode:
             bpy.ops.object.mode_set(mode=original_mode)
 
+        audit.end(audit_step)
         self.report({'INFO'}, "Refine the skeleton successfully")
         return {'FINISHED'}
 
@@ -715,6 +742,16 @@ class RefineBoneStructure(bpy.types.Operator):
         bpy.ops.object.mode_set(mode='OBJECT')
         kb_data = eye_mesh_obj.data.shape_keys.key_blocks
         left_verts, right_verts = eye_sides(eye_mesh_obj)
+        # Recorded, not enforced: the mirror below pairs these vertices, and a model whose eyes are not
+        # exact mirror twins is the only kind that ever showed the pre-2.35.20 defect. A user's log now
+        # answers "could this model have done that" without a second tool.
+        paired, total, worst = eye_symmetry(eye_mesh_obj)
+        if total:
+            audit.log("Refine Structure", "eye symmetry: %d of %d vertices have an exact mirror twin%s",
+                      paired, total,
+                      "" if paired == total else
+                      " - the other %d are up to %.2f mm off, so a pre-2.35.20 build would have put "
+                      "their motion on the wrong eye" % (total - paired, worst * 1000.0))
 
         # 设置所有形态键的值为 0
         for key_block in kb_data:

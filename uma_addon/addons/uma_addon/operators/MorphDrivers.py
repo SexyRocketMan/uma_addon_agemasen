@@ -39,6 +39,7 @@ morphs the imported mesh actually has, so a file whose parts did not survive the
 import re
 
 import bpy
+from ..utils import audit
 
 TAG = "morph-1"
 
@@ -817,6 +818,7 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
     def execute(self, context):
         # the whole advanced-morph step, on its own: it does not need a Shading run to have happened
         advanced = setup_advanced_morphs()
+        audit.log("Advanced morphs", "read %r", sorted(advanced))
         spin = advanced.get("spin", {})
         report = report_export()
         text = "%s: %d part bind(s), deploy morphs: %s" % (
@@ -828,6 +830,9 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
         # "my export does not work" reports. The lines go to the console; the operator's message carries the
         # verdict, because a UI line cannot hold a report.
         compat = report_compat()
+        audit.check("Advanced morphs", "the model's metadata is readable by this add-on",
+                    not compat["newer"], "metadata format %d%s" % (compat["format"],
+                    ", newer than this add-on" if compat["newer"] else ""))
         for line in report_compat_lines(compat):
             print(line)
         problems = list(report["notes"]) + list(compat["notes"])

@@ -69,6 +69,7 @@ except ImportError:  # pragma: no cover - only when that file is deleted
 from bpy.types import Operator
 
 from ..utils import naming
+from ..utils import audit
 
 #: The tag reported by the operators and printed when the step runs, so a report can be told from a stale build.
 TAG = "face-normals-3"
@@ -626,6 +627,10 @@ def keep_face_keys(copy, face_obj, trace=None):
     if keys is None:
         return "no shape keys to keep"
     keep = {block.name for block in kept_key_blocks(copy)}
+    audit.check("Normal Transfer", "the donor keeps the eyelid keys", bool(keep),
+                ", ".join(sorted(keep)) if keep else
+                "no %s.%s morph found in any spelling - the copy stays fully static"
+                % (KEPT_COPY_KEY_GROUP, KEPT_COPY_KEY_TAG))
     if not keep:
         copy.shape_key_clear()
         return ("no %s.%s eye morph on the face (looked for the tagged, short and unified spellings),"
@@ -1053,11 +1058,23 @@ class FaceNormalsApply(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        report = apply_face_normals(context)
+        with audit.step("Normal Transfer", target=context.active_object) as audit_step:
+            report = apply_face_normals(context)
+            for note in report["notes"]:
+                audit_step.note(note)
+            audit_step.check("a face to transfer onto was found", bool(report["targets"]),
+                             "; ".join(entry["object"] for entry in report["targets"]) or "none")
+            done = [entry for entry in report["targets"] if not entry.get("skipped")]
+            audit_step.check("a donor and a transfer on every face", bool(done),
+                             ", ".join("%s (%s)" % (entry["object"], entry.get("skipped", "ok"))
+                                      for entry in report["targets"]))
+
+        # Written after the step closes, so the report records what the step decided rather than
+        # "still running" - a failed run is the one that has to be explainable.
+        audit.write_report()
         if not report["targets"]:
             self.report({'ERROR'}, "No face found: no object named face/mayu and no face material on any mesh")
             return {'CANCELLED'}
-        done = [entry for entry in report["targets"] if not entry.get("skipped")]
         if not done:
             self.report({'WARNING'}, "Nothing to transfer: %s" % "; ".join(
                 entry.get("skipped", "") for entry in report["targets"]))

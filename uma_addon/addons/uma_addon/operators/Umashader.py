@@ -20,6 +20,7 @@ import os
 from ..config import __addon_name__
 
 from ..utils.Utils import find_file_by_keywords
+from ..utils import audit
 from . import ShaderManifest
 
 # The central shading control (one place to set the look, per-character overrides) lives in its own file so it can
@@ -1402,7 +1403,12 @@ class ApplyShader(bpy.types.Operator):
                            mode))
             return {'CANCELLED'}
         try:
-            return self._apply(context)
+            # The whole run is one audit step: it creates materials, copies and drivers, so a failure half way
+            # through can be rolled back to what was there before instead of leaving a partly shaded model.
+            with audit.step("Shading", target=context.active_object) as audit_step:
+                result = self._apply(context)
+                audit_step.check("the shading run finished", result == {'FINISHED'}, str(result))
+            return result
         finally:
             leave_mode_as_found(context, mode)
             # The run's steps are closed here rather than at the end of `_apply`, because `_apply` has five early
@@ -1410,6 +1416,8 @@ class ApplyShader(bpy.types.Operator):
             # progress bar left open covers the status bar for the rest of the session.
             if Progress is not None:
                 Progress.finish_running()
+            # Written even when the run failed: a failed run is the one that has to be explainable.
+            audit.write_report()
 
     def _apply(self, context: bpy.types.Context):
         obj = context.active_object
@@ -1427,9 +1435,13 @@ class ApplyShader(bpy.types.Operator):
         # reported and the run carries on, applying every part of the look that *was* described.
         manifest, problems = ShaderManifest.active(context)
         if manifest is None:
+            audit.check("Shading", "a shader manifest was found", False,
+                        "; ".join(problems or ["unknown reason"]))
             self.report({'ERROR'}, "no shader manifest: %s" % "; ".join(problems or ["unknown reason"]))
             return {'CANCELLED'}
+        audit.log("Shading", "shader %r, library %r", manifest.get("id"), manifest.get("blend"))
         for problem in problems:
+            audit.warn("Shading", "the manifest of %s: %s" % (manifest.get('id'), problem))
             print(f"[uma_addon] the manifest of {manifest.get('id')}: {problem}")
 
         # 定位 manifest 指定的 shader 库文件
