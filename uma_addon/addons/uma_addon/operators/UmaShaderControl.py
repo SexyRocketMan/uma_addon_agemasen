@@ -856,6 +856,26 @@ def _role_wants_socket(setting, material, offered):
     return True if names is None else socket in names
 
 
+#: The expressions this control writes, and the only thing a driver of its own is recognised by.
+#:
+#: Ownership used to be "the driver's data path is one the current manifest describes", which holds only
+#: while the manifest still names the same nodes. Measured on a re-authored library: renaming one node a row
+#: addresses dropped the owned count from 414 to 413, `status()` undercounted by one, and `unhook()` left the
+#: orphan on the material so the next `hook()` put a second driver beside it. Recording the written paths is
+#: no help - Blender renames a driver's path *with* the node (measured), so the record goes stale while the
+#: driver does not. The expression and its variable names do not move.
+_OUR_EXPRESSIONS = ("local if local >= 0 else glob", "local if flag >= 0 else glob")
+
+
+def _is_our_driver(curve):
+    """Is this curve one this control wrote? Signature only, so a renamed node or a new build cannot hide it."""
+    driver = getattr(curve, "driver", None)
+    if driver is None or driver.type != 'SCRIPTED' or driver.expression not in _OUR_EXPRESSIONS:
+        return False
+    names = {variable.name for variable in driver.variables}
+    return {"local", "glob"} <= names
+
+
 def _own_driver_paths(material):
     """The driver paths this control owns, so it can clear and re-create them without touching anything else."""
     paths = set()
@@ -873,7 +893,8 @@ def unhook(materials):
         if tree is None or tree.animation_data is None:
             continue
         owned = _own_driver_paths(material)
-        doomed = [curve for curve in tree.animation_data.drivers if curve.data_path in owned]
+        doomed = [curve for curve in tree.animation_data.drivers
+                  if curve.data_path in owned or _is_our_driver(curve)]
         for curve in doomed:
             tree.animation_data.drivers.remove(curve)
             removed += 1
@@ -1209,7 +1230,8 @@ def status(context):
         if tree is None or tree.animation_data is None:
             continue
         owned = _own_driver_paths(material)
-        driven += len([curve for curve in tree.animation_data.drivers if curve.data_path in owned])
+        driven += len([curve for curve in tree.animation_data.drivers
+                       if curve.data_path in owned or _is_our_driver(curve)])
     use_table(context)
     if driven:
         return "driven", driven
