@@ -37,6 +37,11 @@ from .RigifyChains import RigifyChains, physics_families, skirt_family
 #: the rigify path's numbers, imported rather than repeated - see the module docstring
 NUMBERS = RigifyChains
 
+#: One `COPY_ROTATION` per link, from the link above it. The rigify path does not need a name of its own for
+#: this (rigify builds the FK chain itself); on plain bones it *is* the bend, measured on the reference rig:
+#: 10 deg of master moves the hem 0.0926 m with these constraints against 0.0164 m without them.
+CHAIN_CONSTRAINT = "UMA_skirt_chain_link"
+
 
 def _armature_of(context):
     """The rig this should act on: the active object, its parent armature, or the scene's first one."""
@@ -77,6 +82,27 @@ def skirt_panels(model):
             panels.append((chain[0], chain[-1], chain))
     return panels
 
+
+def skirt_links(model):
+    """`[(child, parent)]` for every skirt bone whose parent is in the same family - the cascade's edge list.
+
+    Deliberately *not* derived from the panel chains `skirt_panels` walks: a panel that forks (two children on one
+    bone) ends the walk there, and everything below the fork would then be left with no constraint at all - which is
+    the report "only the highest bones get the skirt constraint, the children are empty". The parent relationship is
+    the fact; how a panel is decomposed into chains is this operator's own bookkeeping.
+    """
+    present = physics_families(model)
+    bones = model.data.bones
+    edges = []
+    for family, names in sorted(present.items()):
+        if not family or not skirt_family(family):
+            continue
+        inside = {name for name in names if name in bones and "handle" not in name.lower()}
+        for name in sorted(inside):
+            parent = bones[name].parent
+            if parent is not None and parent.name in inside:
+                edges.append((name, parent.name))
+    return edges
 
 def _remove(holder, name):
     existing = holder.constraints.get(name)
@@ -155,8 +181,8 @@ class SkirtMasterPlain(bpy.types.Operator):
         finally:
             bpy.ops.object.mode_set(mode='OBJECT')
 
-        linked = lifted = 0
-        for root, hem, _chain in panels:
+        linked = lifted = chained = 0
+        for root, hem, chain in panels:
             holder = model.pose.bones.get(root)
             if holder is None:
                 continue
@@ -194,8 +220,41 @@ class SkirtMasterPlain(bpy.types.Operator):
             lift.target_space = 'LOCAL'
             lifted += 1
 
+            # **and every link below the root follows the one above it.** The model's bones are parented to
+            # each other, so they inherit rotation regardless - but a root that turns and children that only
+            # inherit swing the whole panel as one plank. The reference rig adds a `COPY_ROTATION` (BEFORE,
+            # LOCAL -> LOCAL_OWNER_ORIENT) per link, which compounds the master's turn down the chain and is
+            # what makes a panel *bend*: measured there, 10 deg of master moves the hem 0.0926 m with the
+            # cascade and 0.0164 m without it.
+            for _link_child, _link_parent in ():
+                pass            # the real pass is below, over every parent/child pair of the family
+
+        # **the cascade, over every link of every skirt family** - parent-based, so a forked panel is
+        # covered too (see `skirt_links`). This is the pass that makes a panel bend instead of swinging as
+        # a plank: on the reference rig, 10 deg of master moves the hem 0.0926 m with these constraints and
+        # 0.0164 m without them.
+        links = skirt_links(model)
+        for child_name, parent_name in links:
+            child = model.pose.bones.get(child_name)
+            if child is None:
+                continue
+            _remove(child, CHAIN_CONSTRAINT)
+            step = child.constraints.new('COPY_ROTATION')
+            step.name = CHAIN_CONSTRAINT
+            step.target = model
+            step.subtarget = parent_name
+            step.owner_space = 'LOCAL'
+            step.target_space = 'LOCAL_OWNER_ORIENT'
+            step.mix_mode = 'BEFORE'
+            chained += 1
+
         master_pose = model.pose.bones.get(NUMBERS.SKIRT_MASTER_NAME)
         if master_pose is not None:
+            # **its own channels, clamped the way the reference clamps them**: X and Y locked (the master only
+            # slides up and down), and a Z window of -5 mm..+5 cm rather than a symmetric one. The lock is the
+            # part a user notices - without it the master slides anywhere in the viewport and the lift answers
+            # to a drag that was meant to be a sideways nudge.
+            master_pose.lock_location = (True, True, False)
             travel = master_pose.constraints.get(NUMBERS.SKIRT_TRAVEL_CONSTRAINT)
             if travel is None:
                 travel = master_pose.constraints.new('LIMIT_LOCATION')
@@ -204,8 +263,8 @@ class SkirtMasterPlain(bpy.types.Operator):
             travel.use_min_x = travel.use_max_x = False
             travel.use_min_y = travel.use_max_y = False
             travel.use_min_z = travel.use_max_z = True
-            travel.min_z = -NUMBERS.SKIRT_LIFT_WINDOW_M
-            travel.max_z = NUMBERS.SKIRT_LIFT_WINDOW_M
+            travel.min_z = -NUMBERS.SKIRT_LIFT_DOWN_M
+            travel.max_z = NUMBERS.SKIRT_LIFT_UP_M
             travel.use_transform_limit = True
         context.view_layer.update()
 
@@ -213,10 +272,16 @@ class SkirtMasterPlain(bpy.types.Operator):
                     "%s (%s)" % (NUMBERS.SKIRT_MASTER_NAME, "created" if created else "reused"))
         audit.check("Skirt Master", "every panel root drives from it", lifted == len(panels),
                     "%d of %d panels" % (lifted, len(panels)))
+        expected_links = len(links)
+        audit.check("Skirt Master", "every link below a root follows the one above it",
+                    chained == expected_links, "%d of %d links" % (chained, expected_links))
+        audit.check("Skirt Master", "the master is locked in X and Y",
+                    master_pose is not None and tuple(master_pose.lock_location)[:2] == (True, True),
+                    str(tuple(master_pose.lock_location)) if master_pose else "no master")
         audit.check("Skirt Master", "no rigify bones were needed", not _rigify_bones(model),
                     ", ".join(_rigify_bones(model)[:4]) or "none in the rig")
-        self.report({'INFO'}, "%s: %d panel(s), %d link + %d lift constraint(s)%s"
-                    % (NUMBERS.SKIRT_MASTER_NAME, len(panels), linked, lifted,
+        self.report({'INFO'}, "%s: %d panel(s), %d master link(s), %d lift(s), %d chain link(s)%s"
+                    % (NUMBERS.SKIRT_MASTER_NAME, len(panels), linked, lifted, chained,
                        "" if created else " (master reused)"))
         audit.write_report()
         return {'FINISHED'}
