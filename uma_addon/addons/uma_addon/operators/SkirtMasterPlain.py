@@ -110,13 +110,16 @@ def _remove(holder, name):
         holder.constraints.remove(existing)
 
 
-#: The two controls, as custom properties on the master bone - animatable, and visible in the N-panel.
-AMOUNT_PROP = "Skirt_Amount"
+#: Retired in 2.35.30: the multiplier is the master's own **scale**, which is the gesture an animator already
+#: uses to make a control do more. A property was a second control for the same thing.
+AMOUNT_PROP = None
+#: The path the gain drivers read: the master's X scale (S scales all three axes, so one is enough).
+GAIN_PATH = 'pose.bones["%s"].scale[0]'
 #: Retired in 2.35.29: a property driving this bone's vertical travel made the bone un-posable, and a control
 #: nobody can drag cannot be verified either. The bone is the control now; `Skirt_Amount` is still a property.
 OFFSET_PROP = None
-AMOUNT_DESCRIPTION = ("How much the master moves the skirt: 1 = as wired, 0 = the master does nothing, "
-                      "2 = twice the transfer")
+AMOUNT_DESCRIPTION = ("(retired) the multiplier is the master's scale: 1 = as wired, 0 = the master does "
+                      "nothing, 2 = twice the transfer")
 OFFSET_DESCRIPTION = ("(retired) the constant flare is the `%s` bone's vertical travel, dragged by hand or "
                       "keyed, and it adds on top of whatever the master does")
 
@@ -140,16 +143,16 @@ def _declare(master_pose, name, value, minimum, maximum, description):
         pass
 
 
-def _drive_influence(constraint, arm, expression="min(max(amount, 0.0), 1.0)"):
-    """Drive a constraint's influence from the master's `Skirt_Amount`."""
+def _drive_influence(constraint, arm, expression="min(max(gain, 0.0), 1.0)"):
+    """Drive a constraint's influence from the master's own scale - the multiplier an animator reaches for."""
     constraint.driver_remove("influence")
     driver = constraint.driver_add("influence").driver
     driver.type = 'SCRIPTED'
     variable = driver.variables.new()
-    variable.name = "amount"
+    variable.name = "gain"
     variable.type = 'SINGLE_PROP'
     variable.targets[0].id = arm
-    variable.targets[0].data_path = 'pose.bones["%s"]["%s"]' % (NUMBERS.SKIRT_MASTER_NAME, AMOUNT_PROP)
+    variable.targets[0].data_path = GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME
     driver.expression = expression
     return driver
 
@@ -178,6 +181,12 @@ class SkirtMasterPlain(bpy.types.Operator):
                       "path wires the same two channels through its chain instead")
     bl_options = {'REGISTER', 'UNDO'}
 
+    Links: bpy.props.IntProperty(
+        name="Links", default=0, min=0, max=12,
+        description=("Hinges per skirt panel. 0 keeps the bones the model has; anything else asks the skirt "
+                     "reshape for that many first - it subdivides the bones and rewrites the vertex weights, "
+                     "and the bend is a sum over the links, so this is what the response is made of"))
+
     @classmethod
     def poll(cls, context):
         return _armature_of(context) is not None
@@ -187,6 +196,13 @@ class SkirtMasterPlain(bpy.types.Operator):
         if model is None:
             self.report({'ERROR'}, "no armature in the scene")
             return {'CANCELLED'}
+        if self.Links:
+            # **more hinges, before anything is wired**: the chain is what the cascade compounds, so the count
+            # belongs to the geometry. `SkirtReshape` does the subdividing *and* the vertex weights, which is the
+            # half that cannot be faked by adding bones alone.
+            report = _reshape(model, self.Links)
+            audit.log("Skirt Master", "links: asked for %d per panel -> %s", self.Links, report)
+
         panels = skirt_panels(model)
         audit.log("Skirt Master", "model %r: %d skirt panel(s) %s",
                   model.name, len(panels), [root for root, _hem, _chain in panels])
@@ -367,7 +383,8 @@ class SkirtMasterPlain(bpy.types.Operator):
         master_pose = model.pose.bones.get(NUMBERS.SKIRT_MASTER_NAME)
         if master_pose is not None:
             # **the two controls**, declared on the master so they are animatable from the N-panel
-            _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 2.0, AMOUNT_DESCRIPTION)
+            if AMOUNT_PROP:
+                _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 2.0, AMOUNT_DESCRIPTION)
             if OFFSET_PROP and OFFSET_PROP in master_pose.keys():
                 del master_pose[OFFSET_PROP]      # the bone replaced it; a stale property would read as a control
             offset_pose = model.pose.bones.get(OFFSET_BONE)
@@ -400,7 +417,7 @@ class SkirtMasterPlain(bpy.types.Operator):
                     if constraint.name == OFFSET_CONSTRAINT:
                         continue          # the bias: independent of Amount on purpose
                     if constraint.name == EXTRA_CONSTRAINT:
-                        _drive_influence(constraint, model, "max(amount - 1.0, 0.0)")
+                        _drive_influence(constraint, model, "max(gain - 1.0, 0.0)")
                     else:
                         _drive_influence(constraint, model)
             # **its own channels, clamped the way the reference clamps them**: X and Y locked (the master only
@@ -438,9 +455,11 @@ class SkirtMasterPlain(bpy.types.Operator):
                               if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
                         for root, _hem, _chain in panels),
                     "%d offset channel(s) at influence 1" % offset_channels)
-        audit.check("Skirt Master", "the amount control is on the master",
-                    master_pose is not None and AMOUNT_PROP in master_pose.keys(),
-                    "%s=%.2f" % (AMOUNT_PROP, master_pose[AMOUNT_PROP]) if master_pose else "no master")
+        gain_drivers = [curve for curve in (model.animation_data.drivers if model.animation_data else [])
+                        if GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME in str(curve.driver.variables[0].targets[0].data_path)
+                        if curve.driver.variables]
+        audit.check("Skirt Master", "the gain is the master's scale", bool(gain_drivers),
+                    "%d driver(s) read %s" % (len(gain_drivers), GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME))
         movable = model.pose.bones.get(OFFSET_BONE)
         audit.check("Skirt Master", "the offset bone can be dragged (Z free, not driven)",
                     movable is not None and not tuple(movable.lock_location)[2]
@@ -455,6 +474,26 @@ class SkirtMasterPlain(bpy.types.Operator):
                        "" if created else " (master reused)"))
         audit.write_report()
         return {'FINISHED'}
+
+
+def _reshape(model, links):
+    """Ask `SkirtReshape` for `links` hinges per panel, reporting through the run log."""
+    class Trail:
+        def info(self, text, *args):
+            audit.log("Skirt Reshape", text % args if args else text)
+
+        def check(self, label, ok, detail=""):
+            audit.check("Skirt Reshape", label, ok, detail)
+
+        def warn(self, text, *args):
+            audit.warn("Skirt Reshape", text % args if args else text)
+
+    from .SkirtReshape import reshape_skirt_panels
+    shaped = reshape_skirt_panels(model, Trail(), forced=int(links))
+    audit.check("Skirt Reshape", "the panels were reshaped to %d link(s)" % links,
+                bool(shaped.get("reshaped")), "reshaped %d panel(s), wrote %d weight(s)"
+                % (len(shaped.get("reshaped") or []), shaped.get("writes", 0)))
+    return shaped.get("reshaped") or []
 
 
 def _rigify_bones(model):
