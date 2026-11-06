@@ -4,8 +4,12 @@ UmaViewer can spell morph names in three ways, and an operator here should not c
 model it is looking at happens to use:
 
     tagged   EyeBrow_1_R(WaraiA)[M_Face]   stock UmaViewer, UmaViewer fork mode 0
-    short    EyeBrow_1_R                   UmaViewer fork modes 1/2, and older forks
-    unified  Brow_WaraiA_R                 UmaViewer fork mode 3 (descriptive, fits a vmd)
+    short    EyeBrow_1_R                   UmaViewer fork mode 1, and older forks
+    unified  Brow_WaraiA_R                 UmaViewer fork mode 2 (descriptive, fits a vmd) - the default
+
+(The fork's numbering is 0 tagged / 1 short / 2 unified, as `Config.cs` and docs/MORPH_NAMES.md have it;
+a third mode existed for a while as number 2 - "Both", every morph under its tagged name *and* its short
+one - and was retired, so 2 means unified.)
 
 The unified spelling is what the fork exports by default: an english group token, the romaji action
 tag and the side, without the numeric index or the source mesh. It exists because a vmd morph name
