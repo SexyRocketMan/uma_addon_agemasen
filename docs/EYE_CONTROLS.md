@@ -3,7 +3,42 @@
 Reported by a user of 2.35.19 on a model of Aston Machan: after *Refine Structure*, rotating one eye
 bone deformed part of the **other** eye. Not reproducible on models exported here.
 
-This is what it was, how it was measured, and what changed.
+This is what it was, how it was measured, what changed, and why it can look like it comes and goes.
+
+## When it arrived
+
+The defect is as old as the eye controls themselves — there was never a working version of this
+feature:
+
+| | |
+|---|---|
+| introduced | upstream commit `d96d97b`, **2026-02-21**, manifest version **2.6.0** (`AddonOperators.fix_eye_shapekeys`, and in the same snapshot `symmetry_snap` + `shape_key_mirror`) |
+| changed since | nothing in the mechanics until 2.35.20 — the fork only replaced the four *literal* morph names with `naming.find` (2026-09-21, so modes 0/1/2 all resolve) |
+| shipped to users in | every release from then on, upstream 2.6.0 through this fork's 2.35.19 |
+
+So an answer to "when did this start" is: with the first build that had bone-driven eye controls. What
+changed in October–November is not the code but the *models* reaching it — models exported here are
+exactly symmetric, models from other packs are not.
+
+## Why it can seem to disappear
+
+The outcome is a pure function of the eye geometry: which vertices have an exact mirror twin decides
+which ones the old mirror left behind. No randomness is involved, so **the same `.pmx` with the same
+add-on version always gives the same result** — if a report goes away on a retry, something about the
+input changed, not the bug. There are two ways that happens:
+
+* **A different export of the same character.** Ours are exactly symmetric (46/46 vertices to
+  0.000000 m); the reported file was 34/46. Re-import an export made here and the symptom vanishes
+  for that model. It comes back on the next model from elsewhere.
+* **The knife edge.** `symmetry_snap` moved the eye toward symmetry before the mirror ran. A model
+  that is only *slightly* asymmetric can land on either side of "every vertex paired" depending on
+  millimetre-level differences between two exports of it — measured on an eye with no exact twins at
+  all, the snap reached only 36/46, so for a gentler asymmetry it plausibly reaches 46/46.
+
+To tell which case a report is, `Tools/pmx_inspect.py eyes <file.pmx>` in UmaViewer-PMX-Export-Patch
+answers it without Blender: it reads the `Eye_L`/`Eye_R` weights out of the `.pmx` and prints how many
+vertices have an exact twin (exit 1 when some do not). `Tools/verify_eye_structure.py` says the same
+after an import, as its first section.
 
 ## Where the eyes come from
 
@@ -48,6 +83,28 @@ model's eye geometry:
 
 That is the "deformed eyes" half of the report: the eye is nudged for a mirror that then still fails.
 The step is gone — `mirror_eye_key` does not need the eyes to be symmetric.
+
+## The three morph naming modes
+
+The four source morphs are not looked up by a literal name: `naming.find(...)` is asked for
+`("Eye", "XRange", "R", index=20)` and tries the unified spelling, then the tagged one, then the short
+one, then any key that parses to the same group/tag/side. So all three modes are meant to reach it,
+and this is measured rather than assumed — 1001 exported once per mode (`--morph-name-mode 0|1|2`) and
+run through `Tools/verify_eye_structure.py`:
+
+| mode | spelling in the `.pmx` | morphs | eye controls |
+|---|---|---|---|
+| 0 tagged | `Eye_20_R(XRange)[M_Face]` | **253** | all eight keys, one eye each, exact mirrors |
+| 1 short | `Eye_20_R` | 205 | same |
+| 2 unified | `Eye_XRange_R` | 205 | same |
+
+The index in the lookup is what makes mode 1 work at all: its short spelling carries no tag, so
+`Eye_20_R` (XRange) and `Eye_21_R` (YRange) differ only by that number.
+
+Mode 0 writing 48 more morphs is the mesh tag doing its job: the game's eyebrow morphs exist on the
+face mesh *and* on the eyebrow mesh, and the tagged spelling records which (`[M_Face]`, `[M_Mayu]`),
+so the file holds two keys per brow morph. Modes 1 and 2 drop the mesh part of the name, so they
+collapse to one key per brow morph. Both are usable, they are just not the same file.
 
 ## Measured, on the reported file
 
