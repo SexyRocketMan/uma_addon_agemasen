@@ -125,7 +125,10 @@ OFFSET_DESCRIPTION = ("(retired) the constant flare is the `%s` bone's vertical 
 
 #: The bone the Offset channel reads: a child of the master, so a constant flare adds to the master's own rotation
 #: instead of replacing it. Its Z location carries the value, because that is what a `TRANSFORM` can read.
-OFFSET_BONE = "UMA_skirt_offset"
+#: **Retired in 2.35.32**: a second control for the rest shape, and the report was that it reads as redundant -
+#: the master's own Z travel moves the panels and its scale scales them. None turns its creation, its channel and
+#: its checks off; a re-run still removes an offset bone an earlier build left in the rig.
+OFFSET_BONE = None
 OFFSET_CONSTRAINT = "UMA_skirt_master_offset"
 
 #: The second copy slot that carries the part of `Skirt_Amount` above 1 (an influence cannot exceed 1).
@@ -257,17 +260,21 @@ class SkirtMasterPlain(bpy.types.Operator):
                 master.parent = None
             # the Offset channel's own bone: a child of the master, so a constant flare adds to the master's
             # rotation instead of replacing it, and it takes the master's frame for free
-            offset_bone = edit.get(OFFSET_BONE)
-            if offset_bone is None:
+            offset_bone = edit.get("UMA_skirt_offset")
+            if not OFFSET_BONE and offset_bone is not None:
+                edit.remove(offset_bone)          # a rig from an earlier build keeps no retired control
+                offset_bone = None
+            if OFFSET_BONE and offset_bone is None:
                 offset_bone = edit.new(OFFSET_BONE)
-            offset_bone.use_deform = False
+            if offset_bone is not None:
+                offset_bone.use_deform = False
             # **below the master, not on top of it**: coincident the two are indistinguishable in the viewport,
             # and moving this bone's rest position does not move the channel (the transform reads its *local*
             # location, which the driver owns)
-            offset_bone.head = master.head + Vector((0.0, 0.0, -0.12))
-            offset_bone.tail = offset_bone.head + (master.tail - master.head)
-            offset_bone.parent = master
-            offset_bone.use_connect = False
+                offset_bone.head = master.head + Vector((0.0, 0.0, -0.12))
+                offset_bone.tail = offset_bone.head + (master.tail - master.head)
+                offset_bone.parent = master
+                offset_bone.use_connect = False
         finally:
             bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -357,7 +364,7 @@ class SkirtMasterPlain(bpy.types.Operator):
         # **the Offset channel**: a constant flare, independent of where the master is. Same shape as the lift
         # (location -> rotation about each panel's own flare axis), reading the offset bone instead of the
         # master, and that bone's travel is driven by the property - so at Offset 0 it adds nothing.
-        for root, _hem, _chain in panels:
+        for root, _hem, _chain in (panels if OFFSET_BONE else []):
             holder = model.pose.bones.get(root)
             if holder is None or root not in flares:
                 continue
@@ -391,7 +398,7 @@ class SkirtMasterPlain(bpy.types.Operator):
                 _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 2.0, AMOUNT_DESCRIPTION)
             if OFFSET_PROP and OFFSET_PROP in master_pose.keys():
                 del master_pose[OFFSET_PROP]      # the bone replaced it; a stale property would read as a control
-            offset_pose = model.pose.bones.get(OFFSET_BONE)
+            offset_pose = model.pose.bones.get(OFFSET_BONE) if OFFSET_BONE else None
             if offset_pose is not None:
                 # **the bone is the control**, so nothing drives its travel. X and Y stay locked (it is a
                 # vertical slider, like the master), Z is free to drag and to key, and a LIMIT_LOCATION clamps
@@ -456,8 +463,9 @@ class SkirtMasterPlain(bpy.types.Operator):
                     extras == len(panels),
                     "%d of %d panels (a model rigged before 2.35.28 has none, so scaling above 1 does "
                     "nothing until the operator is run again)" % (extras, len(panels)))
-        audit.check("Skirt Master", "the offset channel exists on every panel",
-                    offset_channels == len(panels), "%d of %d panels" % (offset_channels, len(panels)))
+        if OFFSET_BONE:
+            audit.check("Skirt Master", "the offset channel exists on every panel",
+                        offset_channels == len(panels), "%d of %d panels" % (offset_channels, len(panels)))
         audit.check("Skirt Master", "the bias keeps its own influence",
                     all(next((c.influence for c in model.pose.bones[root].constraints
                               if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
@@ -468,12 +476,14 @@ class SkirtMasterPlain(bpy.types.Operator):
                         if curve.driver.variables]
         audit.check("Skirt Master", "the gain is the master's scale", bool(gain_drivers),
                     "%d driver(s) read %s" % (len(gain_drivers), GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME))
-        movable = model.pose.bones.get(OFFSET_BONE)
-        audit.check("Skirt Master", "the offset bone can be dragged (Z free, not driven)",
-                    movable is not None and not tuple(movable.lock_location)[2]
-                    and not any(curve.data_path.startswith('pose.bones["%s"].location' % OFFSET_BONE)
-                                for curve in (model.animation_data.drivers if model.animation_data else [])),
-                    "lock_location=%s" % (str(tuple(movable.lock_location)) if movable else "no bone"))
+        movable = model.pose.bones.get(OFFSET_BONE) if OFFSET_BONE else None
+        if not OFFSET_BONE:
+            audit.log("Skirt Master", "note: the offset control is retired (2.35.32) - the master's own Z "
+                      "travel and its scale are the controls")
+        if OFFSET_BONE:
+            audit.check("Skirt Master", "the offset bone can be dragged (Z free, not driven)",
+                        movable is not None and not tuple(movable.lock_location)[2],
+                        "lock_location=%s" % (str(tuple(movable.lock_location)) if movable else "no bone"))
         audit.check("Skirt Master", "no rigify bones were needed", not _rigify_bones(model),
                     ", ".join(_rigify_bones(model)[:4]) or "none in the rig")
         self.report({'INFO'}, "%s: %d panel(s), %d master link(s), %d lift(s), %d chain link(s), "
