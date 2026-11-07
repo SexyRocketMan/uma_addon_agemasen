@@ -135,6 +135,9 @@ OFFSET_CONSTRAINT = "UMA_skirt_master_offset"
 
 #: The second copy slot that carries the part of `Skirt_Amount` above 1 (an influence cannot exceed 1).
 EXTRA_CONSTRAINT = "UMA_skirt_master_extra"
+#: The same second slot for the **lift** channel: the gain has to scale the flare as well as the transfer, and
+#: an influence cannot exceed 1 either.
+LIFT_EXTRA_CONSTRAINT = "UMA_skirt_master_lift_extra"
 OFFSET_DEGREES = 45.0
 
 
@@ -325,6 +328,32 @@ class SkirtMasterPlain(bpy.types.Operator):
             lift.target_space = 'LOCAL'
             lifted += 1
 
+            # **the lift gets the same above-1 slot as the transfer**, or the gain scales a rotation and leaves
+            # the flare untouched - reported as "I was testing the curl by lifting the master, and that is not
+            # affected by the master scale"
+            _remove(holder, LIFT_EXTRA_CONSTRAINT)
+            lift_extra = holder.constraints.new('TRANSFORM')
+            lift_extra.name = LIFT_EXTRA_CONSTRAINT
+            lift_extra.target = model
+            lift_extra.subtarget = NUMBERS.SKIRT_MASTER_NAME
+            lift_extra.map_from = 'LOCATION'
+            lift_extra.map_to = 'ROTATION'
+            for suffix in ("x", "y", "z"):
+                setattr(lift_extra, "map_to_%s_from" % suffix, 'Z')
+                live = suffix == "z"
+                setattr(lift_extra, "from_min_%s" % suffix,
+                        -NUMBERS.SKIRT_LIFT_WINDOW_M if live else 0.0)
+                setattr(lift_extra, "from_max_%s" % suffix,
+                        NUMBERS.SKIRT_LIFT_WINDOW_M if live else 0.0)
+            for suffix, angle in zip(("x", "y", "z"), flare):
+                setattr(lift_extra, "to_min_%s_rot" % suffix, -angle)
+                setattr(lift_extra, "to_max_%s_rot" % suffix, angle)
+            lift_extra.to_euler_order = 'XYZ'
+            lift_extra.mix_mode_rot = 'ADD'
+            lift_extra.owner_space = 'LOCAL'
+            lift_extra.target_space = 'LOCAL'
+            lift_extra.influence = 0.0
+
             # **the excess of Amount above 1**: a constraint's influence cannot pass 1, so a second copy slot
             # carries whatever is left over. At Amount 1.0 its influence is 0 and it changes nothing; at 2.0
             # it is a second full copy, which doubles the transfer instead of silently capping it.
@@ -433,6 +462,9 @@ class SkirtMasterPlain(bpy.types.Operator):
                         continue
                     if constraint.name == OFFSET_CONSTRAINT:
                         continue          # the bias: independent of Amount on purpose
+                    if constraint.name == LIFT_EXTRA_CONSTRAINT:
+                        _drive_influence(constraint, model, "max(gain - 1.0, 0.0)")
+                        continue
                     if constraint.name == EXTRA_CONSTRAINT:
                         _drive_influence(constraint, model, "max(gain - 1.0, 0.0)")
                     else:
@@ -486,11 +518,15 @@ class SkirtMasterPlain(bpy.types.Operator):
         # **measured here, on this build**: a 10 deg turn of the master at scale 1 and at scale 2. Equal numbers
         # mean this Blender does not stack the two copy slots, and then the extra slot has to be built a
         # different way; 2x means the rig is fine and the question is how the master is being scaled.
-        one, two = _measure_gain(model, panels)
+        one, two, lift_one, lift_two = _measure_gain(model, panels)
         if one is not None:
             audit.check("Skirt Master", "the scale doubles the panel's turn",
                         two is not None and two > 1.5 * one,
                         "10 deg at scale 1 -> %.2f deg; the same at scale 2 -> %.2f deg" % (one, two))
+            audit.check("Skirt Master", "and doubles the lift",
+                        lift_two is not None and lift_two > 1.5 * lift_one,
+                        "lifted 5 cm: scale 1 -> %.2f deg, scale 2 -> %.2f deg"
+                        % (lift_one, lift_two))
         movable = model.pose.bones.get(OFFSET_BONE) if OFFSET_BONE else None
         if not OFFSET_BONE:
             audit.log("Skirt Master", "note: the offset control is retired (2.35.32) - the master's own Z "
@@ -534,7 +570,7 @@ def _reshape(model, links):
 
 
 def _measure_gain(model, panels):
-    """`(degrees at scale 1, degrees at scale 2)` for the first panel root, restoring the master's pose.
+    """`(rotation at 1x, at 2x, lift at 1x, at 2x)` for the first panel root, restoring the master's pose.
 
     A constraint influence cannot exceed 1, so the part of the gain above 1 rides on a second copy slot - and whether
     that stack doubles the turn depends on the constraint evaluation the build does. This measures it where the rig
@@ -550,6 +586,7 @@ def _measure_gain(model, panels):
         def turn(scale):
             master.scale = (scale, scale, scale)
             master.rotation_euler = (0.0, 0.0, 0.0)
+            master.location = (0.0, 0.0, 0.0)
             model.update_tag()
             bpy.context.view_layer.update()
             rest = model.pose.bones[root].matrix.to_quaternion()
@@ -558,7 +595,20 @@ def _measure_gain(model, panels):
             bpy.context.view_layer.update()
             return math.degrees(rest.rotation_difference(
                 model.pose.bones[root].matrix.to_quaternion()).angle)
-        return turn(1.0), turn(2.0)
+
+        def lift(scale):
+            master.scale = (scale, scale, scale)
+            master.rotation_euler = (0.0, 0.0, 0.0)
+            master.location = (0.0, 0.0, 0.0)
+            model.update_tag()
+            bpy.context.view_layer.update()
+            rest = model.pose.bones[root].matrix.to_quaternion()
+            master.location = (0.0, 0.0, NUMBERS.SKIRT_LIFT_UP_M)
+            model.update_tag()
+            bpy.context.view_layer.update()
+            return math.degrees(rest.rotation_difference(
+                model.pose.bones[root].matrix.to_quaternion()).angle)
+        return turn(1.0), turn(2.0), lift(1.0), lift(2.0)
     finally:
         master.rotation_euler = keep[0]
         master.scale = keep[1]
