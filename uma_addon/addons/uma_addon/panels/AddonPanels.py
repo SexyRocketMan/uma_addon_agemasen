@@ -8,9 +8,11 @@ try:
 except ImportError:
     CollapseRig = None
 try:
+    # the module as well as the class: the master bone's name is `NUMBERS.SKIRT_MASTER_NAME`, module level
+    from ..operators import SkirtMasterPlain as SkirtMasterPlainModule
     from ..operators.SkirtMasterPlain import SkirtMasterPlain
 except ImportError:
-    SkirtMasterPlain = None
+    SkirtMasterPlain = SkirtMasterPlainModule = None
 try:
     from ..operators.RigifyChains import RigifyChains, RigifyChainRules
 except ImportError:
@@ -363,8 +365,8 @@ class ControllerPanel(BasePanel, bpy.types.Panel):
             if master_pose is None:
                 shape.label(text="top / step: run the skirt master first")
             else:
-                shape.prop(master_pose, '["%s"]' % SkirtMasterPlain.TOP_PROP, text="top")
-                shape.prop(master_pose, '["%s"]' % SkirtMasterPlain.STEP_PROP, text="step")
+                shape.prop(master_pose, '["%s"]' % SkirtMasterPlainModule.TOP_PROP, text="top")
+                shape.prop(master_pose, '["%s"]' % SkirtMasterPlainModule.STEP_PROP, text="step")
         if CollapseRig is not None:
             layout.operator(CollapseRig.bl_idname, icon='ARMATURE_DATA')
 
@@ -413,11 +415,13 @@ def _is_uma_root(obj):
 
 def _uma_skirt_master(context):
     """The skirt master bone of the character this panel is looking at, or None - it exists only after the build."""
+    if SkirtMasterPlainModule is None:
+        return None
     root = _uma_root_of(context)
     candidates = ([root] if root is not None else []) + (list(root.children_recursive) if root is not None else [])
     for obj in candidates:
         if obj is not None and obj.type == "ARMATURE":
-            bone = obj.pose.bones.get(SkirtMasterPlain.NUMBERS.SKIRT_MASTER_NAME)
+            bone = obj.pose.bones.get(SkirtMasterPlainModule.NUMBERS.SKIRT_MASTER_NAME)
             if bone is not None:
                 return bone
     return None

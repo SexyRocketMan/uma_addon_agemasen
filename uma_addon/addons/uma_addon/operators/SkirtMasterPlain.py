@@ -22,7 +22,10 @@ than copying them (`RigifyChains`' own constants and its two geometry helpers), 
   * **two constraints on each panel's root bone** - `COPY_ROTATION` from the master, and the lift `TRANSFORM`
     (`LOCATION` -> `ROTATION`, `ADD`, a -5 cm..+5 cm window on the master's Z, per-panel flare angles);
   * **the cascade is free**: the model's skirt bones are already parented to each other, so the chain below a panel
-    root follows without a control bone per link - which is the one place this is simpler than the reference.
+    root follows without a control bone per link - which is the one place this is simpler than the reference;
+  * **the ring is cut into sectors** (`UMA_skirt_quad_F/R/B/L`, 2, 4 or 8 of them): each panel root copies its own
+    sector's rotation as well as the master's, so the front of the skirt can lift for a sitting pose while the back
+    stays down. The sector is decided by the panel root's rest azimuth around the hips, so it is stable across runs.
 
 It touches nothing else, is idempotent, and reports what it found. A model whose skirt family is *not* `none` can
 run it too - it will drive the model bones as well - but the rigify path already wires the same channels through
@@ -184,6 +187,52 @@ EXTRA_CONSTRAINT = "UMA_skirt_master_extra"
 LIFT_EXTRA_CONSTRAINT = "UMA_skirt_master_lift_extra"
 OFFSET_DEGREES = 45.0
 
+#: The quadrant controls: the ring of panels cut into sectors, one bone per sector. The master says "curl the skirt";
+#: a sector says "curl this part of it more", which is what a sitting pose needs and no master setting can express.
+QUADRANT_CONSTRAINT = "UMA_skirt_quadrant_link"
+QUADRANT_PREFIX = "UMA_skirt_quad_"
+QUADRANT_PROP = "skirt_quadrants"
+#: Sector names, front first and going round to the character's right. A count the table does not have is numbered
+#: from the front instead, so `skirt_quadrants` can be any even count without a naming hole.
+QUADRANT_LABELS = {2: ("F", "B"), 4: ("F", "R", "B", "L"), 8: ("F", "FR", "R", "BR", "B", "BL", "L", "FL")}
+#: How far out from the hips centre the control ring sits, and how long each control is. Outward, so the sector a
+#: bone stands for is readable at a glance in the viewport.
+QUADRANT_RING_M = 0.06
+QUADRANT_LENGTH_M = 0.10
+
+
+def quadrant_labels(count):
+    """The bone names for a ring cut into `count` sectors, front first."""
+    count = int(count or 0)
+    if count <= 0:
+        return ()
+    return QUADRANT_LABELS.get(count) or tuple("Q%d" % index for index in range(count))
+
+
+def panel_azimuths(model, panels, centre, forward):
+    """Each panel root's rest azimuth around the hips: degrees, 0 = straight ahead, positive = the character's right.
+
+    Measured from the rest pose, so a panel keeps its sector no matter how the animator poses the rig later. The
+    1001 model's ten panels land at 0, +-38.6, +-70.7, +-100, +-138.7 and 180 degrees, which is why four sectors of
+    90 degrees split it 3/2/2/3 front/right/back/left.
+    """
+    right = forward.cross(Vector((0.0, 0.0, 1.0)))
+    if right.length < 1e-6:
+        right = Vector((1.0, 0.0, 0.0))
+    right.normalize()
+    flat_forward = Vector((forward.x, forward.y, 0.0)).normalized()
+    azimuths = {}
+    for root, _hem, _chain in panels:
+        delta = model.data.bones[root].head_local - centre
+        azimuths[root] = math.degrees(math.atan2(delta.dot(right), delta.dot(flat_forward)))
+    return azimuths
+
+
+def quadrant_of(azimuth, count):
+    """The index of the sector an azimuth falls in - half-up, so a panel exactly between two sectors goes right."""
+    step = 360.0 / float(count)
+    return int(math.floor(azimuth / step + 0.5)) % int(count)
+
 
 def _declare(master_pose, name, value, minimum, maximum, description):
     """A custom property with the ranges and the sentence the N-panel shows."""
@@ -230,6 +279,12 @@ class SkirtMasterPlain(bpy.types.Operator):
                      "reshape for that many first - it subdivides the bones and rewrites the vertex weights, "
                      "and the bend is a sum over the links, so this is what the response is made of"))
 
+    Quadrants: bpy.props.IntProperty(
+        name="Quadrants", default=-1, min=-1, max=8,
+        description=("Sectors to cut the panel ring into, each with its own control bone under the master, so the "
+                     "front can lift without the back. -1 takes the scene's `Skirt quadrants`, 0 turns them off; "
+                     "2, 4 and 8 are named F/B, F/R/B/L and F/FR/R/BR/B/BL/L/FL"))
+
     @classmethod
     def poll(cls, context):
         return _armature_of(context) is not None
@@ -242,6 +297,13 @@ class SkirtMasterPlain(bpy.types.Operator):
         # the panel draws the count as a scene setting, so the button can ask for six hinges without the F9
         # redo panel; a script that passes `Links=` still wins
         links = int(self.Links or getattr(getattr(context.scene, "uma_scene", None), "skirt_links", 0) or 0)
+        # -1 means "whatever the scene says": the panel draws the count as a scene setting, so the button can ask
+        # for four sectors while a script that passes `Quadrants=0` still gets them turned off
+        quadrants = int(self.Quadrants)
+        if quadrants < 0:
+            quadrants = int(getattr(getattr(context.scene, "uma_scene", None), QUADRANT_PROP, 0) or 0)
+        if quadrants == 1:
+            quadrants = 0       # one sector is the master again - there is nothing for it to add
         if links:
             # **more hinges, before anything is wired**: the chain is what the cascade compounds, so the count
             # belongs to the geometry. `SkirtReshape` does the subdividing *and* the vertex weights, which is the
@@ -319,11 +381,44 @@ class SkirtMasterPlain(bpy.types.Operator):
                 offset_bone.tail = offset_bone.head + (master.tail - master.head)
                 offset_bone.parent = master
                 offset_bone.use_connect = False
+            # **the sector controls**: one bone per sector, a child of the master, standing in the ring at the
+            # sector's own direction. A sector the new count does not have is removed first, so re-running with
+            # four after a build of eight leaves no dead controls behind. Their own orientation is cosmetic - a
+            # `COPY_ROTATION` maps axes, so any roll turns its panels about their own local axes - but pointing them
+            # outward makes the ring readable without hovering.
+            wanted = [QUADRANT_PREFIX + label for label in quadrant_labels(quadrants)]
+            for bone in [b for b in edit if b.name.startswith(QUADRANT_PREFIX) and b.name not in wanted]:
+                edit.remove(bone)
+            master = edit.get(NUMBERS.SKIRT_MASTER_NAME)      # removing a bone can invalidate the pointer
+            if wanted:
+                ring_right = forward.cross(Vector((0.0, 0.0, 1.0)))
+                if ring_right.length < 1e-6:
+                    ring_right = Vector((1.0, 0.0, 0.0))
+                ring_right.normalize()
+                ring_forward = Vector((forward.x, forward.y, 0.0)).normalized()
+                for index, label in enumerate(quadrant_labels(quadrants)):
+                    bone = edit.get(QUADRANT_PREFIX + label)
+                    if bone is None:
+                        bone = edit.new(QUADRANT_PREFIX + label)
+                    bone.use_deform = False
+                    azimuth = 2.0 * math.pi * index / float(len(wanted))
+                    direction = ring_forward * math.cos(azimuth) + ring_right * math.sin(azimuth)
+                    bone.head = centre + direction * QUADRANT_RING_M
+                    bone.tail = bone.head + direction * QUADRANT_LENGTH_M
+                    bone.align_roll(Vector((0.0, 0.0, 1.0)))
+                    bone.parent = master
+                    bone.use_connect = False
         finally:
             bpy.ops.object.mode_set(mode='OBJECT')
 
-        linked = lifted = chained = offset_channels = extras = 0
+        linked = lifted = chained = offset_channels = extras = followed = 0
         flares = {}
+        sectors = {}
+        if quadrants:
+            azimuths = panel_azimuths(model, panels, centre, forward)
+            labels = quadrant_labels(quadrants)
+            for root, azimuth in azimuths.items():
+                sectors[root] = QUADRANT_PREFIX + labels[quadrant_of(azimuth, quadrants)]
         for root, hem, chain in panels:
             holder = model.pose.bones.get(root)
             if holder is None:
@@ -402,6 +497,21 @@ class SkirtMasterPlain(bpy.types.Operator):
             extra.mix_mode = 'BEFORE'
             extra.influence = 0.0
             extras += 1
+
+            # **its sector**: a fourth copy slot, this time of a control bone the animator poses. Nothing drives it and
+            # nothing has to: at rest the sector bone is at rest, so an untouched ring changes nothing, and the
+            # influence stays 1 because the sector's own rotation *is* the setting.
+            _remove(holder, QUADRANT_CONSTRAINT)
+            sector = sectors.get(root)
+            if sector:
+                follow = holder.constraints.new('COPY_ROTATION')
+                follow.name = QUADRANT_CONSTRAINT
+                follow.target = model
+                follow.subtarget = sector
+                follow.owner_space = 'LOCAL'
+                follow.target_space = 'LOCAL_OWNER_ORIENT'
+                follow.mix_mode = 'BEFORE'
+                followed += 1
 
             # **and every link below the root follows the one above it.** The model's bones are parented to
             # each other, so they inherit rotation regardless - but a root that turns and children that only
@@ -573,9 +683,12 @@ class SkirtMasterPlain(bpy.types.Operator):
                                   if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
                             for root, _hem, _chain in panels),
                         "%d offset channel(s) at influence 1" % offset_channels)
+        # every variable, not the first one: the shape settings come first in the expression and the gain is the
+        # third reading, so "variable 0" answered "does the first reading scale?" and reported 0 drivers
+        gain_path = GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME
         gain_drivers = [curve for curve in (model.animation_data.drivers if model.animation_data else [])
-                        if GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME in str(curve.driver.variables[0].targets[0].data_path)
-                        if curve.driver.variables]
+                        if any(gain_path in str(variable.targets[0].data_path)
+                               for variable in curve.driver.variables if variable.targets)]
         audit.check("Skirt Master", "the gain is the master's scale", bool(gain_drivers),
                     "%d driver(s) read %s" % (len(gain_drivers), GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME))
         # **measured here, on this build**: a 10 deg turn of the master at scale 1 and at scale 2. Equal numbers
@@ -598,12 +711,28 @@ class SkirtMasterPlain(bpy.types.Operator):
             audit.check("Skirt Master", "the offset bone can be dragged (Z free, not driven)",
                         movable is not None and not tuple(movable.lock_location)[2],
                         "lock_location=%s" % (str(tuple(movable.lock_location)) if movable else "no bone"))
+        if quadrants:
+            audit.check("Skirt Master", "the ring is cut into %d sectors" % quadrants,
+                        len({bone.name for bone in model.data.bones
+                             if bone.name.startswith(QUADRANT_PREFIX)}) == quadrants,
+                        ", ".join(sorted(bone.name for bone in model.data.bones
+                                         if bone.name.startswith(QUADRANT_PREFIX))))
+            in_use = sorted({name.rsplit("_", 1)[-1] for name in sectors.values()})
+            audit.check("Skirt Master", "every panel root follows its sector",
+                        followed == len(panels) and len(in_use) >= 2,
+                        "%d of %d panels over %d sector(s): %s"
+                        % (followed, len(panels), len(in_use),
+                           ", ".join("%s -> %s" % (root, sectors.get(root)) for root, _h, _c in panels)))
+        else:
+            remaining = [bone.name for bone in model.data.bones if bone.name.startswith(QUADRANT_PREFIX)]
+            audit.check("Skirt Master", "no sector control is left behind when they are off",
+                        not remaining, ", ".join(remaining) or "none")
         audit.check("Skirt Master", "no rigify bones were needed", not _rigify_bones(model),
                     ", ".join(_rigify_bones(model)[:4]) or "none in the rig")
         self.report({'INFO'}, "%s: %d panel(s), %d master link(s), %d lift(s), %d chain link(s), "
-                    "%d offset channel(s), %d gain slot(s)%s"
+                    "%d offset channel(s), %d gain slot(s), %d sector(s)%s"
                     % (NUMBERS.SKIRT_MASTER_NAME, len(panels), linked, lifted, chained, offset_channels,
-                       extras,
+                       extras, quadrants,
                        "" if created else " (master reused)"))
         audit.write_report()
         return {'FINISHED'}
