@@ -223,8 +223,12 @@ class SkirtMasterPlain(bpy.types.Operator):
             return {'CANCELLED'}
 
         # a panel already wired by the rigify path would be driven twice over
+        # **someone else's master**, not ours: a re-run of this operator leaves its own `master_link` on the
+        # panels, and counting that warned "driven twice" about a rig this operator had just made
         chained = [root for root, _hem, _chain in panels
-                   if any(c.type == 'COPY_ROTATION' and getattr(c, "subtarget", "").endswith("_master")
+                   if any(c.type == 'COPY_ROTATION'
+                          and not c.name.startswith("UMA_skirt")
+                          and getattr(c, "subtarget", "").endswith("_master")
                           for c in model.pose.bones[root].constraints)]
         if chained:
             audit.warn("Skirt Master",
@@ -520,9 +524,12 @@ def _reshape(model, links):
 
     from .SkirtReshape import reshape_skirt_panels
     shaped = reshape_skirt_panels(model, Trail(), forced=int(links))
-    audit.check("Skirt Reshape", "the panels were reshaped to %d link(s)" % links,
-                bool(shaped.get("reshaped")), "reshaped %d panel(s), wrote %d weight(s)"
-                % (len(shaped.get("reshaped") or []), shaped.get("writes", 0)))
+    # **the outcome, not the work**: a rig that already has that many links is left alone on purpose, and
+    # reading that as a failure ("reshaped 0 panel(s)") reported a correct rig as broken
+    counts = sorted({len(chain) for _root, _hem, chain in skirt_panels(model)})
+    audit.check("Skirt Reshape", "every panel deforms through %d link(s)" % links, counts == [links],
+                "chain lengths %s; reshaped %d panel(s), wrote %d weight(s)"
+                % (counts, len(shaped.get("reshaped") or []), shaped.get("writes", 0)))
     return shaped.get("reshaped") or []
 
 
