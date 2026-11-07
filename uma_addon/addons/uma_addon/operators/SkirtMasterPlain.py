@@ -28,6 +28,8 @@ It touches nothing else, is idempotent, and reports what it found. A model whose
 run it too - it will drive the model bones as well - but the rigify path already wires the same channels through
 the chain, so running both double-drives the panels; the report says which panels already carry a chain constraint.
 """
+import math
+
 import bpy
 from mathutils import Vector
 
@@ -466,16 +468,25 @@ class SkirtMasterPlain(bpy.types.Operator):
         if OFFSET_BONE:
             audit.check("Skirt Master", "the offset channel exists on every panel",
                         offset_channels == len(panels), "%d of %d panels" % (offset_channels, len(panels)))
-        audit.check("Skirt Master", "the bias keeps its own influence",
-                    all(next((c.influence for c in model.pose.bones[root].constraints
-                              if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
-                        for root, _hem, _chain in panels),
-                    "%d offset channel(s) at influence 1" % offset_channels)
+        if OFFSET_BONE:
+            audit.check("Skirt Master", "the bias keeps its own influence",
+                        all(next((c.influence for c in model.pose.bones[root].constraints
+                                  if c.name == OFFSET_CONSTRAINT), 1.0) == 1.0
+                            for root, _hem, _chain in panels),
+                        "%d offset channel(s) at influence 1" % offset_channels)
         gain_drivers = [curve for curve in (model.animation_data.drivers if model.animation_data else [])
                         if GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME in str(curve.driver.variables[0].targets[0].data_path)
                         if curve.driver.variables]
         audit.check("Skirt Master", "the gain is the master's scale", bool(gain_drivers),
                     "%d driver(s) read %s" % (len(gain_drivers), GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME))
+        # **measured here, on this build**: a 10 deg turn of the master at scale 1 and at scale 2. Equal numbers
+        # mean this Blender does not stack the two copy slots, and then the extra slot has to be built a
+        # different way; 2x means the rig is fine and the question is how the master is being scaled.
+        one, two = _measure_gain(model, panels)
+        if one is not None:
+            audit.check("Skirt Master", "the scale doubles the panel's turn",
+                        two is not None and two > 1.5 * one,
+                        "10 deg at scale 1 -> %.2f deg; the same at scale 2 -> %.2f deg" % (one, two))
         movable = model.pose.bones.get(OFFSET_BONE) if OFFSET_BONE else None
         if not OFFSET_BONE:
             audit.log("Skirt Master", "note: the offset control is retired (2.35.32) - the master's own Z "
@@ -515,11 +526,52 @@ def _reshape(model, links):
     return shaped.get("reshaped") or []
 
 
+def _measure_gain(model, panels):
+    """`(degrees at scale 1, degrees at scale 2)` for the first panel root, restoring the master's pose.
+
+    A constraint influence cannot exceed 1, so the part of the gain above 1 rides on a second copy slot - and whether
+    that stack doubles the turn depends on the constraint evaluation the build does. This measures it where the rig
+    lives, so "scaling does nothing" becomes a number instead of a report.
+    """
+    master = model.pose.bones.get(NUMBERS.SKIRT_MASTER_NAME)
+    if master is None or not panels:
+        return None, None
+    root = panels[0][0]
+    keep = (tuple(master.rotation_euler), tuple(master.scale), tuple(master.location))
+    master.rotation_mode = 'XYZ'
+    try:
+        def turn(scale):
+            master.scale = (scale, scale, scale)
+            master.rotation_euler = (0.0, 0.0, 0.0)
+            model.update_tag()
+            bpy.context.view_layer.update()
+            rest = model.pose.bones[root].matrix.to_quaternion()
+            master.rotation_euler = (0.0, 0.0, math.radians(10.0))
+            model.update_tag()
+            bpy.context.view_layer.update()
+            return math.degrees(rest.rotation_difference(
+                model.pose.bones[root].matrix.to_quaternion()).angle)
+        return turn(1.0), turn(2.0)
+    finally:
+        master.rotation_euler = keep[0]
+        master.scale = keep[1]
+        master.location = keep[2]
+        model.update_tag()
+        bpy.context.view_layer.update()
+
 def _rigify_bones(model):
-    """Bones that only rigify makes, so a run can state that it added none."""
+    """Bones that only rigify makes, so a run can state that it added none.
+
+    The `_master` suffix is counted because exactly one bone has it - `UMA_skirt_master` - and the
+    rigify path's per-panel master is named by rigify, not by us. Counting every `_master` made this check
+    report the operator's own master as a rigify bone.
+    """
     marks = ("DEF-", "MCH-", "ORG-")
+    ours = {NUMBERS.SKIRT_MASTER_NAME}
     found = []
     for bone in model.data.bones:
+        if bone.name in ours:
+            continue
         if bone.name.startswith(marks) or bone.name.endswith("_master"):
             found.append(bone.name)
     return found
