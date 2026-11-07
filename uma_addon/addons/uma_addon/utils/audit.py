@@ -343,8 +343,22 @@ def report_text():
     return "\n".join(_header() + summary_lines() + ["", "log:"] + ["  " + line for line in LINES]) + "\n"
 
 
+REPORT_BLOCK = "uma_run_report"
+
+
 def write_report(path=None):
-    """Write the report beside the .blend (or to `path`). Returns the path, or None when there is no file."""
+    """Write the report beside the .blend (or to `path`), and inside the .blend as a text block.
+
+    The text block is the copy that survives: a file written next to the .blend is lost when the file is
+    renamed or was saved before the operator ran, and it can never be read back out of a .blend a user sends.
+    """
+    text = report_text()
+    try:
+        block = bpy.data.texts.get(REPORT_BLOCK) or bpy.data.texts.new(REPORT_BLOCK)
+        block.clear()
+        block.write(text)
+    except Exception:                      # noqa: BLE001 - a report must never break a run
+        pass
     if path is None:
         blend = getattr(bpy.data, "filepath", "")
         if not blend:
@@ -353,7 +367,7 @@ def write_report(path=None):
         path = blend[:-6] + "_uma_run.txt" if blend.lower().endswith(".blend") else blend + "_uma_run.txt"
     try:
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(report_text())
+            handle.write(text)
     except OSError as exc:
         warn("Report", "could not write %r: %s" % (path, exc))
         return None
