@@ -62,6 +62,11 @@ and it loses the per-panel cascade that does the swinging (`:3899-3903`).
 
 So the cheaper direction is the opposite: **keep the skirt chain, make the other families skippable.**
 
+The plain path now exists (`uma.skirt_master_plain`, `operators/SkirtMasterPlain.py`): the same two channels written
+onto the model's own panel bones, with a per-link cascade the chain path does not have. The controls, the wiring, the
+measured shape of the curl and the dependency-graph rule that keeps the settings on the bone are in
+[SKIRT_MASTER.md](SKIRT_MASTER.md).
+
 ## Coupling: enforced vs assumed
 
 Enforced: the options are present (`Controller.py:43-49`), rigify is enabled (`:5339`), no leftover

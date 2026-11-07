@@ -356,6 +356,15 @@ class ControllerPanel(BasePanel, bpy.types.Panel):
             # `ControllerPanel.draw` has no `scene_props` local of its own - it reads `obj_props` - so this
             # panel resolves the scene group here rather than borrowing a name that is not in scope
             row.prop(getattr(context.scene, "uma_scene", None), "skirt_links", text="links")
+            # the shape of the curl: one weight at the top of a chain and one step per link below it. Both live on
+            # the master bone, so they exist only once the operator has run - the row says so until then.
+            shape = layout.row(align=True)
+            master_pose = _uma_skirt_master(context)
+            if master_pose is None:
+                shape.label(text="top / step: run the skirt master first")
+            else:
+                shape.prop(master_pose, '["%s"]' % SkirtMasterPlain.TOP_PROP, text="top")
+                shape.prop(master_pose, '["%s"]' % SkirtMasterPlain.STEP_PROP, text="step")
         if CollapseRig is not None:
             layout.operator(CollapseRig.bl_idname, icon='ARMATURE_DATA')
 
@@ -400,6 +409,18 @@ def _is_uma_root(obj):
         return True
     return any(child.type == "MESH" and getattr(child.data, "shape_keys", None) is not None
                for child in obj.children_recursive)
+
+
+def _uma_skirt_master(context):
+    """The skirt master bone of the character this panel is looking at, or None - it exists only after the build."""
+    root = _uma_root_of(context)
+    candidates = ([root] if root is not None else []) + (list(root.children_recursive) if root is not None else [])
+    for obj in candidates:
+        if obj is not None and obj.type == "ARMATURE":
+            bone = obj.pose.bones.get(SkirtMasterPlain.NUMBERS.SKIRT_MASTER_NAME)
+            if bone is not None:
+                return bone
+    return None
 
 
 def _uma_mesh_of(root):

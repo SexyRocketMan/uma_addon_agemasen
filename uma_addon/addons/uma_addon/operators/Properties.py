@@ -383,6 +383,10 @@ class UmaScene(bpy.types.PropertyGroup):
                     "blended overlays with clipped maps, and the @_@ eye manga turns from the character's Spin_Speed "
                     "property. A step of its own, runnable without a Shading pass")
 
+    # The shape of the curl is **not** here: `UMA_skirt_top` and `UMA_skirt_step` are custom properties on the
+    # master bone, because a driver cannot read a property nested in a scene group - measured, it stays at the
+    # value the driver was built with. See `operators/SkirtMasterPlain.py`.
+
     skirt_links: IntProperty(
         name="Skirt links",
         default=0, min=0, max=12,

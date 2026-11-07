@@ -106,6 +106,39 @@ def skirt_links(model):
                 edges.append((name, parent.name))
     return edges
 
+def _drive_level(constraint, arm, depth, over=0.0):
+    """`influence = clamp((top + step * depth) * gain - over, 0, 1)` - the bend's *shape* control.
+
+    `depth` is baked into the expression as a number (a driver cannot ask a constraint how deep it sits), so the
+    expression stays readable in the N-panel: `(top + step * -2)`. `top` and `step` are properties on the master
+    bone, `gain` is its own scale, and `over` is how much of the total this slot does not carry - 1 for the second
+    copy slot that picks up where the first one clamps (an influence cannot exceed 1).
+    """
+    constraint.driver_remove("influence")
+    driver = constraint.driver_add("influence").driver
+    driver.type = 'SCRIPTED'
+    master_path = 'pose.bones["%s"]' % NUMBERS.SKIRT_MASTER_NAME
+    readings = [("gain", arm, GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME)]
+    if arm.pose.bones.get(NUMBERS.SKIRT_MASTER_NAME) is not None:
+        # the shape settings ride the master bone: the armature is an ID the driver actually re-reads
+        readings = ([("top", arm, '%s["%s"]' % (master_path, TOP_PROP)),
+                     ("step", arm, '%s["%s"]' % (master_path, STEP_PROP))] + readings)
+    for name, id_object, data_path in readings:
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = 'SINGLE_PROP'
+        variable.targets[0].id = id_object
+        variable.targets[0].data_path = data_path
+    if len(driver.variables) == 3:
+        over_text = " - %g" % round(float(over), 4) if over else ""
+        driver.expression = "min(max((top + step * %g) * gain%s, 0.0), 1.0)" % (depth, over_text)
+    else:
+        # an armature without a master bone has nothing to read the shape from: fall back to the flat gain,
+        # which is the 2.35.30 behaviour
+        driver.expression = "min(max(gain, 0.0), 1.0)"
+    return driver
+
+
 def _remove(holder, name):
     existing = holder.constraints.get(name)
     if existing is not None:
@@ -117,6 +150,17 @@ def _remove(holder, name):
 AMOUNT_PROP = None
 #: The path the gain drivers read: the master's X scale (S scales all three axes, so one is enough).
 GAIN_PATH = 'pose.bones["%s"].scale[0]'
+#: The shape settings, on the **master bone** beside its scale, rotation and travel: how much of the master the top
+#: of a chain takes, and how that changes per link. They ride the bone rather than the scene because a driver has to
+#: read an ID the dependency graph watches - a property nested in a scene `PropertyGroup` is not one (measured: the
+#: driver kept the 0.25 it was created with while the property read 0.75). Bone properties also key per frame, which
+#: is what a curl control wants; `Skirt_Amount` was a bone property for the same reason.
+TOP_PROP = "UMA_skirt_top"
+STEP_PROP = "UMA_skirt_step"
+TOP_DESCRIPTION = ("How much of the master the first link of a chain takes. The shape of the curl is this value "
+                   "and the step below it, per link - the half a single multiplier cannot say")
+STEP_DESCRIPTION = ("Added to the influence of every link below the first, once per link down the chain. Negative "
+                    "loosens the hem, positive stiffens it; each link is clamped to 0..1")
 #: Retired in 2.35.29: a property driving this bone's vertical travel made the bone un-posable, and a control
 #: nobody can drag cannot be verified either. The bone is the control now; `Skirt_Amount` is still a property.
 OFFSET_PROP = None
@@ -151,18 +195,9 @@ def _declare(master_pose, name, value, minimum, maximum, description):
         pass
 
 
-def _drive_influence(constraint, arm, expression="min(max(gain, 0.0), 1.0)"):
-    """Drive a constraint's influence from the master's own scale - the multiplier an animator reaches for."""
-    constraint.driver_remove("influence")
-    driver = constraint.driver_add("influence").driver
-    driver.type = 'SCRIPTED'
-    variable = driver.variables.new()
-    variable.name = "gain"
-    variable.type = 'SINGLE_PROP'
-    variable.targets[0].id = arm
-    variable.targets[0].data_path = GAIN_PATH % NUMBERS.SKIRT_MASTER_NAME
-    driver.expression = expression
-    return driver
+#: Retired in 2.35.37: `_drive_influence` drove every slot from one flat `gain`, so a chain bent as one rigid
+#: fan - the root and the hem took the same share of the master. `_drive_level` replaced it: the scale still says
+#: *how much*, and `top`/`step` say *where*, which is the half a single multiplier cannot express.
 
 
 def _retired_drive_offset(offset_pose, arm):
@@ -431,6 +466,13 @@ class SkirtMasterPlain(bpy.types.Operator):
             # **the two controls**, declared on the master so they are animatable from the N-panel
             if AMOUNT_PROP:
                 _declare(master_pose, AMOUNT_PROP, 1.0, 0.0, 2.0, AMOUNT_DESCRIPTION)
+            # **the shape of the curl**, declared before the driver pass reads them: they say the one thing the
+            # master's scale cannot - a chain that bends as hard at the hem as at the waist is a fan, not a curl.
+            # A re-run keeps whatever the animator set, so only a missing property gets a default.
+            if TOP_PROP not in master_pose.keys():
+                _declare(master_pose, TOP_PROP, 1.0, 0.0, 1.0, TOP_DESCRIPTION)
+            if STEP_PROP not in master_pose.keys():
+                _declare(master_pose, STEP_PROP, 0.0, -0.5, 0.5, STEP_DESCRIPTION)
             if OFFSET_PROP and OFFSET_PROP in master_pose.keys():
                 del master_pose[OFFSET_PROP]      # the bone replaced it; a stale property would read as a control
             offset_pose = model.pose.bones.get(OFFSET_BONE) if OFFSET_BONE else None
@@ -454,21 +496,42 @@ class SkirtMasterPlain(bpy.types.Operator):
                 stopped.min_z = -NUMBERS.SKIRT_LIFT_DOWN_M
                 stopped.max_z = NUMBERS.SKIRT_LIFT_UP_M
                 stopped.use_transform_limit = True
-            # Amount drives every constraint this operator wrote - measured at 41 constraints on the reported
-            # model, the drivers cost 20.5 ms/frame against 22.1 ms without them (below the noise)
+            # **the shape, per link**: depth 0 is a chain's root, and every link below it is one step further down
+            # the chain. `top` and `step` are the master bone's own properties; `gain` is its scale and multiplies
+            # the lot, so the controls compose: gain = how much, top/step = where.
+            depth_of = {}
+            for _root, _hem, chain in panels:
+                for depth, name in enumerate(chain):
+                    depth_of.setdefault(name, depth)
+            shaped = set()
             for pose_bone in model.pose.bones:
+                if pose_bone.name == NUMBERS.SKIRT_MASTER_NAME:
+                    # the master's own travel limit is not a transfer slot: shaping it would let `top` move the
+                    # window the master is allowed to slide in, which is the one thing that must not follow the curl
+                    continue
+                depth = depth_of.get(pose_bone.name, 0)
                 for constraint in pose_bone.constraints:
                     if not constraint.name.startswith("UMA_skirt"):
                         continue
                     if constraint.name == OFFSET_CONSTRAINT:
-                        continue          # the bias: independent of Amount on purpose
-                    if constraint.name == LIFT_EXTRA_CONSTRAINT:
-                        _drive_influence(constraint, model, "max(gain - 1.0, 0.0)")
+                        continue          # retired
+                    if constraint.type == 'LIMIT_LOCATION':
+                        continue          # a stop, not a transfer: it keeps influence 1
+                    if constraint.name in (EXTRA_CONSTRAINT, LIFT_EXTRA_CONSTRAINT):
+                        # the above-1 slot carries what the first slot clamped away, so it is shaped by the same
+                        # curve minus one - otherwise `top` would scale the two slots instead of shaping one
+                        _drive_level(constraint, model, depth, over=1.0)
+                        shaped.add(depth)
                         continue
-                    if constraint.name == EXTRA_CONSTRAINT:
-                        _drive_influence(constraint, model, "max(gain - 1.0, 0.0)")
-                    else:
-                        _drive_influence(constraint, model)
+                    _drive_level(constraint, model, depth)
+                    shaped.add(depth)
+            deepest = max([len(chain) for _root, _hem, chain in panels] or [0])
+            audit.check("Skirt Master", "the influence is shaped per link",
+                        bool(shaped) and shaped == set(range(deepest)),
+                        "%d level(s) from the root (%s) - top=%.2f step=%+.2f"
+                        % (len(shaped), ", ".join(str(level) for level in sorted(shaped)),
+                           master_pose[TOP_PROP], master_pose[STEP_PROP])
+                        if master_pose is not None else "no master")
             # **its own channels, clamped the way the reference clamps them**: X and Y locked (the master only
             # slides up and down), and a Z window of -5 mm..+5 cm rather than a symmetric one. The lock is the
             # part a user notices - without it the master slides anywhere in the viewport and the lift answers
