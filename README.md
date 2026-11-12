@@ -20,6 +20,28 @@ adds three things:
 Everything else is upstream, minus a few things this workflow does not use - the Tanuki GIF shader nodes, Pillow
 and its pip buttons, the install-time network permission, and Change Head.
 
+## Where this repo lives, and how Blender sees it
+
+The working copy is **`C:\Users\user\Documents\dev\uma_addon_agemasen`**, and it is *not* inside a Blender
+installation. Each Blender that should load it gets a **directory junction** at the path the extension system expects:
+
+```powershell
+# once per Blender version (5.2 shown; same for 5.3, 4.5, ...)
+New-Item -ItemType Junction `
+  -Path "$env:APPDATA\Blender Foundation\Blender\5.2\extensions\user_default\uma_addon" `
+  -Target C:\Users\user\Documents\dev\uma_addon_agemasen
+```
+
+Blender loads it as `bl_ext.user_default.uma_addon` and reports the junction's own path, so nothing in the add-on or in
+a `.blend` file depends on the layout. What it buys is *one* copy of the code, live for every Blender on its next
+start; what it replaces is two clones that drift silently - measured: 5.3 held a clone one commit behind and ran the
+old face-normals ordering while 5.2 ran the fix. Two traps come with it:
+
+* **never remove it from the Extensions UI.** `extensions.package_uninstall` is written for a real extension
+  directory; pointed at a junction it can delete the files the link refers to. Use `git` and the junction commands.
+* `blender --command extension build --source-dir <this repo>` still works for a release zip, because it reads the
+  repo directly rather than the install.
+
 The rest of the fork's own notes - naming, version compatibility, the outline checkbox and packaging - are below.
 
 * **Morph naming** (`uma_addon/addons/uma_addon/utils/naming.py`): shape keys are asked for by meaning, so all
