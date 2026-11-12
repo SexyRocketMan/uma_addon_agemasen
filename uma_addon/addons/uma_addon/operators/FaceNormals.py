@@ -15,8 +15,15 @@ The recipe is the user's own, from their manual setup, and is implemented as des
    origin (the model's feet) and its `LOCAL` spaces read the bone's axes into the object's, so the copy swung around
    the body and turned about the wrong axes. `follow_head` has the reasoning and the measurements;
 3. a **Data Transfer modifier** on the real face, `CUSTOM_NORMAL` as loop data, mapping **`TOPOLOGY`** (corner for
-   corner, which is exact here because the copy is the same mesh);
+   corner, which is exact here because the copy is the same mesh), placed **below the armature modifier and above the
+   outline shell** by `transfer_index`. It sat at the very top of the stack until 2.35.39, which turned the head's
+   rotation twice on every posed bone - `transfer_index` has the measurements;
 4. the copy is **hidden**, and the modifier is left **live** rather than applied.
+
+Steps 2 and 3 are **one decision written in two places**: the donor follows the head *because* the transfer runs
+below the armature, and a static donor is only right above it. Moving either half alone re-creates the 2.35.39
+defect - a face whose shading normals lag its geometry the moment the character is posed, which reads as inverted
+shading once the turn is large enough, and disappears when the transfer is switched off.
 
 Measured off the 5.2 RNA rather than assumed (`face_normals_rna_check.py`):
 
@@ -72,7 +79,7 @@ from ..utils import naming
 from ..utils import audit
 
 #: The tag reported by the operators and printed when the step runs, so a report can be told from a stale build.
-TAG = "face-normals-3"
+TAG = "face-normals-4"
 
 #: Names the copy and the modifier get, and the custom property that marks the copy as ours.
 COPY_SUFFIX = "_normals_static"
@@ -548,6 +555,12 @@ def follow_head(copy, armature, head):
     A bone parent gives all three, because it inherits the bone's transform *as a transform* instead of replacing an
     orientation - and it needs no constraint at all, so there is no space left to get wrong.
 
+    **This half only works with the transfer below the armature** (`transfer_index`). The transfer writes its normals
+    in the frame the destination is in when it runs: below the armature that is the posed mesh, so a donor that
+    followed the head is exactly right; above it, the armature turns those normals a second time and the face's
+    shading lags its geometry by the pose. If the transfer ever has to go back on top, this call has to stop
+    following the head - and the other way round.
+
     **The order of the last two lines is the whole trick**, and this is what `face_normals_rest_check.py` variant 5
     got wrong: assigning `matrix_world` and *then* overwriting `matrix_parent_inverse` moves the copy somewhere else,
     which is why that variant measured the same 72.74 deg as the world-space constraints and why bone parenting was
@@ -747,24 +760,73 @@ def make_copy(context, face_obj, armature, head, trace=None):
     return copy
 
 
-def make_modifier(face_obj, copy, group=None, context=None):
-    """The transfer: corner custom normals, topology mapping, from the copy.
+#: The geometry-nodes modifier `Shading` puts on the face to draw its outline. It **adds a shell**, so it doubles
+#: the loop count, which is why the transfer has to stay above it whatever else moves (see `transfer_index`).
+OUTLINE_MODIFIER_NAME = "Uma Outlines"
 
-    **It goes at the top of the stack**, and that is not cosmetic. `TOPOLOGY` mapping maps corner for corner and
-    requires that source and destination have the same topology - and `Shading` puts the **`Uma Outlines`
-    geometry-nodes modifier** on the mesh *before* this step runs, which **adds a shell** (it duplicates the geometry
-    to draw the line). A transfer appended after it sees twice the loops the copy has, which is the reported
-    *"data transfer modifier reports an error with mismatched topology after I change the value of the morph"*. At
-    the top of the stack the destination is still the plain mesh, so the counts match: measured on a plain import,
-    76,584 loops on both sides and the transfer takes.
+
+def transfer_index(face_obj):
+    """Where the transfer belongs in the stack, and why - `(index, reason)`.
+
+    **Below the armature, and above the outline shell.** Both halves are load-bearing and they pull in opposite
+    directions, which is why this is one function and not a constant.
+
+    *Below the armature*, because the transfer runs in world space (`use_object_transform=True`) and writes custom
+    normals **in whatever frame the destination is in when it runs**. Above the armature the destination is the
+    *rest* mesh, and the armature then carries the written normals through the skin deformation along with the
+    geometry. The donor is bone-parented to `Head` (`follow_head`), so its world geometry is already turned by the
+    head - and the transfer folds that turn in. The head's rotation then lands on the normals twice: once from the
+    transfer, once from the armature. At rest that is identity and invisible; on **any** posed bone the face's
+    shading normals lag behind its geometry. Measured on 1001, turning the character 180 degrees on its root bone:
+
+    | transfer | donor | geometry turned | shading normals turned |
+    |---|---|---|---|
+    | above the armature | follows `Head` | 142.87 deg | **45.85 deg** |
+    | below the armature | follows `Head` | 140.31 deg | 141.84 deg |
+    | above the armature | static | 142.73 deg | 143.30 deg |
+
+    The first row is the reported defect: a face whose terminator sits on the wrong side as soon as the character
+    is turned - and it looks *fixed* when the transfer is switched off, because the face then uses its own normals,
+    which ride the skin exactly once. The rule that follows: **the donor follows the head only while the transfer
+    is below the armature**, and a static donor is only right above it. `follow_head` is the other half of that
+    pairing; change one and the other has to change with it.
+
+    *Above the outline modifier*, because `TOPOLOGY` mapping maps corner for corner and the shell doubles the
+    destination's loops. A transfer below it sees twice the loops the copy has - the reported *"data transfer
+    modifier reports an error with mismatched topology after I change the value of the morph"*. Measured on a plain
+    import: 76,584 loops on both sides when it is above, and today 6,030 on the reference 1001 face.
+
+    A mesh with no armature modifier, or one whose outline sits *above* the armature, keeps the old top-of-the-stack
+    position: topology has to win, because a transfer that cannot pair is worth nothing at all.
+    """
+    # **The transfer itself is left out of the count.** It occupies a slot in the stack, so reading armature and
+    # outline indices straight off `face_obj.modifiers` puts it one place too low whenever it currently sits above
+    # them - which is exactly the file a migration is asked to repair. The gate caught it: `DATA_TRANSFER, ARMATURE,
+    # NODES` came out of a re-run as `ARMATURE, NODES, DATA_TRANSFER`, one place below the shell the transfer has to
+    # stay above.
+    others = [modifier for modifier in face_obj.modifiers if modifier.name != MODIFIER_NAME]
+    armatures = [index for index, modifier in enumerate(others) if modifier.type == 'ARMATURE']
+    outline = next((index for index, modifier in enumerate(others)
+                    if modifier.name == OUTLINE_MODIFIER_NAME), None)
+    if not armatures:
+        return 0, "no armature modifier on this mesh, so the transfer goes first"
+    target = max(armatures) + 1
+    if outline is not None and target > outline:
+        return outline, ("%r sits above the armature modifier, so the transfer stays above it: pairing corners "
+                         "matters more than the frame, but the shading will lag the pose until the armature is "
+                         "moved above the outline" % OUTLINE_MODIFIER_NAME)
+    return target, "below the armature modifier, above the outline shell"
+
+
+def make_modifier(face_obj, copy, group=None, context=None):
+    """The transfer: corner custom normals, topology mapping, from the copy, placed by `transfer_index`.
+
+    `context` is accepted for the callers' sake and no longer needed: the move is a data operation, and doing it
+    without the operator is also what lets a re-run repair a file whose stack an older build wrote.
     """
     modifier = face_obj.modifiers.get(MODIFIER_NAME)
     if modifier is None:
         modifier = face_obj.modifiers.new(MODIFIER_NAME, 'DATA_TRANSFER')
-        # `object` stays unset until after the move: a new modifier is *appended*, and with a source set it is
-        # evaluated once down there - after Shading's outline modifier, on twice the corners - which prints
-    # `ERROR Source and destination meshes do not have the same number of face corners` before the move fixes it.
-    # With no source the modifier does nothing, so moving it is silent.
     modifier.use_loop_data = True
     modifier.data_types_loops = {'CUSTOM_NORMAL'}
     modifier.loop_mapping = 'TOPOLOGY'
@@ -776,17 +838,23 @@ def make_modifier(face_obj, copy, group=None, context=None):
     # the whole object
     modifier.vertex_group = group.name if group is not None else ""
     modifier.invert_vertex_group = False
-    if context is not None and face_obj.modifiers[0].name != MODIFIER_NAME:
-        try:
-            with context.temp_override(object=face_obj, active_object=face_obj,
-                                       selected_objects=[face_obj],
-                                       selected_editable_objects=[face_obj]):
-                bpy.ops.object.modifier_move_to_index(modifier=MODIFIER_NAME, index=0)
-        except Exception as error:  # noqa: BLE001 - neither the panel nor Shading may die for this
-            print("[uma_addon] %s: could not move %r to the top of the stack (%s: %s); a transfer that reports "
-                  "mismatched topology is what that costs" % (TAG, MODIFIER_NAME, type(error).__name__, error))
-    # the source, last: see the note above about the evaluated-once-in-the-wrong-place error
+
+    # **The source comes off before the move and goes back on after it.** A modifier is evaluated wherever it sits,
+    # so one that is moved with a live source is evaluated once in the old place - below the outline shell, on twice
+    # the corners - and prints `ERROR Source and destination meshes do not have the same number of face corners`
+    # even though the move then makes the file correct. With no source it does nothing, so the move is silent.
+    # `modifiers.move` is a data operation, so this no longer needs the operator and a context override - which is
+    # also what lets a re-run migrate a file shaded by an older build without the panel being open.
+    wanted, reason = transfer_index(face_obj)
+    current = face_obj.modifiers.find(MODIFIER_NAME)
+    if current != wanted:
+        modifier.object = None
+        face_obj.modifiers.move(current, wanted)
     modifier.object = copy
+    # a modifier is not an ID datablock, so the reason cannot ride on it as a custom property; `reason` goes into the
+    # run report instead (see `apply_face_normals`)
+    if reason and context is not None:
+        audit.log(TAG, "%s: the transfer sits at index %d - %s" % (face_obj.name, wanted, reason))
     return modifier
 
 
@@ -1032,6 +1100,17 @@ def apply_face_normals(context, objects=None, trace=None):
                              "data_types_loops": modifier.data_types_loops,
                              "loop_mapping": modifier.loop_mapping,
                              "vertex_group": modifier.vertex_group}
+        # The two halves of the recipe have to agree: the donor follows `Head` only while the transfer runs below
+        # the armature. A file can end up otherwise by hand, by an older build, or by a stack the plan had to leave
+        # alone (`transfer_index` says which), and the symptom is a face whose shading lags the pose - which looks
+        # like inverted shading and is reported as such. So the run says which order it left behind.
+        order = [other.type for other in face_obj.modifiers]
+        entry["order"] = order
+        below = face_obj.modifiers.find(modifier.name) > max(
+            [index for index, other in enumerate(face_obj.modifiers) if other.type == 'ARMATURE'] or [-1])
+        audit.check("Normal Transfer", "the transfer sits below the armature", below,
+                    "stack %s, at index %d of %d"
+                    % (", ".join(order), face_obj.modifiers.find(modifier.name), len(face_obj.modifiers)))
         report["targets"].append(entry)
     return report
 
