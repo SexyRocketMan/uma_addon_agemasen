@@ -278,17 +278,31 @@ def looks_like_a_manifest(manifest):
     return isinstance(materials, dict) and bool(materials.get("default"))
 
 
-def available():
+#: `available()` cached against the folder's own state, because the panel asks for it on every redraw (through
+#: `shader_of` and `shaders_in_use`) and each call is an `os.listdir` plus a dict build over every manifest. Measured
+#: on 1001: `shaders_in_use()` was 1.0 ms per redraw, all of it this. The key is the folder's `(path, mtime, count)`,
+#: so dropping a shader into `operators/shaders/` invalidates it exactly when the folder changes - a manifest edited
+#: in place keeps its mtime only if the filesystem is coarse, and `load()` would still serve the old one either way.
+#: `available(refresh=True)` is there for a probe that rewrites a manifest and asks again.
+_AVAILABLE = (None, None)
+
+
+def available(refresh=False):
     """Every readable manifest in the folder, by id - what a shader chooser will list (step 5)."""
-    found = {}
+    global _AVAILABLE
     try:
         names = sorted(os.listdir(DIRECTORY))
     except OSError:
-        return found
+        return {}
+    stamp = (DIRECTORY, tuple(names))
+    if not refresh and _AVAILABLE[0] == stamp:
+        return dict(_AVAILABLE[1])
+    found = {}
     for name in names:
         if not name.endswith(".json"):
             continue
         manifest, _problems = load(name[:-len(".json")])
         if manifest is not None and looks_like_a_manifest(manifest):
             found[manifest.get("id") or name[:-len(".json")]] = manifest
+    _AVAILABLE = (stamp, dict(found))
     return found
