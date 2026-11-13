@@ -31,6 +31,7 @@ guess from an expression.
 """
 
 import json
+import math
 import os
 
 import bpy
@@ -152,6 +153,25 @@ def our_drivers(armature, meshes):
     return found
 
 
+def selector_drivers(armature):
+    """The drivers on the armature itself: one per selector control, driving its `step` property.
+
+    Kept separate from `our_drivers` because they live on a different datablock and drive a property rather than a
+    morph - and because a removal that forgot them would leave a file whose controls look gone and whose selectors
+    still write a step nobody reads.
+    """
+    if armature.animation_data is None:
+        return []
+    found = []
+    for curve in armature.animation_data.drivers:
+        if 'pose.bones["' not in curve.data_path:
+            continue
+        bone = curve.data_path.split('pose.bones["')[1].split('"')[0]
+        if bone.startswith(prefix()):
+            found.append(curve)
+    return found
+
+
 def status(context):
     """`(control bones, drivers)` for the panel's one line."""
     armature, meshes = character(context)
@@ -179,13 +199,189 @@ def frame(armature):
     return forward.normalized(), up.normalized()
 
 
-def build(context):
-    """Create the control bones and wire the map. Returns a report; changes nothing it cannot finish.
+# --- widgets, limits and the family selector -------------------------------------------------------------------
 
-    Idempotent by construction: existing controls of ours are moved back into place, and our drivers are removed and
-    rewritten, so pressing the button twice is the same as pressing it once.
+#: Widget objects live in `WGTS_<rig>`, the collection name rigify and MikuMikuRig both use, and are named the way
+#: rigify names them - so a face rig built here looks like the rest of the rig rather than like an add-on's own idea.
+WIDGET_COLLECTION = "WGTS_"
+WIDGET_PREFIX = "WGT-UMA_face_"
+
+
+def widget_collection(armature):
+    """`WGTS_<rig>`, created on demand and kept out of renders.
+
+    The objects in it are hidden per view layer (the Outliner's eye), which is how rigify hides its own widgets: a
+    bone's custom shape is drawn from the object regardless, so hiding it is what keeps the origin clean without
+    losing the shapes.
     """
-    report = {"tag": TAG, "controls": [], "drivers": 0, "missing": [], "notes": [], "mmr": None}
+    name = WIDGET_COLLECTION + armature.name
+    collection = bpy.data.collections.get(name)
+    if collection is None:
+        collection = bpy.data.collections.new(name)
+        armature.users_collection[0].children.link(collection) if armature.users_collection \
+            else bpy.context.scene.collection.children.link(collection)
+    collection.hide_render = True
+    return collection
+
+
+def _mesh_from_points(name, points, closed=True):
+    """A wire mesh through `points` - a widget is a silhouette, so edges are all it needs."""
+    mesh = bpy.data.meshes.new(name)
+    edges = [(index, index + 1) for index in range(len(points) - 1)]
+    if closed:
+        edges.append((len(points) - 1, 0))
+    mesh.from_pydata([tuple(point) for point in points], edges, [])
+    mesh.update()
+    return mesh
+
+
+def _widget(armature, control, kind, size):
+    """One widget object per control, reused on every run.
+
+    `dial` is a circle with a notch, for a control that *selects* - the notch makes "which step am I on" readable at a
+    glance. `diamond` is for a control that *drives an amount*. Both are drawn in the bone's own XZ plane, so a control
+    bone pointing out of the face shows them face-on to the animator.
+    """
+    collection = widget_collection(armature)
+    short = control[len(prefix()):] if control.startswith(prefix()) else control
+    name = WIDGET_PREFIX + short
+    existing = bpy.data.objects.get(name)
+    if existing is not None and existing.data is not None and len(existing.data.vertices) > 2:
+        if existing.name not in collection.objects:
+            collection.objects.link(existing)
+        return existing
+    if existing is not None:
+        bpy.data.objects.remove(existing, do_unlink=True)
+    if kind == "dial":
+        steps = 24
+        import math as _math
+        points = [(size * _math.cos(2 * _math.pi * i / steps), 0.0, size * _math.sin(2 * _math.pi * i / steps))
+                  for i in range(steps)]
+        # the notch: a radial tick out of the circle at 12 o'clock
+        points.append((0.0, 0.0, size * 1.45))
+        points.append((0.0, 0.0, size * 0.75))
+        closed = False
+    else:
+        points = [(size, 0.0, 0.0), (0.0, 0.0, size * 0.45), (-size, 0.0, 0.0), (0.0, 0.0, -size * 0.45)]
+        closed = True
+    mesh = _mesh_from_points("WMESH-" + short, points, closed=closed)
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    obj.hide_render = True
+    for layer_collection in _layer_collections(bpy.context.view_layer.layer_collection):
+        if layer_collection.collection == collection:
+            layer_collection.exclude = True
+    return obj
+
+
+def _layer_collections(node):
+    yield node
+    for child in node.children:
+        yield from _layer_collections(child)
+
+
+def shape_a_control(armature, control, kind="diamond", size=0.004):
+    """Give a pose bone its widget, sized in metres and independent of the bone's length."""
+    widget = _widget(armature, control, kind, size)
+    pose_bone = armature.pose.bones.get(control)
+    if pose_bone is None:
+        return None
+    pose_bone.custom_shape = widget
+    pose_bone.use_custom_shape_bone_size = False
+    return widget
+
+
+def limit_axis(armature, control, axis, low, high, rotation=False):
+    """Clamp one channel of a control, so a mis-drag cannot drive past the end of a morph or of a family.
+
+    The same idiom the skirt master uses (`LIMIT_LOCATION UMA_skirt_master_travel`, Z in -5 mm .. +5 cm with X/Y
+    locked): a constraint rather than a driver-side clamp, because it is visible in the N-panel and the animator can
+    see where the wall is. `rotation=True` limits rotation about `axis` instead.
+
+    **One constraint per channel**, named for it. The first version of this reused a single `UMA_face_limit` and
+    replaced it when the second channel asked for a different type - so a selector ended up with a rotation limit and
+    no travel limit at all, which is the kind of thing that looks fine until someone drags the control too far.
+    """
+    pose_bone = armature.pose.bones.get(control)
+    if pose_bone is None:
+        return None
+    index = "XYZ".index(axis.upper()) if axis.upper() in "XYZ" else 2
+    kind = 'LIMIT_ROTATION' if rotation else 'LIMIT_LOCATION'
+    name = "UMA_face_limit_" + ("rot_" if rotation else "loc_") + axis.upper()
+    constraint = pose_bone.constraints.get(name)
+    if constraint is None:
+        constraint = pose_bone.constraints.new(kind)
+        constraint.name = name
+    constraint.owner_space = 'LOCAL'
+    if kind == 'LIMIT_ROTATION':
+        for suffix in "xyz":
+            setattr(constraint, "use_limit_" + suffix, suffix == "xyz"[index])
+        setattr(constraint, "min_" + "xyz"[index], low)
+        setattr(constraint, "max_" + "xyz"[index], high)
+        constraint.use_transform_limit = True
+    else:
+        for suffix in "xyz":
+            within = suffix == "xyz"[index]
+            setattr(constraint, "use_min_" + suffix, within)
+            setattr(constraint, "use_max_" + suffix, within)
+        setattr(constraint, "min_" + "xyz"[index], low)
+        setattr(constraint, "max_" + "xyz"[index], high)
+        constraint.use_transform_limit = True
+    return constraint
+
+
+def selector_property(armature, control, count, label="step"):
+    """The integer a selector control picks with: readable in the N-panel, driven by the rotation, and clamped.
+
+    A property rather than a raw rotation reading, for two reasons: the morph drivers then read a small integer
+    (`var * gain * (1 if step == 2 else 0)`, measured valid), and the animator can also *choose* a step from the
+    Custom Properties list instead of counting notches on a bone.
+    """
+    pose_bone = armature.pose.bones.get(control)
+    if pose_bone is None:
+        return None
+    key = "step"
+    if key not in pose_bone.keys():
+        pose_bone[key] = 0
+    try:
+        pose_bone.id_properties_ui(key).update(min=0, max=max(0, count - 1),
+                                               description="%s: which morph in this family is active" % label)
+    except (AttributeError, TypeError, KeyError):
+        pass
+    return key
+
+
+def drive_selector(armature, control, channel, count, step_degrees):
+    """Drive `pose.bones[control]["step"]` from the control's own stepped rotation.
+
+    `round(sel / <one step in radians>)` is the discretisation: at the rest angle it reads 0, at one step 1, and so on.
+    Measured valid in 5.2 along with the `(1 if step == i else 0)` form the morph drivers use.
+    """
+    import math as _math
+
+    pose_bone = armature.pose.bones.get(control)
+    if pose_bone is None:
+        return None
+    path = 'pose.bones["%s"]["step"]' % control
+    armature.driver_remove(path)
+    curve = armature.driver_add(path)
+    driver = curve.driver
+    driver.type = 'SCRIPTED'
+    variable = driver.variables.new()
+    variable.name = "sel"
+    variable.type = 'TRANSFORMS'
+    target = variable.targets[0]
+    target.id = armature
+    target.bone_target = control
+    target.transform_type = channel
+    target.transform_space = 'LOCAL_SPACE'
+    step = max(1e-6, _math.radians(float(step_degrees)))
+    driver.expression = "round(sel / %.6f)" % step
+    return curve
+
+
+def build(context):
+    report = {"tag": TAG, "controls": [], "families": [], "drivers": 0, "missing": [], "notes": [], "mmr": None}
     plan = table()
     if not plan:
         report["notes"].append("no readable table at %s" % TABLE_PATH)
@@ -240,6 +436,66 @@ def build(context):
     bpy.ops.object.mode_set(mode='OBJECT')
     collection.is_visible = True
 
+    # a widget on every control, so the face rig is distinguishable from the skeleton at a glance: a diamond for a
+    # bone that drives one amount, a dial with a notch (below) for one that selects between morphs
+    for name in list(report["controls"]):
+        shape_a_control(armature, name, kind="diamond", size=0.0035)
+
+    # --- the family controls: one bone per family, a stepped rotation to pick the morph, a location to drive it
+    for family in plan.get("families") or ():
+        base = family["control"]
+        group = family.get("group")
+        steps = family.get("steps") or ()
+        selection = family.get("selector") or {}
+        influence = family.get("influence") or {}
+        if not steps or not group:
+            report["missing"].append("%s (a family needs a group and at least one step)" % base)
+            continue
+        channel = selection.get("channel", "ROT_Z")
+        degrees = float(selection.get("step_degrees", 15.0))
+        span = math.radians(degrees) * max(1, len(steps) - 1)
+        i_channel = influence.get("channel", "LOC_Z")
+        low = float(influence.get("min", -0.05))
+        high = float(influence.get("max", 0.05))
+        gain = float(influence.get("gain", 20.0))
+        axes = {"LOC_X": "X", "LOC_Y": "Y", "LOC_Z": "Z",
+                "ROT_X": "X", "ROT_Y": "Y", "ROT_Z": "Z"}
+
+        context.view_layer.objects.active = armature
+        bpy.ops.object.mode_set(mode='EDIT')
+        edit_bones = armature.data.edit_bones
+        for side in family.get("sides") or ("L", "R"):
+            name = prefix() + base + "_" + side
+            anchor = armature.data.bones.get((family.get("anchor") or "Eye_%s") % side)
+            if anchor is None:
+                report["missing"].append("%s (no anchor bone for side %s)" % (name, side))
+                continue
+            offset = family.get("offset") or [0.0, 0.0, 0.0]
+            head = anchor.head_local + forward * (offset[0] * unit) + up * (offset[1] * unit)
+            tail = head + forward * (float(family.get("length", 0.35)) * unit)
+            bone = edit_bones.get(name) or edit_bones.new(name)
+            bone.head = head
+            bone.tail = tail
+            bone.parent = edit_bones.get("Head")
+            bone.use_connect = False
+            bone.use_deform = False
+            bone.align_roll(up)
+            collection.assign(bone)
+            report["controls"].append(name)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        collection.is_visible = True
+
+        for side in family.get("sides") or ("L", "R"):
+            name = prefix() + base + "_" + side
+            if armature.data.bones.get(name) is None:
+                continue
+            shape_a_control(armature, name, kind="dial", size=0.0045)
+            limit_axis(armature, name, axes.get(i_channel, "Z"), low, high)
+            limit_axis(armature, name, axes.get(channel, "Z"), 0.0, span, rotation=True)
+            selector_property(armature, name, len(steps), label=base)
+            drive_selector(armature, name, channel, len(steps), degrees)
+            report["families"].append(name)
+
     # --- the drivers
     removed = 0
     for mesh, _block, curve in our_drivers(armature, meshes):
@@ -281,6 +537,56 @@ def build(context):
         driver.expression = row["expression"]
         written += 1
     report["drivers"] = written
+
+    # --- one driver per (family, side, step): the influence, gated by the selector
+    #
+    # **This is what makes the family exclusive.** Two expression morphs of the same family played together do not
+    # blend, they fight - the eyelid torn between two poses, the brow folded twice. So a step's driver is
+    # `influence * gain * (1 if step == i else 0)`: exactly one of them can be non-zero at a time, because the property
+    # holds exactly one integer. Measured valid in 5.2 (see `drive_selector`).
+    for family in plan.get("families") or ():
+        group = family.get("group")
+        steps = family.get("steps") or ()
+        influence = family.get("influence") or {}
+        channel = influence.get("channel", "LOC_Z")
+        gain = float(influence.get("gain", 20.0))
+        for side in family.get("sides") or ("L", "R"):
+            control = prefix() + family["control"] + "_" + side
+            if armature.data.bones.get(control) is None:
+                continue
+            for index, tag in enumerate(steps):
+                wanted, host = None, None
+                for mesh in meshes:
+                    found = naming.find(mesh.data.shape_keys.key_blocks, group, tag, side, None, None)
+                    if found is not None:
+                        wanted, host = found, mesh
+                        break
+                if wanted is None:
+                    report["missing"].append("%s %s %s morph" % (group, side, tag))
+                    continue
+                block = host.data.shape_keys.key_blocks[wanted]
+                block.driver_remove("value")
+                driver = block.driver_add("value").driver
+                driver.type = 'SCRIPTED'
+                influence_variable = driver.variables.new()
+                influence_variable.name = "var"
+                influence_variable.type = 'TRANSFORMS'
+                target = influence_variable.targets[0]
+                target.id = armature
+                target.bone_target = control
+                target.transform_type = channel
+                target.transform_space = 'LOCAL_SPACE'
+                selector = driver.variables.new()
+                selector.name = "step"
+                selector.type = 'SINGLE_PROP'
+                selector_target = selector.targets[0]
+                selector_target.id_type = 'OBJECT'
+                selector_target.id = armature
+                selector_target.data_path = 'pose.bones["%s"]["step"]' % control
+                driver.expression = "var * %.3f * (1 if step == %d else 0)" % (gain, index)
+                written += 1
+                report.setdefault("step_drivers", []).append((control, index, wanted))
+    report["drivers"] = written
     panel, bones = mmr_panel()
     if panel is not None:
         report["mmr"] = panel.name
@@ -289,15 +595,29 @@ def build(context):
 
 
 def remove(context):
-    """Take the drivers and the control bones out again, leaving everything else alone."""
+    """Take the drivers, the control bones and the widgets out again, leaving everything else alone."""
     armature, meshes = character(context)
     if armature is None:
-        return {"removed_drivers": 0, "removed_bones": 0}
+        return {"removed_drivers": 0, "removed_bones": 0, "removed_widgets": 0}
     removed = 0
     for mesh, _block, curve in our_drivers(armature, meshes):
         mesh.data.shape_keys.animation_data.drivers.remove(curve)
         removed += 1
+    # the selector property's own driver lives on the armature, not on a shape key, so it is not in `our_drivers`
+    for curve in selector_drivers(armature):
+        armature.animation_data.drivers.remove(curve)
+        removed += 1
     bones = our_bones(armature)
+    widgets = 0
+    for name in bones:
+        short = name[len(prefix()):] if name.startswith(prefix()) else name
+        widget = bpy.data.objects.get(WIDGET_PREFIX + short)
+        if widget is not None:
+            mesh = widget.data
+            bpy.data.objects.remove(widget, do_unlink=True)
+            if mesh is not None and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+            widgets += 1
     if bones:
         context.view_layer.objects.active = armature
         bpy.ops.object.mode_set(mode='EDIT')
@@ -306,7 +626,7 @@ def remove(context):
             if edit_bone is not None:
                 armature.data.edit_bones.remove(edit_bone)
         bpy.ops.object.mode_set(mode='OBJECT')
-    return {"removed_drivers": removed, "removed_bones": len(bones)}
+    return {"removed_drivers": removed, "removed_bones": len(bones), "removed_widgets": widgets}
 
 
 # --- operators --------------------------------------------------------------------------------------------------
