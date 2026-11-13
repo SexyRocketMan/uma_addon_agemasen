@@ -17,6 +17,11 @@
     "    mean - and belong in a second pass, not in the first prototype. The Offset_* tags below are positional and",
     "    unambiguous: 'brow up' is Brow_Offset_U on every character.",
     "",
+    "  * the pupil. Measured on 1001: Eye_PupilA/B/C move **no vertex at all** (nor do Eye_LidHideB_L/R) - the game",
+    "    animates the pupil with the eye bone's scale, not with a morph. A pupil control here would turn a knob that",
+    "    drives nothing, which is exactly the failure `Tools/verify_face_rig.py` now asks about, so it is left out and",
+    "    belongs with the eye bones instead.",
+    "",
     "Placement is in units of the Head bone's length, so it scales with whatever mmd_tools imported the model at, and",
     "every control points out of the face along the model's own gaze. offset = [forward, up, lateral]."
   ],
@@ -25,8 +30,6 @@
   "controls": [
     {"name": "lid_top_L", "anchor": "Eye_L", "offset": [0.0, 0.35, 0.0], "length": 0.45, "label": "Upper lid L"},
     {"name": "lid_top_R", "anchor": "Eye_R", "offset": [0.0, 0.35, 0.0], "length": 0.45, "label": "Upper lid R"},
-    {"name": "pupil_L", "anchor": "Eye_L", "offset": [0.12, 0.0, 0.0], "length": 0.35, "label": "Pupil L"},
-    {"name": "pupil_R", "anchor": "Eye_R", "offset": [0.12, 0.0, 0.0], "length": 0.35, "label": "Pupil R"},
     {"name": "brow_L", "anchor": "Eye_L", "offset": [0.0, 0.85, 0.0], "length": 0.40, "label": "Brow L"},
     {"name": "brow_R", "anchor": "Eye_R", "offset": [0.0, 0.85, 0.0], "length": 0.40, "label": "Brow R"}
   ],
@@ -35,10 +38,6 @@
      "morph": {"group": "Eye", "tag": "CloseA", "side": "L"}},
     {"control": "lid_top_R", "transform": "LOC_Z", "expression": "-var * 20",
      "morph": {"group": "Eye", "tag": "CloseA", "side": "R"}},
-    {"control": "pupil_L", "transform": "SCALE_AVG", "expression": "var - 1",
-     "morph": {"group": "Eye", "tag": "PupilA", "side": "L"}},
-    {"control": "pupil_R", "transform": "SCALE_AVG", "expression": "var - 1",
-     "morph": {"group": "Eye", "tag": "PupilA", "side": "R"}},
     {"control": "brow_L", "transform": "LOC_Z", "expression": "max(var, 0) * 20",
      "morph": {"group": "EyeBrow", "tag": "Offset_U", "side": "L"}},
     {"control": "brow_L", "transform": "LOC_Z", "expression": "max(-var, 0) * 20",
