@@ -27,6 +27,12 @@ try:
 except ImportError:
     FaceNormalsApply = FaceNormalsRemove = FaceNormalsReveal = None
     face_normals_module = None
+try:
+    from ..operators.FaceRig import FaceRigBuild, FaceRigRemove, status as face_rig_status
+    face_rig_module = True
+except ImportError:
+    FaceRigBuild = FaceRigRemove = face_rig_status = None
+    face_rig_module = None
 from ..operators.Umashader import *
 from ..operators.EarConvert import *
 from ..operators.Motion import *
@@ -562,14 +568,19 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         if not found:
             box.label(text="No deploy morphs on this model", icon='INFO')
 
-def _draw_shading_switches(layout, scene_props):
+def _draw_shading_switches(layout, scene_props, context=None):
     """The scene's look switches, drawn under the shader chooser rather than at the bottom of the panel.
 
     They were the last rows of `ShadingLookPanel.draw` until 2.33.14, which put them under every value table of
     every shader in the scene - the user: *"the toggles should also live right under the shader selector"*. They
     are scene settings for the shading run, not per-shader values, so they stay plain rows rather than moving into
     `UmaShaderControl`'s own block; the panel hands this function to that draw.
+
+    `context` is passed by that draw and defaults to `bpy.context` here, because the face-rig row below needs it to
+    ask how many controls a character has and the first version of that row used the name without it - a `NameError`
+    on every redraw, which `Tools/verify_face_rig.py`'s panel smoke test is what catches.
     """
+    context = context or bpy.context
     layout.prop(scene_props, "fix_outlines")
     layout.prop(scene_props, "shader_control")
     layout.prop(scene_props, "advanced_morphs", text="Advanced morphs setup")
@@ -582,6 +593,17 @@ def _draw_shading_switches(layout, scene_props):
         # a source of many issues"). One click here, instead of hunting for a monitor icon in the Outliner.
         row.operator(FaceNormalsReveal.bl_idname, text="", icon='HIDE_OFF')
         row.operator(FaceNormalsRemove.bl_idname, text="", icon='TRASH')
+    # --- the face rig: control bones that drive the model's own facial morphs (operators/FaceRig.py). One row with
+    # its own count, because "how many controls and drivers does she have" is what a user asks before touching a rig
+    # they did not make.
+    if face_rig_module is not None:
+        box = layout.row(align=True)
+        box.label(text="Face rig", icon='OUTLINER_OB_ARMATURE')
+        controls, drivers = face_rig_status(context) if face_rig_status is not None else (0, 0)
+        if controls:
+            box.label(text="%d control(s), %d driver(s)" % (controls, drivers))
+        box.operator(FaceRigBuild.bl_idname, text="", icon='ARMATURE_DATA')
+        box.operator(FaceRigRemove.bl_idname, text="", icon='TRASH')
     # a joke row the user asked to keep, and to make one-way: Blender has no latching property, so the row
     # itself is the latch - while it is off it is a checkbox, and once it is on there is nothing to click.
     if scene_props.pregnancy_toggle:
