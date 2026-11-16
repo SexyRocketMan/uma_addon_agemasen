@@ -330,7 +330,7 @@ reaches the factor, whatever the map says at its UVs - and `MAXIMUM` means the c
 | the cut, in isolation, on the same plane | with the mask wired the plane's coverage goes 82.13% -> **79.17%**, all-black at 0.00%, all-white back at 82.13% |
 | the mask at the character's own UVs | a plane's rendered alpha matches `blue >= 0.5` on **99.3%** of its pixels; a hole reads alpha 0.000 (`uv 0.610, 0.399`, blue 0.000) and the bodice 1.000 (`uv 0.605, 0.515`, blue 1.000) |
 | the scoping | with `uma_cutout` = 0 the same plane draws **82.13%** - an unmarked face is never cut |
-| behind the real `Uma Outlines` modifier, on a closed shape | the shell covers 46.45% of the frame and 44.4-44.5% with the mask wired (2.0 points, against the mask's 3.6% of texels on a half-marked fixture), 46.45% with the faces unmarked |
+| behind the real `Uma Outlines` modifier, on a closed shape | the shell covers 46.45% of the frame and 44.4-44.9% with the mask wired (1.5-2.1 points across runs, on a half-marked fixture; the uncut frame is steady at 46.45%), 46.45% with the faces unmarked |
 | a whole Shading run on the imported character | 17,506 face(s) marked, slot 27, and 72 pixels of the hem band change when the mark is wiped - small because the shipped factor already hides the shell over 78% of the mesh (the `UV3` green term below) |
 
 **Two traps are the whole reason the earlier numbers were unusable, and neither is visible in the node graph:**
@@ -430,8 +430,9 @@ domain, channel 2 below 0.50 (slot 27, Uma Outline Material.001 [tex_bdy1030_00_
 The gate that holds this is `Tools/verify_outline_cutout.py` in the viewer checkout: it asks the **material**
 whether its factor responds at all (all-white draws the plane, all-black draws nothing), then calls the shading
 step's own `apply_cutout` on a two-slot sphere and measures what the shell draws. On `tex_bdy1030_00_base`
-channel 2 (3.6% of its texels below 0.5) that run reports 44.4-44.5% of the frame covered against 46.45% with the
-faces unmarked - a 2.0 point drop on a half-marked fixture - and it checks the wiring's own numbers: only the
+channel 2 (3.6% of its texels below 0.5) that run reports 44.4-44.9% of the frame covered against 46.45% with the
+faces unmarked - a 1.5-2.1 point drop on a half-marked fixture, the spread being EEVEE's sampling around the
+alpha threshold while the uncut frame stays put - and it checks the wiring's own numbers: only the
 mask's faces are marked and on the CORNER domain, the slot node *replaces* the `Flip Faces` link, the index is
 the slot the cutout material actually sits in, and a second Shading run reuses the copy. It loads
 `Umashaders.blend`, the file both manifests name as the shell's source. Against the pre-fix source (`b848793`,
@@ -457,4 +458,5 @@ extra UV channel **at export**.
    frame in the shell's material). That is upstream's behaviour with these exports, left as it is by request.
 3. `scene.camera` must be set: the group expands along the view direction, and without a camera it has no
    direction to work with.
+
 

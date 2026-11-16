@@ -53,8 +53,8 @@ Two more findings that only showed up once the fixture was right:
 
 Numbers, on the mask that matters: the factor capped by the cut takes a plane from 82.13% to **79.17%** (all-black
 0.00%, all-white 82.13%, unmarked 82.13%); a plane's rendered alpha matches `blue >= 0.5` on **99.3%** of its
-pixels; behind the real modifier on a closed shape the shell covers **46.45%** of the frame and **44.4-44.5%**
-with the mask wired (2.0 points), 46.45% unmarked. On the imported character, **5.5%** of the dress's own corner UVs
+pixels; behind the real modifier on a closed shape the shell covers **46.45%** of the frame and **44.4-44.9%**
+with the mask wired (1.5-2.1 points across runs), 46.45% unmarked. On the imported character, **5.5%** of the dress's own corner UVs
 sit on a texel below 0.5 - and 4.8% of the hair's would have, if the cut were not scoped to the faces carrying the
 body map.
 
@@ -138,5 +138,6 @@ The add-on's operators import headless as
 `bl_ext.user_default.uma_addon.uma_addon.addons.uma_addon.operators.Umashader` once
 `addon_utils.enable("bl_ext.user_default.uma_addon")` has run - that is how the gate calls `apply_cutout()`
 without importing a model.
+
 
 
