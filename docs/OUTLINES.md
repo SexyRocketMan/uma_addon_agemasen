@@ -243,6 +243,48 @@ For the record, a width does not by itself draw an outline either: the group's o
 along the view ray *away* from the camera, and its own switches do not help on this export - `Only Depth
 Offset = true` deletes the shell outright, and `Enable Distance Scaling` only makes the covering worse (9.4%).
 
+## Why the shell fills a transparent section
+
+Reported symptom: a character whose clothes or model use transparency has those sections **filled with the
+outline's colour**. The cause is that the shell is geometry. It is built from the mesh and knows nothing about
+what the material draws, so a hole the material cuts is a hole the shell still covers.
+
+The game does not have this problem because its outline is not separate geometry - it is a **second pass in
+the same shader** (`VIEWER_SHADING.md`, `SHADING_HISTORY.md`): `Cull Front`, `v.vertex.xyz += v.normal *
+outlineVar`, width from `v.color.r`. That pass samples the same textures and runs the same `discard`, so a
+texel the material hides is a texel the outline hides too. A per-material outline width cannot reproduce this
+at any setting: a width is one number per material, a mask is one value per texel.
+
+### What the mask is, measured on `1030_00` (Rice Shower)
+
+| step | value |
+|---|---|
+| material | `mtl_bdy1030_00`, shader `Gallop/3D/Chara/Toon/TSER` |
+| clip | `_Cutoff = 0.5000`, `_CutoffType = 3.0000` |
+| `_CutoffType` names (`Assets/Scripts/umamusume/Gallop/RenderPipeline/Enums.cs`) | `1 UnSupportButDraw`, `2 DiscardSrcTexA`, `3 DiscardSrcTexB`, `4 AlphaBlend`, `5 AlphaBlendSrcTexR` |
+| which channel | the design article names control map #1 as Shadow (R), Specular (G), **Cutoff (B)**, and `*_base` is the texture bound to `_TripleMaskMap` |
+| measured | `tex_bdy1030_00_base` blue: mean 0.96, **4% of texels below 0.5** - and the 0.5 mask of that channel is the dress's scalloped lace trim and hem, nothing else |
+| where it takes effect | shipped `Uma Shader`: `Base Texture → Separate Color.Blue → POWER → Mix.005 → Mix Shader.Factor` against a `Transparent BSDF`. mmd_tools' own material never reads `base`, which is why the holes only appear once Shading has run |
+
+So the transparent sections are a **cutout on the mask map's blue channel, at 0.5**. The exporter carries
+neither `_Cutoff` nor `_CutoffType` into the material comment today, so a port cannot know the threshold or
+the channel from the file; the shipped group happens to read the blue channel, which is the right one.
+
+The blended case is the other half of the same enum: `AlphaBlendSrcTexR` takes the alpha from a **channel** of
+a map rather than from the alpha channel. There the shell is not hidden by a hole but **seen through** the
+part, and the outline has to inherit the same alpha. Ikuno Dictus' glasses are the case to measure; her
+export's only textures with alpha below 0.5 are the eye manga and the tears, so the glasses must be one of the
+channel-driven types.
+
+### What follows for the outline
+
+The outline has to be drawn by the character's **own material** - a back-face shell that keeps the material
+and therefore its clip and its blend, offset along the mesh normal, width from the vertex colour's red
+(`v.color.r`, the packing `vertex_colour_blue()` documents) times the part's `edge_weight`. Then a hole in the
+material is a hole in the outline by construction, and no width setting has to be guessed per part. The
+exporter's share of that is the clip data itself (`_Cutoff`, `_CutoffType`, and which map and channel), which
+is not written today.
+
 ## What is still the exporter's job
 
 A real, visible outline needs the outline normal set in that channel, which is what the game does and what
