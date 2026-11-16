@@ -285,7 +285,58 @@ material is a hole in the outline by construction, and no width setting has to b
 exporter's share of that is the clip data itself (`_Cutoff`, `_CutoffType`, and which map and channel), which
 is not written today.
 
-## What the shipped group now offers
+## The shipped group's own transparency pipe, and where the cut landed
+
+**Status: the geometry cutout was built, measured unusable and reverted (a746c5b).** It deleted shell *faces*,
+which needs a face small enough to sit inside a hole; on `1030_00`'s hem the scalloped lace is an order of
+magnitude finer than the triangles (the whole hem band is a handful of long triangles), and subdividing the
+shell is not wanted - these models are deliberately low-poly. Error message and screenshot in the report, and
+the library is back to upstream's 64 nodes.
+
+**What the shipped material already provides.** `Uma Outline Material` wears `Umaviewer Outline material`,
+whose nodes are:
+
+```
+UV Map → Separate XYZ.X ──▶ Math (SUBTRACT, 1.0 − u) ──▶ Math.001 (GREATER_THAN, "Transparency Threshold")
+                                                            │
+                          Emission(Outline Tint) ──▶ Mix Shader(input 1)   Mix Shader(input 2) ◀── Transparent BSDF
+                                                            └──▶ Mix Shader.Factor
+```
+
+So the author left the transparency *source* as a UV channel - a node group cannot hold an image - and the
+polarity is: **`Factor` 1 means transparent**, reached when `1 − value > Transparency Threshold`. Feeding that
+socket a mask therefore reproduces the game's discard with no library change:
+
+```
+ImageView(mask) → Separate Color.Blue ─┐
+                                       MAXIMUM ──▶ Math.inputs[1]     (unmarked faces read 1.0, i.e. opaque)
+Attribute('uma_cutout') → 1 − mark ────┘
+```
+
+with `Transparency Threshold` = 0.5. `MAXIMUM` is the trick that keeps the per-face scoping: a face whose
+material does not carry this mask stays fully drawn whatever the map says at its UVs.
+
+**Where it stands: the wiring is written, the measurement is not yet trustworthy.** `outline_cutout_material`
+/ `bind_cutout` / `apply_cutout` in `operators/Umashader.py` build the above and bind it, and the operator's
+report line is correct (`shell drawn where tex_bdy1030_00_base.png is opaque: 545 face(s) marked, channel 2
+above 0.50`), but no probe yet shows the shell's alpha *responding* to the threshold: with the threshold at
+0.0 (everything transparent), 0.5 (holes transparent) and 1.1 (nothing transparent) the sampled pixel alpha came
+back **1.00 every time**, so the fixture is drawing something that is not the shell - the geometry-nodes shell
+and its material assignment cannot be distinguished by a whole-frame coverage number. The next step is a
+fixture that assigns the cutout material **directly** to a plain plane (no `Uma Outlines` modifier at all) to
+prove the material in isolation, and only then put it back behind the modifier.
+
+**The dead ends, kept so they are not walked again:**
+
+| route | measured result |
+|---|---|
+| `modifier.properties.inputs[id]["value"] = image` / `= material` | reports success, binds nothing (an `IDPropertyGroup`) |
+| the group copy's `Mask` interface default | shadowed by the `None` a modifier stores for every input |
+| the group's `Set Material` node | its `Material` input does not resolve in the evaluated result (`to_mesh` reports the slot as `None`, and the shell renders black) - drive the material through the **object's material slot + `Set Material Index`** instead |
+| a `Mix Shader` wrapper (Transparent ↔ existing surface) around the material | drew nothing in every configuration, including `Factor` pinned to 1 |
+| a FACE-domain `uma_cutout` attribute read by a shader node | returned 0; the mark is written on the **CORNER** domain instead |
+
+## What is still the exporter's job
 
 `Uma Outlines` carries a mask cutout as of the library written by `.tools/add_outline_cutout.py`: a new
 `UMA Outline Cutout` group answers "is this face over a hole", and a `Delete Geometry` between `Flip Faces` and
