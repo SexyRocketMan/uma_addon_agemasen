@@ -414,7 +414,7 @@ CUTOUT_MARK = "UMA_Cutout"
 #: The face attribute those nodes read. The shading step writes 1 on the faces whose material carries the mask.
 CUTOUT_ATTRIBUTE = "uma_cutout"
 #: The group that answers "is this texel a hole", from the library the outline group came from.
-CUTOUT_GROUP = "UMA Outline Cutout"
+CUTOUT_MATERIAL = "Uma Outline Material"
 #: Which channel of the mask the game discards on, and at what threshold. `_CutoffType` / `_Cutoff` say this per
 #: material and the exporter does not carry them yet; blue at 0.5 is what 1030_00's dress measures.
 CUTOUT_CHANNEL = 2
@@ -615,18 +615,89 @@ def mark_cutout_faces(mesh_obj, images, mask):
     return int(sum(values))
 
 
-def bind_cutout(modifier, template, image, manifest_id):
-    """Give ``modifier`` a copy of ``template`` whose cutout instance carries ``image``, or None.
+def outline_cutout_material(template, image, manifest_id):
+    """A copy of the shell's material that draws nothing where the mask says the surface is cut away.
 
-    The image cannot ride on the modifier - `properties.inputs[...]` is an `IDPropertyGroup` and setting an
-    image there reports success while binding nothing - and it cannot ride on the copy's own `Mask` socket
-    either, because a modifier stores a value for every input it has and that stored `None` shadows the group
-    default (both measured in docs/OUTLINES.md). Setting it on the `UMA Outline Cutout` *instance* works, so the
-    binding is per-mask copy of the group, reused by name so a second Shading run does not stack copies.
+    **The cut has to live in the material, not in the geometry.** The first version deleted shell faces, which
+    needs a face small enough to sit inside a hole: on Rice Shower's hem the scalloped lace is an order of
+    magnitude finer than the mesh's triangles, and the model is deliberately low-poly (`docs/OUTLINES.md` has
+    the screenshot). A material test runs per fragment over the *same* UVs the surface uses - the shell shares
+    its vertices - so the hole lands exactly where the surface's own `discard` puts it, whatever the polygon
+    count.
+
+    The shipped `Uma Outline Material` is already blended, so a binary factor gives a hard cut with no dithering
+    noise: 1 draws the shell, 0 draws a transparent shader. The face attribute keeps it scoped to the faces whose
+    material carries this mask, which is what allows one mask per character.
     """
     if template is None or image is None:
         return None
     name = "%s [%s]" % (template.name.split(" [")[0], image.name)
+    copy = None
+    for material in bpy.data.materials:
+        if material.name == name and material.get(ShaderManifest.SOURCE_PROPERTY) == manifest_id:
+            copy = material
+            break
+    if copy is not None:
+        return copy
+    copy = template.copy()
+    copy.name = name
+    copy[ShaderManifest.SOURCE_PROPERTY] = manifest_id
+    tree = copy.node_tree
+    if tree is None:
+        return None
+    output = next((node for node in tree.nodes if node.type == 'OUTPUT_MATERIAL' and node.is_active_output), None) \
+        or next((node for node in tree.nodes if node.type == 'OUTPUT_MATERIAL'), None)
+    if output is None or not output.inputs["Surface"].is_linked:
+        print(f"[uma_addon] {template.name!r} has no surface to cut, so the shell is not cut where the material "
+              f"cuts")
+        return None
+
+    mask_node = tree.nodes.new("ShaderNodeTexImage")
+    mask_node.name, mask_node.label = "UMA Cutout Mask", "the material's own cutoff channel"
+    mask_node.image = image
+    separate = tree.nodes.new("ShaderNodeSeparateColor")
+    separate.name = "UMA Cutout Channel"
+    tree.links.new(mask_node.outputs["Color"], separate.inputs["Color"])
+    channel = ("Red", "Green", "Blue", "Alpha")[max(0, min(3, CUTOUT_CHANNEL))]
+    keep = tree.nodes.new("ShaderNodeMath")
+    keep.name, keep.label = "UMA Cutout Keep", "1 where the surface is drawn, 0 in a hole"
+    keep.operation = 'GREATER_THAN'
+    keep.inputs[1].default_value = CUTOUT_THRESHOLD
+    source = separate.outputs[channel] if channel != "Alpha" else mask_node.outputs["Alpha"]
+    tree.links.new(source, keep.inputs[0])
+    marked = tree.nodes.new("ShaderNodeAttribute")
+    marked.name, marked.label = "UMA Cutout Marked", "only the faces that carry this mask"
+    marked.attribute_type, marked.attribute_name = 'GEOMETRY', CUTOUT_ATTRIBUTE
+    both = tree.nodes.new("ShaderNodeMath")
+    both.name, both.label = "UMA Cutout Factor", "the shell's alpha"
+    both.operation = 'MULTIPLY'
+    tree.links.new(keep.outputs[0], both.inputs[0])
+    tree.links.new(marked.outputs["Fac"], both.inputs[1])
+
+    surface = output.inputs["Surface"].links[0].from_socket
+    mix = tree.nodes.new("ShaderNodeMixShader")
+    mix.name, mix.label = "UMA Cutout Mix", "transparent where the material has a hole"
+    transparent = tree.nodes.new("ShaderNodeBsdfTransparent")
+    transparent.name = "UMA Cutout Transparent"
+    tree.links.remove(output.inputs["Surface"].links[0])
+    tree.links.new(transparent.outputs[0], mix.inputs[1])
+    tree.links.new(surface, mix.inputs[2])
+    tree.links.new(both.outputs[0], mix.inputs["Fac"])
+    tree.links.new(mix.outputs[0], output.inputs["Surface"])
+    return copy
+
+
+def bind_cutout(modifier, template, image, outline_material, manifest_id):
+    """Point ``modifier`` at a copy of ``template`` whose shell is painted with ``outline_material``.
+
+    The material cannot ride on the modifier - `properties.inputs[...]` is an `IDPropertyGroup` and writing a
+    datablock there reports success while binding nothing (measured) - so it is set on the group's own
+    `Set Material` node, which is per copy. The copy is keyed by the mask's name and reused, so a second Shading
+    run does not stack copies or nest their names.
+    """
+    if template is None or outline_material is None:
+        return None
+    name = "%s [%s]" % (template.name.split(" [")[0], outline_material.name.split(" [")[-1].rstrip("]"))
     copy = None
     for group in bpy.data.node_groups:
         if group.name == name and group.get(ShaderManifest.SOURCE_PROPERTY) == manifest_id:
@@ -637,14 +708,11 @@ def bind_cutout(modifier, template, image, manifest_id):
         copy.name = name
         copy[ShaderManifest.SOURCE_PROPERTY] = manifest_id
     for node in copy.nodes:
-        if node.type == 'GROUP' and node.node_tree is not None and node.node_tree.name == CUTOUT_GROUP:
-            for link in list(node.inputs["Mask"].links):
-                copy.links.remove(link)
-            node.inputs["Mask"].default_value = image
+        if node.type == 'SET_MATERIAL':
+            node.inputs["Material"].default_value = outline_material
             modifier.node_group = copy
             return copy
-    print(f"[uma_addon] {template.name!r} has no {CUTOUT_GROUP!r} group, so the shell is not cut where the "
-          f"material cuts; the library it came from predates the cutout")
+    print(f"[uma_addon] {template.name!r} has no Set Material node, so the shell cannot be cut")
     return None
 
 
@@ -654,6 +722,10 @@ def prune_cutout_copies(template_name):
     for group in [group for group in bpy.data.node_groups if group.name.startswith(template_name + " [")]:
         if group.users == 0:
             bpy.data.node_groups.remove(group)
+            removed += 1
+    for material in [material for material in bpy.data.materials if material.name.startswith(CUTOUT_MATERIAL + " [")]:
+        if material.users == 0:
+            bpy.data.materials.remove(material)
             removed += 1
     return removed
 
@@ -674,13 +746,13 @@ def outline_template(manifest, group_name, modifier):
     return None
 
 
-def apply_cutout(operator, modifier, mesh_obj, manifest, group_name):
+def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_material=None):
     """Cut the shell where the character's own material cuts. Returns a one-line report, or None."""
     if modifier is None:
         return None
     pruned = prune_cutout_copies(group_name)
     if pruned:
-        print(f"[uma_addon] {pruned} stale '{group_name} [<map>]' copy(ies) removed")
+        print(f"[uma_addon] {pruned} stale cutout cop(ies) removed")
     template = outline_template(manifest, group_name, modifier)
     if template is None:
         return None
@@ -690,14 +762,19 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name):
     marked = mark_cutout_faces(mesh_obj, images, mask)
     if not marked:
         return None
-    copy = bind_cutout(modifier, template, mask, manifest["id"])
-    if copy is None:
+    shell = outline_material
+    if shell is None:
+        for node in template.nodes:
+            if node.type == 'SET_MATERIAL' and node.inputs["Material"].default_value is not None:
+                shell = node.inputs["Material"].default_value
+                break
+    cutout = outline_cutout_material(shell, mask, manifest["id"])
+    if cutout is None:
         return None
-    set_modifier_input(modifier, "Mask Channel", "Mask Channel", CUTOUT_CHANNEL)
-    set_modifier_input(modifier, "Mask Threshold", "Mask Threshold", CUTOUT_THRESHOLD)
-    set_modifier_input(modifier, "Mask Cutout", "Mask Cutout", True)
-    return ("shell cut where %s is a hole: %d face(s) marked, channel %d below %.2f"
-            % (mask.name, marked, CUTOUT_CHANNEL, CUTOUT_THRESHOLD))
+    if bind_cutout(modifier, template, mask, cutout, manifest["id"]) is None:
+        return None
+    return ("shell drawn where %s is opaque: %d face(s) marked, channel %d above %.2f (%s)"
+            % (mask.name, marked, CUTOUT_CHANNEL, CUTOUT_THRESHOLD, cutout.name))
 
 
 # --- the library in the scene --------------------------------------------------------------------------
@@ -1271,10 +1348,11 @@ class ApplyShader(bpy.types.Operator):
                 depth = (outline.get("inputs") or {}).get("depth_offset") or {}
                 if depth:
                     set_modifier_input(geom_mod, depth["name"], depth["identifier"], depth["value"])
-                # The cutout runs *before* the containment, which repoints every attribute-reading node in the
-                # group at the width attribute - the cutout's own node reads a face attribute and is skipped by
-                # name there (CUTOUT_MARK), which is why the order is not the other way round.
-                cutout_report = apply_cutout(self, geom_mod, obj, manifest, group_name)
+                # The cutout runs first: it swaps the shell's material for a per-mask copy whose alpha follows
+                # the material's own cutoff channel, and the containment pass then repoints the group's
+                # attribute nodes, which this leaves alone.
+                cutout_report = apply_cutout(self, geom_mod, obj, manifest, group_name,
+                                             (outline_masters or {}).get(outline.get("material")))
                 if cutout_report:
                     print(f"[uma_addon] {cutout_report}")
                     steps and steps.note(cutout_report)
@@ -1385,3 +1463,4 @@ class ApplyShader(bpy.types.Operator):
                       % (SHADER_CONTROL_TAG, type(error).__name__, error))
         self.report({'INFO'}, "Uma shader applied")
         return {'FINISHED'}
+
