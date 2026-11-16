@@ -43,11 +43,29 @@ that mask happens to be bright; over the rest it lands on the surface and the mo
 the inside-out look, with `Outline Material` unset on top of it so the shell draws the character's own shading
 rather than a dark line.
 
-Where the real set lives is still open, and it is the *game's mesh* that has it, not the add-on: the game's vertex
-program feeds a ninth texcoord output "which the exporter does not carry into the pmx at all"
-(`FACE_PIXEL_PROGRAM.md`), so the spare UV the talk describes is plausibly a channel the exporter never reads
-(`mesh.uv4` and up: both exporters stop at `uv3`). No work in the add-on substitutes for that data; the lever is the
-exporter.
+**Measured, not assumed: the game's mesh has no such channel either.** `UMA_MESH_PROBE=1` (a probe in the exporter,
+`ModelExporter.ProbeMeshChannels`) dumps every `mesh.uvN` the exporter reads. On character 1030 (Rice Shower), all
+five renderers - `M_Body` 7009 vertices, `M_Face`, `M_Hair`, `M_Mayu`, `M_Tail` - carry **`uv`, `uv2`, `uv3` and
+nothing above `uv3`**: `uv4`…`uv8` are absent on every one. What the two spare sets hold is not a normal set either:
+`M_Body`'s `uv2` is 0.0% non-zero with x in 0…0.25 and `uv3` is identically zero, `M_Face`'s two are 3.0% non-zero
+with values under 0.02, the rest have no spare set at all. So there is nothing to export: the outline normal set is
+not in the shipped runtime mesh, and no exporter change can conjure it.
+
+**What the data does say, and it is enough to do the outline properly**: every material carries its own outline
+width, in the pmx edge (`MMDMaterial.edge_weight`) and again in the material comment (`outline_width=`):
+
+| material | edge weight | `outline_width=` |
+|---|---|---|
+| body, face, hair, tail | 0.325 | 0.325 |
+| eyebrows | **1.0** | 1 (three times the body) |
+| eye | 0.4 | (no token) |
+| cheek, manga decals, tears | **0.0** | (none) |
+
+That is the game's own answer to "should this part have an outline": the transparent parts carry **width 0**. This
+add-on writes one uniform 0.25 instead, which is why a see-through part still gets a shell, why the eyebrows get the
+body's width, and why the whole thing leans on the camera for its size. Reading `edge_weight` per material into the
+per-corner width attribute the group already uses - 0 where the material says 0 - reproduces the game's own
+decisions from data that is already in every export, with no exporter change at all.
 
 ## Was the original add-on more robust? Checked against its own repository
 
