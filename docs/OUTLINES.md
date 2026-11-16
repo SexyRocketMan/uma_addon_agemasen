@@ -285,6 +285,33 @@ material is a hole in the outline by construction, and no width setting has to b
 exporter's share of that is the clip data itself (`_Cutoff`, `_CutoffType`, and which map and channel), which
 is not written today.
 
+## What the shipped group now offers
+
+`Uma Outlines` carries a mask cutout as of the library written by `.tools/add_outline_cutout.py`: a new
+`UMA Outline Cutout` group answers "is this face over a hole", and a `Delete Geometry` between `Flip Faces` and
+the join removes the shell faces where the answer is yes. Four inputs on `Uma Outlines` drive it - `Mask`,
+`Mask Channel` (0-3, default 2 = blue), `Mask Threshold` (default 0.5) and `Mask Cutout` (**default false**, so
+a mask nobody configured cuts nothing).
+
+Why geometry rather than a per-material width: the mask is one value per texel and a width is one number per
+material, so no width setting can express a hole. Cutting the shell itself also covers the near and the far
+side of the shell in one test, and keeps `Uma Outline Material` a single shared datablock.
+
+**It is inert until the shading step binds it.** Setting `Mask Cutout` true without an image cuts the whole
+shell away, which is why the flag defaults off. Two routes for the image were measured dead and one works:
+
+| route | result |
+|---|---|
+| `modifier.properties.inputs[identifier]["value"] = image` | reports success, binds nothing - the entry is an `IDPropertyGroup` |
+| the copy's `Mask` interface default | ignored: a modifier stores a value for every input, `None` for an image, and that `None` shadows the group default - the shell was cut away entirely (0.00% of the frame against 82.13%) |
+| the `UMA Outline Cutout` **instance** inside a per-mask copy of the group | works, and is what `Tools/verify_outline_cutout.py` does |
+
+The gate that holds this is `Tools/verify_outline_cutout.py` in the viewer checkout: it renders a plane whose
+UVs cover the mask with only the shell visible, and asks that the covered area drop by the mask's share. On
+`tex_bdy1030_00_base` channel 2 (3.6% of texels below 0.5) the shell's coverage goes 82.13% -> 78.92%, a 3.21
+point drop, with 96.1% of the shell kept. Against the pre-change library the same run reports the missing
+sockets and fails, so the check can go red. `--selftest` proves the instrument both ways with synthetic masks.
+
 ## What is still the exporter's job
 
 A real, visible outline needs the outline normal set in that channel, which is what the game does and what
