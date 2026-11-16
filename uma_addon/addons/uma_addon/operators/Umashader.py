@@ -288,780 +288,90 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
     return report
 
 
-# --- optional: the rain maps ---------------------------------------------------------------------------
+# --- what the rain and dirt feature left behind ---------------------------------------------------------
 #
-# The two looks are dialled through the shading control's settings rows (`uma_shader_wet`, `uma_shader_dirt`,
-# `uma_shader_dirt_colour`), which address the knob nodes below by name - so this pass creates no properties of its
-# own and needs nothing from the shared `Uma Shader` group. With the control switched off there is no knob at all
-# and both looks stay at 0, which is the same as not having exported the maps.
+# Up to 2.35.42 a Shading run also wired two optional looks: the rain maps (`wet=` tokens) and the dirt overlay
+# (`dirt=`). Both are gone as of 2.36.0 - the libraries no longer carry their maths, the manifests no longer have
+# their rows, and the passes are deleted. `Tools/strip_shader_weather.py` in the exporter repository carries the
+# measurement and the reason: the feature put its maths *in the library*, and because the master material is copied
+# per material slot, that was 22 extra nodes in every copy of every shaded model - for two texture sets most exports
+# do not have (`PmxTextureVariants` is off by default since 3.6-dev.2).
 #
-#: Marks the nodes this pass creates, so a second Shading run finds them instead of adding another pair.
-WET_NODE_PREFIX = "UMA Wet "
+# What is left is in files shaded by an older build. A re-run has to repair those rather than accumulate on them,
+# which is the same rule the rest of this file follows.
 
-#: Marks the dirt image node the pass makes when a library has no `Dirt Map` socket of its own.
-DIRT_NODE_PREFIX = "UMA Dirt "
+#: Node names an earlier build put in a material copy: the rain pairs beside each map, the dirt image, and the
+#: fallback groups' own node names.
+OLD_WEATHER_NODES = ("UMA Wet ", "UMA Dirt ", "Wet Diffuse Map", "Wet Shaded Map", "Wet Base Map", "Wet Ctrl Map",
+                     "Dry/Wet", "Dirt Map")
 
-#: The tint dirt multiplies into the colour (the fallback group's default; the shipped library carries its own
-#: `Dirt Tint` socket). It means "how dark dirt is": white is no dirt at all, black is a blackout.
-DIRT_COLOUR = (0.72, 0.66, 0.60, 1.0)
+#: The per-material fallback groups those builds built when a library had no wet sockets of its own.
+OLD_WEATHER_GROUPS = ("UMA Dirt", "UMA Wet")
+OLD_WEATHER_GROUP_PREFIXES = ("Dry/Wet ",)
 
-#: The knobs are the *inputs of the two shared weather groups*: a row in the manifest addresses
-#: `{"node": "UMA Wet", "socket": "Amount"}` (and `UMA Dirt` with `Amount` / `Tint`), for `"material": "default"`,
-#: which is the role the body, face, hair and tail copies carry. Node names are scoped to their own material, so
-#: the same name in every copy is not a collision - and because the maths is one shared group, those two nodes are
-#: all a copy carries.
-#: `UMA Wet Amount` is *current* (the one knob every wet group node in a material takes its Amount from), so it is
-#: deliberately not in this list.
-STALE_WEATHER_NODES = ("UMA Wet Mix ", "UMA Dirt Mix ", "UMA Dirt Channels ", "UMA Dirt Coverage ",
-                       "UMA Dirt Union ", "UMA Dirt Strength ", "UMA Dirt Amount", "UMA Dirt Tint",
-                       "UMA Dirt Map ", "UMA Wet Map ", "UMA Wet tex", "UMA Wet Amount")
-
-#: The `Value` node every wet group node of one material takes its Amount from - the rain maps replace *different*
-#: dry maps, so each gets its own group node, and this is the one node the settings row has to address.
-WET_AMOUNT_NODE = "UMA Wet Amount"
-
-#: The sockets a shader library may expose for the two weather looks, and the contract behind them.
-#:
-#: **Blender 5.2 groups cannot take an image input** - `NodeTreeInterface.new_socket` accepts Float, Int, Bool,
-#: Vector, Color, Menu, Shader, Bundle and Closure, and nothing else (measured: `socket_type="NodeSocketImage"`
-#: raises `enum "NodeSocketImage" not found`). So a library cannot sample a texture a pass hands it; what it can
-#: take is a **sampled colour**, one Color input per map, and the pass owns the image node that feeds it. That is
-#: the shape below: the strength and the tint are settings rows (panel + `Uma Sun`), the maps are Color inputs fed
-#: by one image node each, and the mixing lives in the library where the author can match the shader.
-#:
-#: Names are matched by what the map *is*, because the rain set replaces four different maps and a library wants
-#: them apart: the dry map's suffix picks the socket (`_diff` -> `Wet Diff`, and so on). A library that would
-#: rather have one socket for all of them can name it `Wet Map`. When no map socket matches, the pass falls back to
-#: injecting its own node chain, so every library keeps working - including the ones shipped today.
-WET_STRENGTH_SOCKET = "Wet"
-
-#: Which socket a rain map belongs on, by the suffix of the dry map it replaces. The first spelling that exists on
-#: the group wins, and `Wet Map` is the catch-all for a library that would rather have one socket than four.
-#:
-#: The master's own inputs are `Diffuse Texture`, `Shaded Texture`, `Base Texture` and `Ctrl Texture`, so the
-#: `Wet <same words>` spellings come first: a library author adds `Wet Diffuse Texture` beside `Diffuse Texture` and
-#: nothing has to be renamed.
-WET_SOCKETS_BY_SUFFIX = {
-    "_diff": ("Wet Diffuse Texture", "Wet Diffuse", "Wet Diff", "Wet Map"),
-    "_base": ("Wet Base Texture", "Wet Base", "Wet Map"),
-    "_shad_c": ("Wet Shaded Texture", "Wet Shaded", "Wet Shad C", "Wet ShadC", "Wet Map"),
-    "_ctrl": ("Wet Ctrl Texture", "Wet Ctrl", "Wet Map"),
-}
-
-WET_SOCKETS = (WET_STRENGTH_SOCKET,) + tuple(
-    name for names in WET_SOCKETS_BY_SUFFIX.values() for name in names if name != "Wet Map") + ("Wet Map",)
-
-#: The `(socket, dry suffix)` pairs the fallback walks: every named wet socket, and the dry map it stands in for.
-WET_SOCKET_SUFFIXES = tuple(
-    (name, suffix) for suffix, names in WET_SOCKETS_BY_SUFFIX.items() for name in names if name != "Wet Map")
-
-DIRT_STRENGTH_SOCKET = "Dirt"
-DIRT_COLOUR_SOCKET = "Dirt Colour"
-DIRT_MAP_SOCKET = "Dirt Map"
-DIRT_SOCKETS = (DIRT_STRENGTH_SOCKET, DIRT_COLOUR_SOCKET, DIRT_MAP_SOCKET)
+#: The three knobs the manifests used to carry - globals on the sun, overrides on each character root.
+OLD_WEATHER_PROPERTIES = ("uma_shader_wet", "uma_shader_dirt", "uma_shader_dirt_colour")
 
 
 def _uppermost_parent(obj):
-    """The object a part belongs to, when the character resolution could not name it: the top of its parent chain.
-
-    The property the rain maps are driven by lives on that object (MorphDrivers puts its own on the same one),
-    so this only has to be the same answer, not a clever one.
-    """
+    """The object a part belongs to when the character resolution could not name it: the top of its parent chain."""
     while obj is not None and obj.parent is not None:
         obj = obj.parent
     return obj
 
 
-def _drop_stale_weather(material):
-    """Remove the per-material chains an earlier build injected, so a re-run repairs a scene instead of stacking.
-
-    Up to 2.35.5 the mixes and their knobs were built out of separate nodes in every copy. They are one shared group
-    node now, and leaving the old ones behind would double the look (and leave the old knobs wired to nothing).
-    """
+def _drop_old_weather_from(material):
+    """Remove the rain/dirt nodes an earlier build left in one material copy. Returns how many went."""
+    tree = getattr(material, "node_tree", None)
+    if tree is None:
+        return 0
     removed = 0
-    for node in [node for node in material.node_tree.nodes
-                 if node.name.startswith(STALE_WEATHER_NODES)]:
-        material.node_tree.nodes.remove(node)
+    for node in [n for n in tree.nodes if n.name.startswith(OLD_WEATHER_NODES)]:
+        tree.nodes.remove(node)
+        removed += 1
+    # a fallback group node whose *name* the pattern above did not catch is still a group of the feature's making
+    for node in [n for n in tree.nodes
+                 if n.type == 'GROUP' and n.node_tree is not None
+                 and (n.node_tree.name in OLD_WEATHER_GROUPS
+                      or n.node_tree.name.startswith(OLD_WEATHER_GROUP_PREFIXES))]:
+        tree.nodes.remove(node)
         removed += 1
     return removed
 
 
-def _group_with_sockets(material, wanted):
-    """Every group node of a copy whose tree offers all of `wanted` as inputs, in tree order."""
-    found = []
-    tree = getattr(material, "node_tree", None)
-    if tree is None:
-        return found
-    for node in tree.nodes:
-        if node.type != 'GROUP' or node.node_tree is None:
-            continue
-        names = {socket.name for socket in node.inputs}
-        if all(name in names for name in wanted):
-            found.append(node)
-    return found
-
-
-def wet_stems(comment):
-    """The dry maps a material's `wet=` tokens replace, as file stems.
-
-    The exporter names the rain map after the dry one it replaces (`tex_bdy1001_00_diff` ->
-    `..._diff_wet`), so the pairing needs no table: strip the suffix and that is the map to mix against.
-    """
-    stems = []
-    for token in (comment or "").split():
-        if not token.startswith("wet="):
-            continue
-        for name in token[len("wet="):].split(","):
-            name = name.strip()
-            if name.endswith("_wet") and name not in stems:
-                stems.append(name)
-    return stems
-
-
-def bind_wet_maps(meshes, root):
-    """Give a material's maps their rain twin, mixed in by `root["Wet"]`.
-
-    The exporter writes the game's rain set beside the dry maps and names them per material with a `wet=`
-    token, because a pmx material has one texture slot. Here each named file is loaded as a second image and
-    mixed over the map it replaces, with one driver per map reading a single property on the character - so
-    the look is a value the user can dial or animate, in Blender, without re-exporting.
-
-    Read from the tokens rather than guessed from names: a map is only replaced when the comment says a wet
-    file exists for it, and a token whose dry map is not bound on this material is reported rather than
-    silently skipped (the tail's `area` map is one: the manifest binds diff/ctrl/shad_c/base/emi, so an area
-    wet map has nothing to mix against).
-
-    Idempotent: the nodes are named by the map they replace, so a second run adopts them instead of stacking.
-    """
-    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "filled": 0, "repaired": 0,
-              "mirrored": 0}
-    for mesh in meshes:
-        for slot in mesh.material_slots:
-            material = slot.material
-            if material is None or material.node_tree is None:
-                continue
-            report["repaired"] += _drop_stale_weather(material)
-            comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
-            stems = wet_stems(comment)
-            if not stems:
-                # no rain tokens at all: still make the sockets safe (see _fill_wet_sockets_with_dry), which is
-                # the case of every export made without the variants *and* of every material with no twin
-                report["filled"] += _fill_wet_sockets_with_dry(material)
-                continue
-            report["materials"] += 1
-            wired = _bind_wet_sockets(material, stems)
-            report["filled"] += _fill_wet_sockets_with_dry(material)
-            if wired:
-                # the library mixes them itself: one image node per map, feeding its own Colour sockets, and the
-                # strength comes from the settings row rather than from a property of ours
-                report["bound"] += wired
-                report["sockets"] = report.get("sockets", 0) + 1
-                continue
-            bound_kinds = set()
-            for stem in stems:
-                bound_kinds.add(_wet_kind(stem[:-len("_wet")]))
-                outcome = _bind_one_wet(material, stem, root)
-                if outcome is True:
-                    report["bound"] += 1
-                elif outcome is not None:
-                    report["missing"].append("%s: %s" % (material.name, outcome))
-            # a map with no twin: give its wet slot the same file, so the pair is a no-op at any value
-            for kind in ("diff", "shad_c", "base", "ctrl"):
-                if kind in bound_kinds:
-                    continue
-                if _mirror_wet_slot(material, kind):
-                    report["mirrored"] = report.get("mirrored", 0) + 1
-    return report
-
-
-def _map_socket(group, candidates):
-    """The first of `candidates` the group offers as an input, or None."""
-    names = {socket.name for socket in group.inputs}
-    for name in candidates:
-        if name in names:
-            return group.inputs[name]
-    return None
-
-
-def _wet_socket_for(group, wet_stem):
-    """The socket a rain map belongs on: named after the dry map it replaces, or the library's one shared one."""
-    dry_stem = wet_stem[:-len("_wet")] if wet_stem.endswith("_wet") else wet_stem
-    for suffix, candidates in WET_SOCKETS_BY_SUFFIX.items():
-        if dry_stem.endswith(suffix):
-            return _map_socket(group, candidates)
-    return _map_socket(group, ("Wet Map",))
-
-
-def _texture_for(material, stem, label="Wet"):
-    """An image node in the copy that samples `stem`.png with the map's own UV, or None if the file is not there.
-
-    `label` is only the node's name, so a material's node list says whether a map is the rain side (`UMA Wet Map ...`)
-    or the dirt one (`UMA Dirt Map ...`) without opening anything.
-    """
-    source = next((node for node in material.node_tree.nodes
-                   if node.type == 'TEX_IMAGE' and node.image), None)
-    if source is None:
-        return None
-    tree = material.node_tree
-    name = "UMA %s Map %s" % (label, stem)
-    existing = tree.nodes.get(name)
-    path = os.path.join(os.path.dirname(bpy.path.abspath(source.image.filepath)), stem + ".png")
-    if existing is not None:
-        return existing
-    if not os.path.exists(path):
-        return None
-    image = tree.nodes.new('ShaderNodeTexImage')
-    image.name = image.label = name
-    image.image = bpy.data.images.load(path, check_existing=True)
-    image.interpolation = source.interpolation
-    image.image.colorspace_settings.name = source.image.colorspace_settings.name
-    uv = next((link for link in tree.links
-               if link.to_node == source and link.to_socket.name == "Vector"), None)
-    if uv is not None:
-        tree.links.new(uv.from_socket, image.inputs["Vector"])
-    return image
-
-
-def _wet_socket_plan(material, stems):
-    """`[(stem, socket)]` for every rain map, or None when any one of them has nowhere to go.
-
-    The rain set replaces four different maps. A library that offers four sockets gets all four; one that offers a
-    single shared `Wet Map` socket can only take the first, and rather than link one map and silently drop three -
-    which would be a half-applied look nobody asked for - the whole material falls back to the injected chain.
-    """
-    if not stems:
-        return None
-    groups = [node for node in material.node_tree.nodes
-              if node.type == 'GROUP' and node.node_tree is not None
-              and _map_socket(node, (WET_STRENGTH_SOCKET,)) is not None]
-    if not groups:
-        return None
-    # sockets are deduped by their data path, not by identity: Blender hands out a fresh wrapper for the same
-    # socket on every attribute access, so `socket is entry[1]` is always False and four maps would pile onto one
-    # input (measured - the last link wins and the other three vanish).
-    plan = []
-    taken = set()
-    for stem in stems:
-        placed = None
-        for group in groups:
-            socket = _wet_socket_for(group, stem)
-            if socket is None:
-                continue
-            path = socket.path_from_id()
-            if socket.is_linked or path in taken:
-                continue
-            placed = (stem, socket)
-            taken.add(path)
-            break
-        if placed is None:
-            return None
-        plan.append(placed)
-    return plan
-
-
-def _dry_texture(material, suffix):
-    """The copy's image node for a dry map with this suffix (`_diff`, `_shad_c`, ...), or None."""
-    for node in material.node_tree.nodes:
-        if node.type != 'TEX_IMAGE' or node.image is None:
-            continue
-        stem = os.path.splitext(os.path.basename(node.image.filepath))[0]
-        if stem.endswith(suffix) and not stem.endswith("_wet"):
-            return node
-    return None
-
-
-def _fill_wet_sockets_with_dry(material):
-    """Point every wet socket that has no rain map at the dry map it stands in for.
-
-    This is what makes a *global* `Wet` safe. The rain set is partial by nature - measured on 1001, 8 of 34 maps
-    have a twin, so a body has four, a face two and the brows one - and a model exported without the variants has
-    none at all. An unlinked colour socket keeps whatever default the library gave it, so the moment somebody
-    turned `Wet` up on the Uma Sun every material without a twin would mix a wrong colour in. Feeding the dry map
-    instead means "wet equals dry", i.e. raising `Wet` there changes nothing.
-
-    Returns how many sockets were filled, for the report.
-    """
-    filled = 0
-    for node in material.node_tree.nodes:
-        if node.type != 'GROUP' or node.node_tree is None:
-            continue
-        for socket_name, suffix in WET_SOCKET_SUFFIXES:
-            socket = _map_socket(node, (socket_name,))
-            if socket is None or socket.is_linked:
-                continue
-            dry = _dry_texture(material, suffix)
-            if dry is None:
-                continue
-            material.node_tree.links.new(dry.outputs["Color"], socket)
-            filled += 1
-    return filled
-
-
-def _bind_wet_sockets(material, stems):
-    """Feed the library's own rain sockets: how many maps were wired, or 0 when the material needs injection."""
-    plan = _wet_socket_plan(material, stems)
-    if not plan:
+def _drop_old_weather_properties(holder):
+    """Forget the three knobs an earlier build wrote on `holder`. Returns how many it had."""
+    if holder is None:
         return 0
-    wired = 0
-    for stem, socket in plan:
-        image = _texture_for(material, stem)
-        if image is None:
-            return 0
-        material.node_tree.links.new(image.outputs["Color"], socket)
-        wired += 1
-    return wired
+    gone = 0
+    for key in OLD_WEATHER_PROPERTIES:
+        if key in holder.keys():
+            del holder[key]
+            gone += 1
+    return gone
 
 
-#: The node-group datablocks this pass keeps the weather maths in. They live in the *file*, not in the shipped
-#: library: created on demand, shared by every copy that needs them, and named by the add-on so a second run finds
-#: them instead of making another. That is what keeps a copy down to a group node and its image nodes instead of a
-#: chain per material, without editing a library graph that every other author would then have to understand.
-WET_GROUP = "Dry/Wet"
-DIRT_GROUP = "UMA Dirt"
+def drop_old_weather(meshes, root):
+    """Repair a file shaded by an earlier build: the wiring in every copy, its groups, and the knobs on the root.
 
-#: The shipped library's side of the dirt overlay: the pass hands it the packed mask and the settings rows drive
-#: the amount and the tint. These are the sockets `Umashaders-0.2.6.blend` now carries.
-DIRT_GROUP_SOCKET = "Dirt Map"
-DIRT_AMOUNT_SOCKET = "Dirt"
-DIRT_TINT_SOCKET = "Dirt Tint"
-
-
-def _colour_socket(node, name):
-    for socket in node.inputs:
-        if socket.name == name and socket.type == 'RGBA':
-            return socket
-    raise KeyError("%s has no colour input %r" % (node.name, name))
-
-
-def _map_socket(node, candidates):
-    """The first of `candidates` the node offers as a colour input, or None."""
-    for name in candidates:
-        for socket in node.inputs:
-            if socket.name == name:
-                return socket
-    return None
-
-
-def weather_group(kind):
-    """The copy-side dirt group, for a library that has no dirt sockets of its own (spork-1.0 today).
-
-    The shipped `umashader-0.2.6` carries the maths itself, so this only runs where the group has no `Dirt Map`
-    input; it keeps a second library working instead of silently shading without dirt.
+    Nothing here names a node the current libraries or manifests use, so a file that never saw the feature is left
+    alone. The counts are returned (and reported by the caller) rather than dropped silently, because a repair
+    nobody can see is indistinguishable from a repair that never happened.
     """
-    group = bpy.data.node_groups.get(DIRT_GROUP)
-    if group is not None:
-        return group
-    group = bpy.data.node_groups.new(DIRT_GROUP, 'ShaderNodeTree')
-    for name, socket_type, default in (("Colour", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                       ("Map", 'NodeSocketColor', (0.0, 0.0, 0.0, 1.0)),
-                                       ("Amount", 'NodeSocketFloat', 0.0),
-                                       ("Tint", 'NodeSocketColor', DIRT_COLOUR)):
-        socket = group.interface.new_socket(name=name, in_out='INPUT', socket_type=socket_type)
-        socket.default_value = default
-    group.interface.new_socket(name="Color", in_out='OUTPUT', socket_type='NodeSocketColor')
-    group_input = group.nodes.new('NodeGroupInput')
-    group_input.location = (-600.0, 0.0)
-    group_output = group.nodes.new('NodeGroupOutput')
-    group_output.location = (600.0, 0.0)
-
-    split = group.nodes.new('ShaderNodeSeparateColor')
-    split.location = (-400.0, -200.0)
-    group.links.new(group_input.outputs["Map"], split.inputs["Color"])
-    max_rg = group.nodes.new('ShaderNodeMath')
-    max_rg.operation = 'MAXIMUM'
-    max_rg.location = (-200.0, -200.0)
-    group.links.new(split.outputs["Red"], max_rg.inputs[0])
-    group.links.new(split.outputs["Green"], max_rg.inputs[1])
-    max_rgb = group.nodes.new('ShaderNodeMath')
-    max_rgb.operation = 'MAXIMUM'
-    max_rgb.location = (0.0, -200.0)
-    group.links.new(max_rg.outputs["Value"], max_rgb.inputs[0])
-    group.links.new(split.outputs["Blue"], max_rgb.inputs[1])
-    amount = group.nodes.new('ShaderNodeMath')
-    amount.operation = 'MULTIPLY'
-    amount.use_clamp = True
-    amount.location = (200.0, -200.0)
-    group.links.new(max_rgb.outputs["Value"], amount.inputs[0])
-    group.links.new(group_input.outputs["Amount"], amount.inputs[1])
-
-    mix = group.nodes.new('ShaderNodeMix')
-    mix.data_type = 'RGBA'
-    mix.blend_type = 'MULTIPLY'
-    mix.location = (400.0, 0.0)
-    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
-    group.links.new(group_input.outputs["Colour"], colours[0])
-    group.links.new(group_input.outputs["Tint"], colours[1])
-    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-    group.links.new(amount.outputs["Value"], factor)
-    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
-    group.links.new(result, group_output.inputs["Color"])
-    return group
-
-
-def _weather_node(material, group, node_name, unique=False):
-    """A group node for the copy-side fallback."""
-    node = material.node_tree.nodes.new('ShaderNodeGroup')
-    node.name = node.label = node_name
-    node.node_tree = group
-    node.location = (-600.0, 0.0)
-    return node
-
-
-def _feed(material, node, socket_name, source_socket):
-    socket = _colour_socket(node, socket_name)
-    for link in list(socket.links):
-        material.node_tree.links.remove(link)
-    material.node_tree.links.new(source_socket, socket)
-
-
-def _take_over(material, node, from_node):
-    result = next(socket for socket in node.outputs if socket.type == 'RGBA')
-    for link in list(material.node_tree.links):
-        if link.from_node != from_node or link.from_socket.name != "Color":
-            continue
-        if link.to_node == node:
-            continue
-        target = link.to_socket
-        material.node_tree.links.remove(link)
-        material.node_tree.links.new(result, target)
-
-
-def _wet_kind(dry_stem):
-    """Which map a `wet=` twin stands in for, as the suffix the copy wires it to."""
-    for suffix in ("diff", "base", "shad_c", "ctrl", "area"):
-        if dry_stem.endswith("_" + suffix):
-            return suffix
-    return dry_stem.rsplit("_", 1)[-1]
-
-
-def _wet_group_name(material):
-    """The per-material `Dry/Wet` datablock. Per material because the image textures live *inside* it."""
-    return "Dry/Wet %s" % material.name
-
-
-def _wet_group(material, kind):
-    """The material's `Dry/Wet` group, created on first use and extended one map at a time.
-
-    One input per dry map (`Dry <kind>`) plus `Mix`, one output per kind: the copy wires each dry map in, the group
-    mixes its rain twin over it with the `Mix` value, and the mixed colour goes back out to whatever consumed the dry
-    map. The wet image texture, its node and its mix live *inside* the datablock - sound only because the datablock
-    belongs to this one material.
-    """
-    name = _wet_group_name(material)
-    group = bpy.data.node_groups.get(name)
-    if group is None:
-        group = bpy.data.node_groups.new(name, 'ShaderNodeTree')
-        group_input = group.nodes.new('NodeGroupInput')
-        group_input.location = (-800.0, 0.0)
-        group_output = group.nodes.new('NodeGroupOutput')
-        group_output.location = (600.0, 0.0)
-        group["uma_weather"] = "dry-wet"
-
-    inputs = {item.name for item in group.interface.items_tree if getattr(item, "in_out", None) == 'INPUT'}
-    outputs = {item.name for item in group.interface.items_tree if getattr(item, "in_out", None) != 'INPUT'}
-    if "Dry " + kind not in inputs:
-        group.interface.new_socket(name="Dry " + kind, in_out='INPUT', socket_type='NodeSocketColor')
-    if kind not in outputs:
-        group.interface.new_socket(name=kind, in_out='OUTPUT', socket_type='NodeSocketColor')
-    if "Mix" not in inputs:
-        group.interface.new_socket(name="Mix", in_out='INPUT', socket_type='NodeSocketFloat')
-    return group
-
-
-def _wet_group_node(material):
-    """The copy's single `Dry/Wet` node, rebuilt if it still points at an older datablock."""
-    tree = material.node_tree
-    expected = _wet_group_name(material)
-    node = tree.nodes.get("Dry/Wet")
-    if node is not None:
-        if node.node_tree is not None and node.node_tree.name == expected:
-            return node
-        tree.nodes.remove(node)
-    node = tree.nodes.new('ShaderNodeGroup')
-    node.name = node.label = "Dry/Wet"
-    node.node_tree = _wet_group(material, "diff")
-    node.location = (-1100.0, 0.0)
-    return node
-
-
-def _wet_map(material, kind, wet_stem, wet_path):
-    """Put one rain map inside the material's group. True when it was added now."""
-    group = _wet_group(material, kind)
-    marker = "UMA Wet " + wet_stem
-    if group.nodes.get(marker) is not None:
-        return False
-    group_input = next(node for node in group.nodes if node.type == 'GROUP_INPUT')
-    group_output = next(node for node in group.nodes if node.type == 'GROUP_OUTPUT')
-
-    row = len([node for node in group.nodes if node.type == 'TEX_IMAGE'])
-    image = group.nodes.new('ShaderNodeTexImage')
-    image.name = image.label = marker
-    image.image = bpy.data.images.load(wet_path, check_existing=True)
-    image.location = (-500.0, -260.0 - 180.0 * row)
-
-    mix = group.nodes.new('ShaderNodeMix')
-    mix.name = mix.label = "Mix " + kind
-    mix.data_type = 'RGBA'
-    mix.blend_type = 'MIX'
-    mix.location = (-180.0, -260.0 - 180.0 * row)
-    colours = [socket for socket in mix.inputs if socket.type == 'RGBA']
-    group.links.new(group_input.outputs["Dry " + kind], colours[0])
-    group.links.new(image.outputs["Color"], colours[1])
-    factor = next(socket for socket in mix.inputs if socket.name == "Factor" and socket.type == 'VALUE')
-    group.links.new(group_input.outputs["Mix"], factor)
-    result = next(socket for socket in mix.outputs if socket.type == 'RGBA')
-    group.links.new(result, group_output.inputs[kind])
-    return True
-
-
-def _mirror_wet_slot(material, kind):
-    """Point a map's wet slot at its own dry file, for a material that has no rain twin for it.
-
-    At any `Dry/Wet` value the pair then mixes the map with itself, so the look is the dry map and nothing has to be
-    rewired, deleted or left dangling - the graph reads the same on every material, which is what the first attempt
-    (relinking the dry map past the pair) did not. The cost is a second sample of the *same* image datablock, which
-    the measurement of all four pairs put inside the noise of a render.
-    """
-    tree = material.node_tree
-    dry = next((node for node in tree.nodes
-                if node.type == 'TEX_IMAGE' and node.image is not None
-                and _wet_kind(os.path.splitext(os.path.basename(node.image.filepath))[0]) == kind), None)
-    if dry is None:
-        return False
-    slot = _wet_slot_for(material, dry)
-    # the slot being *empty* is the case this exists for, so it is not a reason to stop
-    if slot is None or slot.name == dry.name:
-        return False
-    if slot.image is None or slot.image.name != dry.image.name:
-        slot.image = dry.image
-        slot.interpolation = dry.interpolation
-    return True
-
-
-def _wire_wet_into_copy(material, dry_node, kind):
-    """Feed the copy's dry map in, and route its consumers to the group's mixed output."""
-    node = _wet_group_node(material)
-    tree = material.node_tree
-    socket = _colour_socket(node, "Dry " + kind)
-    for link in list(socket.links):
-        tree.links.remove(link)
-    tree.links.new(dry_node.outputs["Color"], socket)
-    result = next(item for item in node.outputs if item.name == kind)
-    for link in list(tree.links):
-        if link.from_node != dry_node or link.from_socket.name != "Color":
-            continue
-        if link.to_node == node:
-            continue
-        target = link.to_socket
-        tree.links.remove(link)
-        tree.links.new(result, target)
-
-
-def _wet_slot_for(material, dry_node):
-    """The empty image node paired with this dry map by the master material's own wet mixes, or None.
-
-    `Umashaders-0.2.6.blend`'s master material carries, for each map it hands the group, a Mix whose other side is a
-    second Image Texture left unbound - and every copy inherits the pair. So the pass fills an *image* and builds no
-    nodes at all: measured on 1001, four pairs (diffuse, shaded, base, ctrl), all fed by one `Dry/Wet` value node.
-    """
-    tree = material.node_tree
-    for link in list(dry_node.outputs["Color"].links):
-        mix = link.to_node
-        if mix.bl_idname != 'ShaderNodeMix' or getattr(mix, "data_type", "") != 'RGBA':
-            continue
-        for socket in [item for item in mix.inputs if item.type == 'RGBA']:
-            if not socket.is_linked:
-                continue
-            source = socket.links[0].from_node
-            # compared by *name*, not `is`: Blender hands out a fresh wrapper for the same node on every attribute
-            # access, so `source is dry_node` is always False and the dry node itself came back as its own wet slot
-            # (measured: the wet files landed on the dry texture nodes and the four wet slots stayed empty).
-            if source.name == dry_node.name:
-                continue
-            if source.type == 'TEX_IMAGE':
-                return source
-    return None
-
-
-def _bind_one_wet(material, wet_stem, root):
-    """One map's rain twin, inside the material's own `Dry/Wet` group. True when newly wired, None when already."""
-    dry_stem = wet_stem[:-len("_wet")]
-    tree = material.node_tree
-    dry = next((node for node in tree.nodes
-                if node.type == 'TEX_IMAGE' and node.image
-                and os.path.splitext(os.path.basename(node.image.filepath))[0] == dry_stem), None)
-    if dry is None:
-        return "%s is not bound on this material" % dry_stem
-
-    path = os.path.join(os.path.dirname(bpy.path.abspath(dry.image.filepath)), wet_stem + ".png")
-    if not os.path.exists(path):
-        return "%s is named by the token but not beside the model" % (wet_stem + ".png")
-
-    slot = _wet_slot_for(material, dry)
-    if slot is not None:
-        image = bpy.data.images.load(path, check_existing=True)
-        if slot.image is None or slot.image.name != image.name:
-            slot.image = image
-            slot.image.colorspace_settings.name = dry.image.colorspace_settings.name
-            slot.interpolation = dry.interpolation
-        return True
-
-    # a library without the pairs (spork-1.0 today, and the brows material here) gets the per-material group
-    kind = _wet_kind(dry_stem)
-    added = _wet_map(material, kind, wet_stem, path)
-    _wire_wet_into_copy(material, dry, kind)
-    return True if added else None
-
-
-def dirt_stems(comment):
-    """The dirt overlay files a material's `dirt=` tokens name."""
-    stems = []
-    for token in (comment or "").split():
-        if not token.startswith("dirt="):
-            continue
-        for name in token[len("dirt="):].split(","):
-            name = name.strip()
-            if name and name not in stems:
-                stems.append(name)
-    return stems
-
-
-#: The map a material's dirt overlay goes over: its base colour one. A `dirt=` token names one file per material
-#: rather than one per map, so there is no stem to pair with and the overlay is material-wide.
-DIRT_TARGET_SUFFIXES = ("_diff",)
-
-
-def _dirt_target(material):
-    """The image node the dirt overlay mixes over: the material's base colour map, or its first bound map."""
-    images = [node for node in material.node_tree.nodes if node.type == 'TEX_IMAGE' and node.image]
-    for suffix in DIRT_TARGET_SUFFIXES:
-        for node in images:
-            if os.path.splitext(os.path.basename(node.image.filepath))[0].endswith(suffix):
-                return node
-    return images[0] if images else None
-
-
-def bind_dirt_maps(meshes, root):
-    """Mix each material's dirt overlay over its dry map, driven by `root["Dirt"]`.
-
-    The exporter writes the game's dirt maps beside the dry ones and names them per material with a `dirt=`
-    token. Measured, they are **masks rather than overlays**: 256x256 on the body and 128x128 on the face, more
-    than 98% of their pixels below 0.5, bright only where the character is dirty. And they are **channel packed**:
-    R, G and B are three independent masks, not a colour - on the body all three are used (R/G/B mean 0.085 /
-    0.079 / 0.081, pairwise correlation within 0.01 of zero, 26% of pixels structurally different), while the
-    face's blue channel is *empty* (min 0, max 0) and its marks live in R and G. Alpha is 1 everywhere.
-
-    That is why the three channels are combined with `max`, not with a luminance weighting: a pure red mark
-    contributes 0.21 of its strength through luminance and dilutes a face map whose marks are red and green,
-    while `max` takes the union of coverage, which is what "dirty where any layer says so" means:
-
-        colour_out = colour_dry * lerp(1, Dirt tint, max(dirt.r, dirt.g, dirt.b) * Dirt)
-
-    Which channel is what the game loads it for is **not known**: the shader's interface says the map arrives
-    through `_DirtTex` and is weighted by a per-material `_DirtRate` *Vector4*, a per-material `_DirtScale`
-    scalar (1.0 on body and hair, 0.3 on the face) and the globals `_DirtRate` (three floats), `_GlobalDirtColor`,
-    `_GlobalDirtToonColor` and `_GlobalDirtRimSpecularColor` - and `Gallop.CharaShaderEffectData` declares an
-    effect index `DATA_SET_DIRT` whose application is not in the decompile. So the maths here is this add-on's,
-    the map is the game's.
-
-    That is a look this add-on chose, not one copied from the game: the shader's own rule would come from
-    `_GlobalDirtColor` and `_DirtRate`, which the viewer never drives (see DIRT_COLOUR). Both halves are exposed,
-    so the look is a value rather than a bake - `Dirt` dials the strength, the colour node is editable in the
-    material.
-
-    Idempotent: the nodes are named after the material, so a second run adopts them instead of adding another
-    overlay on top.
-    """
-    report = {"materials": 0, "bound": 0, "missing": [], "notes": [], "repaired": 0}
-    for mesh in meshes:
-        for slot in mesh.material_slots:
-            material = slot.material
-            if material is None or material.node_tree is None:
-                continue
-            report["repaired"] += _drop_stale_weather(material)
-            comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
-            stems = dirt_stems(comment)
-            if not stems:
-                continue
-            report["materials"] += 1
-            # one path only: `_bind_one_dirt` fills the master material's `Dirt Map` node when the library has one,
-            # hands the mask to a library that has the sockets but no node, and builds the copy-side chain for a
-            # library with neither. The older `_bind_dirt_socket` ran first here and left a second image node behind
-            # ("UMA Dirt Map <stem>" beside the master's), which is the mess this replaces.
-            outcome = _bind_one_dirt(material, stems[0], root)
-            if outcome is True:
-                report["bound"] += 1
-            elif outcome == "library":
-                report["bound"] += 1
-                report["library"] = report.get("library", 0) + 1
-            elif outcome is not None:
-                report["missing"].append("%s: %s" % (material.name, outcome))
+    report = {"nodes": 0, "groups": 0, "properties": 0}
+    for mesh in meshes or []:
+        for slot in getattr(mesh, "material_slots", []):
+            if slot.material is not None:
+                report["nodes"] += _drop_old_weather_from(slot.material)
+    # the fallback groups are released only once no copy holds them any more
+    for group in [g for g in bpy.data.node_groups
+                  if g.name in OLD_WEATHER_GROUPS or g.name.startswith(OLD_WEATHER_GROUP_PREFIXES)]:
+        if group.users == 0:
+            bpy.data.node_groups.remove(group)
+            report["groups"] += 1
+    for holder in (root, bpy.data.objects.get("Uma Sun")):
+        report["properties"] += _drop_old_weather_properties(holder)
     return report
-
-
-def _drop_old_dirt_group(material):
-    """Remove the copy-side dirt group an earlier build put in, once the library does the work itself."""
-    for node in [node for node in material.node_tree.nodes
-                 if node.type == 'GROUP' and node.node_tree is not None
-                 and node.node_tree.name == DIRT_GROUP]:
-        material.node_tree.nodes.remove(node)
-
-
-def _bind_one_dirt(material, dirt_stem, root):
-    """One material's dirt overlay, applied by the shared `UMA Dirt` group. True when wired, None when already."""
-    tree = material.node_tree
-    target = _dirt_target(material)
-    if target is None:
-        return "no bound map to mix the dirt over"
-    if tree.nodes.get("UMA Dirt") is not None:
-        return None
-
-    path = os.path.join(os.path.dirname(bpy.path.abspath(target.image.filepath)), dirt_stem + ".png")
-    if not os.path.exists(path):
-        return "%s is named by the token but not beside the model" % (dirt_stem + ".png")
-
-    # the master material carries the `Dirt Map` image node already, wired to the group's socket, so the run only
-    # fills it and builds nothing in the copy. A library without one gets the copy-side chain below.
-    slot = tree.nodes.get('Dirt Map')
-    if slot is not None and slot.type == 'TEX_IMAGE':
-        image = bpy.data.images.load(path, check_existing=True)
-        if slot.image is None or slot.image.name != image.name:
-            slot.image = image
-            slot.image.colorspace_settings.name = 'Non-Color'
-        _drop_old_dirt_group(material)
-        return 'library'
-
-    dirt = tree.nodes.new('ShaderNodeTexImage')
-    dirt.name = dirt.label = DIRT_NODE_PREFIX + dirt_stem
-    dirt.image = bpy.data.images.load(path, check_existing=True)
-    # a mask, not a colour: nothing here should be decoded through the sRGB curve
-    dirt.image.colorspace_settings.name = "Non-Color"
-    uv = next((link for link in tree.links
-               if link.to_node == target and link.to_socket.name == "Vector"), None)
-    if uv is not None:
-        tree.links.new(uv.from_socket, dirt.inputs["Vector"])
-
-    # The shipped library carries the dirt maths itself, on both colour chains and after its inputs - which is
-    # what makes dirt visible on the shaded side too, and what stops the rain maps from overriding it. Hand it the
-    # mask and stop there; a library without those sockets gets the copy-side chain below.
-    library = [node for node in tree.nodes
-               if node.type == 'GROUP' and node.node_tree is not None
-               and _map_socket(node, (DIRT_AMOUNT_SOCKET,)) is not None
-               and _map_socket(node, (DIRT_GROUP_SOCKET,)) is not None]
-    if library:
-        for node in library:
-            socket = _map_socket(node, (DIRT_GROUP_SOCKET,))
-            for link in list(socket.links):
-                tree.links.remove(link)
-            tree.links.new(dirt.outputs["Color"], socket)
-        _drop_old_dirt_group(material)
-        return "library"
-
-    weather = _weather_node(material, weather_group("dirt"), "UMA Dirt")
-    _feed(material, weather, "Colour", target.outputs["Color"])
-    _feed(material, weather, "Map", dirt.outputs["Color"])
-    _take_over(material, weather, target)
-    return True
 
 
 def outline_width_coverage(mesh_obj, attribute_name):
@@ -1642,44 +952,13 @@ class ApplyShader(bpy.types.Operator):
         for note in decal_report["notes"]:
             print(f"[uma_addon] {note}")
 
-        # The rain maps, after the decal copies exist so every material has its nodes. Driven by one property
-        # per character (see bind_wet_maps), and gated on the tokens: no wet= means nothing to bind.
-        wet_root = character_root or _uppermost_parent(obj)
-        wet_report = bind_wet_maps(character_meshes, wet_root) if wet_root is not None else \
-            {"materials": 0, "bound": 0, "missing": [], "notes": []}
-        if wet_report["bound"]:
-            # the property is created at 0 and nothing says so: a run that ends with the maps bound and the
-            # model looking exactly as before reads as "it did not work" (measured - that is how the user read
-            # it) unless the note says where the knob is and that it starts at the clean end
-            if wet_report.get("sockets"):
-                steps and steps.note("rain maps: %d bound on the shader's own Wet Map socket - the Wet setting "
-                                     "drives them (panel, or the Uma Sun for every uma)"
-                                     % wet_report["bound"])
-            else:
-                steps and steps.note("rain maps: %d bound across %d material(s) - the Wet property on %s starts at "
-                                     "0, raise it for the rain look"
-                                     % (wet_report["bound"], wet_report["materials"],
-                                        wet_root.name if wet_root is not None else "the character root"))
-        for note in wet_report["missing"]:
-            print(f"[uma_addon] wet map not bound: {note}")
-
-        # The dirt overlay, in the same shape: one property per character, one overlay per material that names a
-        # map. It *mixes toward* a colour rather than swapping a map, because the dirt maps are masks (measured,
-        # see bind_dirt_maps) - a multiply would blacken the model instead of dirtying it.
-        dirt_report = bind_dirt_maps(character_meshes, wet_root) if wet_root is not None else \
-            {"materials": 0, "bound": 0, "missing": [], "notes": []}
-        if dirt_report["bound"]:
-            if dirt_report.get("sockets"):
-                steps and steps.note("dirt maps: %d bound on the shader's own Dirt Map socket - the Dirt setting "
-                                     "drives them (panel, or the Uma Sun for every uma)"
-                                     % dirt_report["bound"])
-            else:
-                steps and steps.note("dirt maps: %d overlay(s) across %d material(s) - the Dirt property on %s "
-                                     "starts at 0, raise it for the dirty look"
-                                     % (dirt_report["bound"], dirt_report["materials"],
-                                        wet_root.name if wet_root is not None else "the character root"))
-        for note in dirt_report["missing"]:
-            print(f"[uma_addon] dirt map not bound: {note}")
+        # Rain and dirt are gone from the libraries and the manifests as of 2.36.0 (see OLD_WEATHER_NODES above),
+        # but a file shaded by an earlier build still carries what those passes built. Every run repairs it.
+        old_weather = drop_old_weather(character_meshes, character_root or _uppermost_parent(obj))
+        if old_weather["nodes"] or old_weather["groups"] or old_weather["properties"]:
+            steps and steps.note("rain/dirt wiring from an earlier build removed: %d node(s), %d group(s), "
+                                 "%d knob(s)" % (old_weather["nodes"], old_weather["groups"],
+                                                 old_weather["properties"]))
 
         # **Every** material says what it is, not only the ones this run shapes. A part carries its part id
         # (`[face]`, `[hair]`), a decal carries `[decal]`, and anything the manifest has no rule for - the sub-parts

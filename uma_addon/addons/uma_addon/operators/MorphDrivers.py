@@ -569,19 +569,22 @@ def report_export(roots=None):
 #: See docs/PMX_METADATA_CONTRACT.md: a *missing* version line means version 1, never an error.
 KNOWN_METADATA_VERSION = 2
 
-#: The material tokens this version acts on: `blend=` through `decal_materials`, `scroll=` through
-#: `parse_scroll`, and `wet=`/`dirt=` through the Shading run's rain and dirt passes (`Umashader.bind_wet_maps`,
-#: `Umashader.bind_dirt_maps`). Everything else in the lists below is reported, not used.
-DRIVEN_TOKENS = ("blend=", "scroll=", "wet=", "dirt=")
+#: The material tokens this version acts on: `blend=` through `decal_materials` and `scroll=` through
+#: `parse_scroll`. Everything else in the lists below is reported, not used.
+DRIVEN_TOKENS = ("blend=", "scroll=")
 
 #: Written by the exporter, documented, and deliberately *not* driven any more: the parts are deploy shape
 #: keys now, so a `morph=` token describes something a vertex morph already does.
 RECOGNISED_TOKENS = ("morph=",)
 
-#: Newer than this reader: recognised by name so the report can say "this export carries them and this add-on
-#: does nothing with them yet", which is a different sentence from "unknown". Empty at 2.34 - `wet=`/`dirt=` were
-#: the only entries and both are driven now.
-PENDING_TOKENS = ()
+#: Newer than this reader, or driven by something outside this add-on: recognised by name so the report can say
+#: "this export carries them and this add-on does nothing with them", which is a different sentence from "unknown".
+#:
+#: `wet=`/`dirt=` were driven here up to 2.35.42 - the Shading run mixed the exported rain set over each map and
+#: multiplied the dirt masks in. Both came back out in 2.36.0 (the maths lived in the shaded library, so it cost 22
+#: nodes in every material copy of every model, and the exporter writes those sets only when asked). The files are
+#: still a legitimate export; a rig that wants them can wire them itself.
+PENDING_TOKENS = ("wet=", "dirt=")
 
 
 def _model_lines(comment):
@@ -733,7 +736,8 @@ def report_compat(roots=None):
         if variants.startswith("none"):
             report["lines"].append("texture variants: requested, this model ships none")
         elif variants:
-            report["lines"].append("texture variants: %s (files named by wet=/dirt= tokens)" % variants)
+            report["lines"].append("texture variants: %s (the files are beside the model, named by the wet=/dirt= "
+                                   "tokens in each material's comment; this add-on wires neither)" % variants)
 
         # the materials an `object morphs:` bind points at have to exist in the scene
         materials_in_scene = {material.name for material in bpy.data.materials}

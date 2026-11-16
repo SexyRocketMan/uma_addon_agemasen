@@ -1658,10 +1658,24 @@ def _draw_override_row(layout, root, host, key, shader_id=""):
         reset.shader = shader_id
 
 
+def _layout_key():
+    """Which section list this shader has, as a string a stored fold mask can be checked against.
+
+    A mask is a *bit per section index* (`_draw_section_block`: `mask & (1 << index)`), so it is only meaningful
+    against the list it was made on. 2.36.0 removed the `Wet & Dirt` section, which sat before `Decals` in
+    `spork-1.0` - every section after it moved down one, and a mask saved before that would fold the block that
+    moved into its place (silently, and only for scenes that had folded something). Recording the list with the
+    mask turns "the indices moved" from a wrong fold into an unfolded block, once.
+    """
+    return "|".join(SECTION_ORDER)
+
+
 def _section_mask(scene_props, shader_id, all_uma):
-    """The fold mask for one shader's blocks, or 0 when that shader has never been folded."""
+    """The fold mask for one shader's blocks, or 0 when that shader has never been folded (or the list has moved)."""
     for entry in getattr(scene_props, "shader_sections", []):
         if entry.shader == (shader_id or ""):
+            if getattr(entry, "layout", "") != _layout_key():
+                return 0
             return int(entry.global_mask if all_uma else entry.uma_mask)
     return 0
 
@@ -1673,6 +1687,7 @@ def _set_section_mask(scene_props, shader_id, all_uma, mask):
     if entry is None:
         entry = scene_props.shader_sections.add()
         entry.shader = shader_id or ""
+    entry.layout = _layout_key()
     if all_uma:
         entry.global_mask = int(mask)
     else:

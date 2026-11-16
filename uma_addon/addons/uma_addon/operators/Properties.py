@@ -347,8 +347,14 @@ class UmaShaderSections(bpy.types.PropertyGroup):
     draws its own blocks: with a single mask, folding "Diffuse" in one shader's block folds whatever section happens
     to sit at that index in the other one. Two masks, one for the global block and one for a selected character's
     overrides, exactly as before - just per shader now.
+
+    The bits are *indices into the manifest's section list*, so `layout` records which list they were made against
+    (2.36.0 dropped a section, which moved every section after it down one). A mask whose layout no longer matches is
+    read as "nothing folded" rather than folded onto the block that moved into its place.
     """
     shader: StringProperty(name="Shader", default="")
+    layout: StringProperty(name="Section list", default="",
+                           description="The manifest's section order this mask was made against")
     global_mask: IntProperty(default=0, description="Shading groups folded away in this shader's global list")
     uma_mask: IntProperty(default=0, description="Shading groups folded away in this shader's character list")
 
