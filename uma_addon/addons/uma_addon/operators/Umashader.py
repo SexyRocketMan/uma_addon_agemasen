@@ -148,6 +148,34 @@ def part_rule(manifest, material_name):
     return None
 
 
+#: The material fields that decide **how** a copy is drawn rather than what it looks like. They belong to the material
+#: being replaced, never to the shader: a copy is `library master.copy()`, so without carrying them every shaded slot
+#: takes the master's single answer - one material's worth of opaque, blended or culled - for itself. Measured on a
+#: shaded 1001 before this existed: 3 slots came out `BLENDED -> DITHERED` (`BLEND -> HASHED`), 8 lost backface culling
+#: and 19 lost `show_transparent_back`; a blended material shaded by this run renders alpha-hashed instead of blended,
+#: which is what a pair of glasses needs it not to do, and nothing raised.
+PRESENTATION_FIELDS = ("blend_method", "surface_render_method", "use_backface_culling", "show_transparent_back")
+
+
+def presentation_of(material):
+    """How `material` is drawn, read before the copy that replaces it goes in."""
+    return {field: getattr(material, field, None) for field in PRESENTATION_FIELDS if hasattr(material, field)}
+
+
+def carry_presentation(material, values):
+    """Put `values` back onto a copy. A field this Blender does not have, or an enum it rejects, is skipped."""
+    carried = 0
+    for field, value in (values or {}).items():
+        if value is None or not hasattr(material, field):
+            continue
+        try:
+            setattr(material, field, value)
+            carried += 1
+        except (TypeError, ValueError):
+            pass
+    return carried
+
+
 def set_group_input(nodes, spec):
     """Set one input on every group node whose node tree name contains `spec["group"]`.
 
@@ -199,6 +227,12 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
         node.image.colorspace_settings.name = rule["colorspace"]
     for spec in rule.get("set_inputs") or []:
         set_group_input(nodes, spec)
+    # Solid view's "Texture" colour draws whichever image node is *active* in the material, and nothing here used to
+    # say which one that was: measured on a shaded 1001, 0 of 88 copies had an image node active - the active node was
+    # the material output, a decal tint or a frame - so solid view showed whatever Blender fell back to. The recipe's
+    # `source` row is the model's own map (`Diffuse Map`, `Iris Map`, `Decal Map`), which is the one to show.
+    if rule.get("source"):
+        nodes.active = node
     return True
 
 
@@ -896,11 +930,19 @@ class ApplyShader(bpy.types.Operator):
                 # that drops it blinds all of them (measured: the rain pass found no material carrying wet=).
                 # Read before the copy because the old material is removed below when it had no other user.
                 old_comment = getattr(getattr(old_mat, "mmd_material", None), "comment", "") or ""
+                # How this material is drawn - blended or dithered, culled or not - read *before* the copy replaces it,
+                # because the copy comes from the library master and would bring the master's answer instead. See
+                # PRESENTATION_FIELDS: this is the difference between a pair of glasses and an alpha-hashed pair.
+                old_presentation = presentation_of(old_mat)
                 reused = old_mat.get(ShaderManifest.SOURCE_PROPERTY) == manifest["id"]
                 if reused:
+                    # Nothing to carry: this material is a copy this add-on made on an earlier run, so the fields it
+                    # has now are the ones that run left - there is no original left to read them from. Files shaded
+                    # before 2.36.1 keep whatever that run gave them until the model is re-imported.
                     new_mat = old_mat
                 else:
                     new_mat = uma_shader.copy()
+                    carry_presentation(new_mat, old_presentation)
                     if old_mat.users <= 1:
                         bpy.data.materials.remove(old_mat)
                     # 记录这份拷贝来自哪个 shader：a scene can wear two shaders, and the control has to know which
