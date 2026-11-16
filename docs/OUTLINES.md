@@ -27,15 +27,75 @@ Named Attribute ("UV3", FLOAT_VECTOR)
 ```
 
 So the shell is expanded along the **view direction**, scaled by the *green* channel of a per-corner
-float-vector attribute named `UV3`. That attribute is the **outline normal set**: the game generates the
+float-vector attribute named `UV3`. That attribute is meant to be the **outline normal set**: the game generates the
 outline by expanding an inverted model along normals, and because normals tuned for the outline spoil the
 shading, the adjusted normals are moved into a spare UV set of the base model so each pass has the normals it
 wants (Cygames' character talk, quoted in `docs/GAME_SHADING_RESEARCH.md` §3).
 
-UmaViewer's own exporter writes that set. **The Agemasen export does not.** With nothing in the channel the
-expansion is zero, so the flipped shell lands exactly on the surface and the model renders as its own
-backfaces - the inside-out look, with `Outline Material` unset on top of it so the shell draws the
-character's own shading rather than a dark line.
+**That set is not in any export this project produces, and never was.** The third spare UV of a pmx written by
+UmaViewer - the original one and this fork, whose exporter is identical in this respect - holds the **vertex
+colour**, packed `(r, g, b, a)`; `additional_uv[2].z` is the colour's blue, verified vertex by vertex against the
+game's own arrays (119 of 120 distinct tuples agree, `GAME_DATA_VS_VIEWER.md` §8). Measured on a real export
+(Rice Shower, 1030), no UV layer is *signed*: `UVMap` 0…1, `UV1`/`UV2` 18.7% non-zero with y in 0…1, `UV3` (the
+colour) 22.4% - where an outline normal set is a direction, centred on 0 and non-zero nearly everywhere. So the
+group reads a colour mask as if it were a normal set, its green is mostly zero, and the shell expands only where
+that mask happens to be bright; over the rest it lands on the surface and the model renders as its own backfaces -
+the inside-out look, with `Outline Material` unset on top of it so the shell draws the character's own shading
+rather than a dark line.
+
+Where the real set lives is still open, and it is the *game's mesh* that has it, not the add-on: the game's vertex
+program feeds a ninth texcoord output "which the exporter does not carry into the pmx at all"
+(`FACE_PIXEL_PROGRAM.md`), so the spare UV the talk describes is plausibly a channel the exporter never reads
+(`mesh.uv4` and up: both exporters stop at `uv3`). No work in the add-on substitutes for that data; the lever is the
+exporter.
+
+## Was the original add-on more robust? Checked against its own repository
+
+The question this document is answering, and the answer is no - it is **simpler**, and it was run on a Blender where
+the group still worked. Checked directly against `XiaoVonline/Blender-Uma-Addon` rather than from memory
+(commit `8f526ac`, 2026-02-22, the last one before this fork's own work begins):
+
+**Its whole outline mechanism** - nine lines, and nothing else:
+
+```python
+# 为选中模型加上 Uma Outlines 几何节点
+if "Uma Outlines" not in obj.modifiers:
+    if "Uma Outlines" not in bpy.data.node_groups:
+        with bpy.data.libraries.load(blend_file, link=False) as (data_from, data_to):
+            if "Uma Outlines" in data_from.node_groups:
+                data_to.node_groups.append("Uma Outlines")
+    node_group = bpy.data.node_groups.get("Uma Outlines")
+    if node_group:
+        geom_mod = obj.modifiers.new(name="Uma Outlines", type='NODES')
+        geom_mod.node_group = node_group
+geom_mod = obj.modifiers.get("Uma Outlines")
+if "Input_15" in geom_mod:
+    geom_mod["Input_15"] = 0.1
+```
+
+**The group is the same file this add-on ships.** Read out of that commit's `Umashaders.blend`: `Uma Outlines` is
+**71 nodes / 85 links** with the same twelve interface inputs (`Geometry`, `Thickness`, `Camera`, `Depth Offset`,
+`Outline Material`, `Enable Distance Scaling`, `Enable Distance Clamp`, `Min Distance Size`, `Max Distance Size`,
+`Only Depth Offset`, `Face`, `Value`) and the same `Named Attribute` reading **`UV3` as `FLOAT_VECTOR`**. Its stamp
+is **Blender 3.6.14**. So the "legacy mechanism" is not a different mechanism: it is this graph, plus a modifier, on
+Blender 3.6 - where nobody had yet found that the channel behind `UV3` is a colour.
+
+**What is ours, and why**, in the order it happened (all of it in 2026-09-17, the 4.x port):
+
+| commit | what it added | the failure it answered |
+|---|---|---|
+| `2131221` | node-group modifier inputs written through the new API | Blender 4.0 moved them off the ID property |
+| `a8588b0` | the exported uma material settings, not the add-on's defaults | the shader ignored what the exporter wrote |
+| `fe7ef63` | the sun the shader reads, **and the camera the outlines need** | the group's direction term measured from the object's origin instead of the view ray |
+| `de156fe` | outlines **opt-in**, default off; an existing modifier removed with a message | on 4.2+ the group alone made a freshly shaded model render washed-out white - *with* or without a camera, and with the sun turned 180° - i.e. the group, not the wiring |
+| 2.3x | "Contain the outline": camera, a neutral width attribute, the shipped outline material | the group reads a colour mask as a normal set, so it expands over 24% of the mesh and lands on the rest |
+
+So the honest reading: the original add-on did not have a more robust outline; it had **fewer moving parts, the same
+graph, and a Blender version the graph was written for**. Everything this fork added is a response to a measured
+failure - but every one of those failures is downstream of the same root cause, which is that the `UV3` normal set
+**is not in the export**. Fix the export (write the game's spare UV channel as a fourth spare UV and point the group
+at it) and the camera, width and material work become optional refinements rather than the thing holding the
+outline together.
 
 ## What the addon does now
 
