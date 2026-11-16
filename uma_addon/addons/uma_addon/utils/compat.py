@@ -1,4 +1,9 @@
-"""Compatibility helpers so one code base runs on Blender 4.2 - 5.2.
+"""Compatibility helpers so one code base runs on Blender 5.0 - 5.3.
+
+The supported floor is **5.2** as of 2.36.0, and it is set by the shipped shader libraries rather than by this code
+(they are saved by 5.2.44; see `blender_manifest.toml`). The 4.x branches here still exist and are now unreachable -
+they are harmless and a version check that once mattered is cheap to keep, but nothing exercises them any more. They
+are left for their own cleanup rather than swept up by a change whose subject is elsewhere.
 
 Two things moved in Blender 5.0 and broke the addon's animation and bone tools:
 

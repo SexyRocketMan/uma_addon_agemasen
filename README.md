@@ -26,7 +26,7 @@ The working copy is **`C:\Users\user\Documents\dev\uma_addon_agemasen`**, and it
 installation. Each Blender that should load it gets a **directory junction** at the path the extension system expects:
 
 ```powershell
-# once per Blender version (5.2 shown; same for 5.3, 4.5, ...)
+# once per Blender version (5.2 and 5.3; 4.x is not supported, see the version note below)
 New-Item -ItemType Junction `
   -Path "$env:APPDATA\Blender Foundation\Blender\5.2\extensions\user_default\uma_addon" `
   -Target C:\Users\user\Documents\dev\uma_addon_agemasen
@@ -47,10 +47,18 @@ The rest of the fork's own notes - naming, version compatibility, the outline ch
 * **Morph naming** (`uma_addon/addons/uma_addon/utils/naming.py`): shape keys are asked for by meaning, so all
   three UmaViewer spellings resolve - `EyeBrow_1_R(WaraiA)[M_Face]`, `EyeBrow_1_R`, `Brow_WaraiA_R` - where
   upstream matched literal strings. See `docs/MORPH_NAMES.md`.
-* **Blender 4.2 - 5.2** (`uma_addon/addons/uma_addon/utils/compat.py`): Blender 5.0 moved bone selection and
-  pose-mode bone visibility from `Bone` to `PoseBone`, and removed the legacy `Action` API
-  (`action.fcurves`, `action.groups`, `action.id_root`). Everything that touches those goes through the one
-  shim module, so the operators stay version-free.
+* **Blender 5.2 and later** (`uma_addon/addons/uma_addon/utils/compat.py`): 4.x is not supported any more, and the
+  reason is the shipped shader libraries rather than this Python. `Umashaders-0.2.6.blend` and `SporkShaders.blend`
+  are saved by Blender 5.2.44, and 4.2 cannot open a file stamped 5.x at all - measured on 4.2.23:
+  `Failed to read blend file …, not a blend file`, and an *uncompressed* save fails the same way, so it is the format
+  version and not the compression. 4.5 does open them, but **saving** from 4.5 rewrites `Uma Outlines`: it inserts six
+  `Separate Color`/`Combine Color` conversion nodes where 5.2 has direct links, and the group then reads 70 nodes /
+  89 links against 64 / 77. Since a user saves their own scene after shading, that would be their file. So 5.2 is the
+  floor on both counts, and `blender_manifest.toml` says so. Blender 5.0 moved bone selection and pose-mode bone
+  visibility from `Bone` to `PoseBone`, and removed the legacy `Action` API (`action.fcurves`, `action.groups`,
+  `action.id_root`); everything that touches those goes through the one shim module, so the operators stay
+  version-free. The 4.x branches in `compat.py` are still in the file and now unreachable - left for their own
+  cleanup rather than swept up by a change whose subject is something else.
 * **Shading is upstream's operator**, kept as it ships, apart from two things. Upstream writes the outline
   modifier's depth offset as `geom_mod["Input_15"] = 0.1`, an ID property on the modifier, and Blender 5.2 no
   longer keeps node-group modifier inputs there - that one write goes through a version-safe helper. And the
@@ -69,9 +77,9 @@ this edition, and the path tells you which copy of several possible installs is 
 
 The rest of this file is the upstream documentation.
 
-本插件基于Blender 4.5.7 LTS开发，可用于简化处理从**umaviewer**导出的赛马娘模型的操作。其包含的功能有骨架分层、生成控制器、快速修复迷你赛马娘模型等。在以下版本中测试插件，功能正常。在4.0.0版本以下，插件一定无法正常运行所有功能。  
+本插件基于Blender 5.2开发，可用于简化处理从**umaviewer**导出的赛马娘模型的操作。其包含的功能有骨架分层、生成控制器、快速修复迷你赛马娘模型等。在以下版本中测试插件，功能正常。低于5.2的版本不受支持（原因见上文 "Blender 5.2 and later" 一节：随插件发布的shader库文件由5.2保存，4.2 无法打开，4.5 保存时会改写 `Uma Outlines` 分组）。  
 
-        4.5.7 LTS，4.2.18 TLS  
+        5.2，5.3  
 如果插件无法正常工作，请尝试切换到推荐版本处理模型后，再追加到你正在使用的版本，或者进行反馈（无法及时回复）。如果仍然无法解决问题，请进行反馈。
 
 ## 功能  Functions

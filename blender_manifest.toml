@@ -6,7 +6,11 @@ tagline = "UmaViewer workflow - Pumpkin Rig chains and one-control shading"
 maintainer = "小微在线上, RemoveChestnut"
 type = "add-on"
 license = ["SPDX:GPL-3.0-or-later"]
-blender_version_min = "4.2.0"
+# 5.2, not 4.2, and the floor comes from the shipped shader libraries rather than from this Python (2.36.0):
+# `Umashaders-0.2.6.blend` and `SporkShaders.blend` are saved by Blender 5.2.44, and 4.2 cannot open a file stamped
+# 5.x at all - only 4.5 can, and a 4.5 *save* rewrites `Uma Outlines` with six conversion nodes. Saving the libraries
+# with an older Blender is not possible (it cannot read them), so the floor has to follow the files.
+blender_version_min = "5.2.0"
 website = "https://www.bilibili.com/opus/1101994702993883141"
 [permissions]
 files = "The add-on's own config and chain rules file"
