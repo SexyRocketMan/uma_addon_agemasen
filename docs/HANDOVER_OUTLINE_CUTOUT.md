@@ -1,157 +1,123 @@
-# Handover: cutting the outline shell where the character's material cuts
+# The outline cutout: how it ended
 
-Where the "the transparent sections fill with the outline's colour" fix stands, what is proven, and the one
-experiment left. The mechanism and every measurement behind it are in [`OUTLINES.md`](OUTLINES.md); this page is
-the state of the work.
+Rice Shower's dress hem is a cutout and the outline shell drew across it. This page was the handover for that
+work; **it is finished and measured**, so what is here is the record - the mechanism and its numbers live in
+[`OUTLINES.md`](OUTLINES.md), and the gate that holds it is `Tools/verify_outline_cutout.py` in the viewer
+checkout.
 
-## The goal
+## The goal, unchanged
 
-Rice Shower's dress hem is a cutout: `mtl_bdy1030_00` carries `_CutoffType = 3` (`DiscardSrcTexB`) with
-`_Cutoff = 0.5`, and the mask is the **blue channel of `tex_bdy1030_00_base`** - 3.6% of its texels sit below
-0.5 and that 0.5-mask is exactly the scalloped lace trim and hem. The outline shell `Uma Outlines` builds is
-geometry, so it draws straight across those texels and the hem comes out filled with the outline's colour.
+`mtl_bdy1030_00` carries `_CutoffType = 3` (`DiscardSrcTexB`) with `_Cutoff = 0.5`, and the mask is the **blue
+channel of `tex_bdy1030_00_base`** - the scalloped lace trim and hem. The shell `Uma Outlines` builds is
+geometry, so it drew straight across those texels and the hem came out filled with the outline's colour. The game
+has no such problem because its outline is a **second pass in the same shader** and re-runs the same `discard`.
 
-The game does not have this problem because its outline is a **second pass in the same shader** and re-runs the
-same `discard`. Blender cannot do that, so the shell has to be told the same thing some other way.
+`~/Desktop/transparent_uma_test` still holds both cases: **Rice Shower (`1030_00`)** is this cutout, and
+**Ikuno Dictus (`1063_00`)** is her *glasses* - a **blended** part, where the shell is seen *through* the lens
+rather than cut away. That second one is a different mechanism and is still not built.
 
-There are two models in `~/Desktop/transparent_uma_test`, and they test different things:
+## What was settled, and what the experiment answered
 
-* **Rice Shower (`1030_00`)** - the dress hem. This is the cutout case.
-* **Ikuno Dictus (`1063_00`)** - her glasses. That is a *blended* part, where the shell is **seen through** the
-  lens rather than cut away; it is a different mechanism (the shell must inherit the alpha, or be left out) and
-  is **not** what this work is about.
+The cut lives in a **material**, not in the geometry (the geometry version needs shell faces smaller than the
+lace and was reverted in `a746c5b`). The shipped `Uma Outline Material` already carries the pipe - a node group
+cannot hold an image, so its author left the transparency source as a UV channel - and the shading step feeds
+that socket instead, for **no library change at all**.
 
-## What is settled
+The one experiment this page used to ask for was run, and it needed a second pass to get right. It asked whether
+the shell's alpha responds at all, because every earlier reading came back 1.00 at every threshold. Three
+answers:
 
-**The cut has to live in a material, not in the geometry.** Shell faces are far too big: on `1030_00` the whole
-hem band is a handful of long triangles while the lace is an order of magnitude finer (edit-mode screenshot in
-the report of the session that dropped it), and subdividing the shell is not acceptable - these models are
-deliberately low-poly. A material test runs per fragment over the **same UVs the surface uses**, so the hole
-lands in exactly the texels the surface's own shader discards, whatever the polygon count.
+* **The material responds, and `Factor = 1` is the transparent half.** A constant pinned on the group's
+  `Mix Shader.Factor` draws 82.13% of a plane at `0.0`, 79.32% (alpha 0.415) at `0.5`, and **0.00%** at `1.0` -
+  in `Umashaders.blend` *and* `Umashaders-0.2.6.blend`. The earlier page had the sign of this backwards.
+* **The reason the old numbers were 1.00 everywhere was the fixture, not the material.** `Uma Outline Material`
+  culls backfaces and `Uma Outlines` ends in `Flip Faces`, so on a **flat plane every face points away from the
+  camera and the shell draws nothing**: 0.00% of the frame, at every threshold. What a hole in a real character
+  exposes is the shell's **far** side, and only a closed shape has one.
+* **The shell wears the *other* library.** Both manifests name `outline.blend` as `Umashaders.blend`, whose
+  `Uma Outline Material` wears a different `Umaviewer Outline material` - `Attribute('UV3') → Separate Color →
+  Green → Mix Shader.Factor`, not the `Math`/`Transparency Threshold` chain this page used to describe, which
+  belongs to `Umashaders-0.2.6.blend`. That chain never runs on a shaded character. The factor socket is the one
+  place both graphs meet, which is where the cut goes:
+  `MAXIMUM(shipped, LESS_THAN(blue, 0.5) * uma_cutout)`.
 
-**The shipped material already has the pipe.** `Uma Outline Material` wears the group
-`Umaviewer Outline material`, which is:
+Two more findings that only showed up once the fixture was right:
 
-```
-UV Map → Separate XYZ.X ──▶ Math (SUBTRACT: 1.0 − u) ──▶ Math.001 (GREATER_THAN, "Transparency Threshold")
-                                                              │
-             Emission(Outline Tint) ──▶ Mix Shader(input 1)   │   Mix Shader(input 2) ◀── Transparent BSDF
-                                                              └──▶ Mix Shader.Factor
-```
+* `links.new` into `Join Geometry` **adds** a link rather than replacing it, so the `Set Material Index` node
+  joins the shell twice - once styled, once raw - and the raw duplicate draws over every hole. The frame read
+  82.13% with the mask wired and with it cut off alike until the old link was removed.
+* `Uma Outline Material`'s shipped factor in `Umashaders.blend` reads `UV3`'s **green**, and `UV3` holds the
+  vertex colour - so the shell is already transparent over 78% of the mesh, and the cut is correspondingly
+  small: 72 pixels of the hem band change on the real character. That term meaning what it should is a separate
+  change.
 
-* `Factor = 1` means **transparent**; it is reached when `1 − value > Transparency Threshold`.
-* The author left the transparency **source** as a UV channel (`u`), because a node group cannot hold an image.
-  That is the socket to feed a mask into - and it means **no library change at all is needed**.
+Numbers, on the mask that matters: the factor capped by the cut takes a plane from 82.13% to **79.17%** (all-black
+0.00%, all-white 82.13%, unmarked 82.13%); a plane's rendered alpha matches `blue >= 0.5` on **99.3%** of its
+pixels; behind the real modifier on a closed shape the shell covers **46.45%** of the frame and **44.4-44.5%**
+with the mask wired (2.0 points), 46.45% unmarked. On the imported character, **5.5%** of the dress's own corner UVs
+sit on a texel below 0.5 - and 4.8% of the hair's would have, if the cut were not scoped to the faces carrying the
+body map.
 
-The wiring that follows from it, already written into `operators/Umashader.py`:
+## Routes measured dead - do not repeat these
 
-```
-ImageView(mask, the part's *_base) → Separate Color.Blue ─┐
-                                                          MAXIMUM ──▶ Math.inputs[1]   (NOT inputs[0]: that is the 1.0)
-Attribute('uma_cutout', CORNER) → 1 − mark ───────────────┘
-```
+The full table is in [`OUTLINES.md`](OUTLINES.md). The short version:
 
-with `Transparency Threshold = 0.5`, and `Color Toggle` left at 1. `MAXIMUM` is what keeps the per-face scope:
-a face whose material does not carry this mask reads 1.0, i.e. fully drawn, whatever the map says at its UVs.
-That matters because the character is **one mesh** at shading time (body, face, hair, tail), so there is one
-shell, one modifier and therefore **one mask** - sampling a body mask at the hair's UVs would punch holes in
-the hair.
-
-## What is written and what is not proven
-
-`operators/Umashader.py` (**unverified**; committed on branch `shading/outline-cutout-wip` rather than on `shading/remove-wet-dirt`, so the shipping branch stays clean):
-
-| function | does |
-|---|---|
-| `part_base_image()` / `_image_behind()` | follows a shaded material's `Uma Shader` group back from `Base Texture` to its image |
-| `cutout_mask_for()` | the mask = the `*_base` map of the slot drawing the most faces; also returns `{slot: image}` |
-| `mark_cutout_faces()` | writes `uma_cutout` = 1 on the faces whose material carries that image, **on the CORNER domain** |
-| `outline_cutout_material()` | copies the shell's material, copies the transparency group, feeds the pipe, sets the threshold |
-| `bind_cutout()` | points the modifier at a per-mask copy of `Uma Outlines` (reused by name) |
-| `apply_cutout()` | the above, called from the outline block before the containment pass |
-
-The operator's report line is correct:
-
-```
-[uma_addon] shell drawn where tex_bdy1030_00_base.png is opaque: 545 face(s) marked, channel 2 above 0.50
-```
-
-**Not proven: that the shell's alpha responds.** The pixel probe returned **alpha 1.00 at thresholds 0.0, 0.5 and
-1.1** - including 0.0, where the whole shell should be transparent. So the fixture is drawing something that is
-not the shell, and every number taken through it (whole-frame coverage, and the two known-UV pixels alike) is
-suspect. Do not tune the wiring further until that is fixed.
-
-## The one experiment to run next
-
-Prove the **material alone**, with no geometry nodes in the way:
-
-1. Fresh file, one plane with a UV map covering 0..1, no `Uma Outlines` modifier at all.
-2. Append `Uma Outline Material` from
-   `uma_addon/addons/uma_addon/operators/shaders/Umashaders-0.2.6.blend`, assign it to the plane.
-3. Feed the pipe by hand with a **constant** instead of a mask first: `Math.inputs[1].default_value = 0.25`
-   (a stand-in for "hole") and `= 1.0` ("opaque"), with `Transparency Threshold = 0.5`.
-4. Render 64x64, `film_transparent = True`, and read the **alpha of the centre pixel**.
-   Expect **0.00 for 0.25** and **1.00 for 1.0**. If that holds, the pipe is understood and the material is
-   fine; everything else after that is plumbing.
-5. Then the mask: `ImageView(tex_bdy1030_00_base)` → `Separate Color.Blue` → `Math.inputs[1]`, and check that a
-   pixel whose UV sits on lace reads 0 while one on the bodice reads 1. The mask's own statistics for picking
-   sample points: 3.6% of texels below 0.5, blue channel, mean 0.965.
-6. Only then bring `Uma Outlines` back: assign the cutout material through the **object's material slot** plus a
-   `Set Material Index` node in the group copy (see the dead routes), and re-check the same two UVs.
-
-## Routes already measured dead - do not repeat these
-
-Full table in [`OUTLINES.md`](OUTLINES.md). The short version:
-
+* **Nothing measured before the fixture was fixed means anything.** The flat plane, the `1.00` at every
+  threshold, and the "the shell covers 82.13% either way" readings are all one symptom: a fixture that was not
+  drawing the shell. Keep the closed shape.
 * `modifier.properties.inputs[identifier]["value"] = <datablock>` - reports success and binds **nothing**
-  (the entry is an `IDPropertyGroup`). This kills every attempt to set the mask, the camera or the material
-  from Python on the modifier.
+  (the entry is an `IDPropertyGroup`). This kills every attempt to set the mask, the camera or the material from
+  Python on the modifier.
 * The group copy's own socket default for the image - shadowed by the `None` a modifier stores for every input.
 * The group's **`Set Material` node does not resolve its material** in the evaluated result: `to_mesh` reports
-  that slot as `None` and the shell renders **black**. Nothing done to a material copy can be observed through
-  that path. Drive the material with the object's slot + `Set Material Index` instead.
-* A `Mix Shader` wrapper (Transparent ↔ the material's own surface) around the whole material drew nothing in
-  every configuration, including `Factor` pinned to 1.
+  that slot as `None` and the shell renders black. Drive the material with the object's slot + `Set Material
+  Index` instead.
+* A **new** `Mix Shader` wrapper (Transparent <-> the material's own surface) around the whole material drew
+  nothing in every configuration, including `Factor` pinned to 1. **This is what `b848793` committed**; it is
+  gone. Capping the group's own `Mix Shader.Factor` is a different edit and is what works - and worth knowing:
+  re-measured on a plane the wrapper *does* respond (82.13% all-white, 0.00% all-black), so its failure was the
+  fixture or the binding, not the graph.
 * A **FACE**-domain `uma_cutout` attribute reads as 0 in a shader; write it on **CORNER**.
-* The earlier geometry cut (library patch + `UMA Outline Cutout` + `Delete Geometry`) is reverted in `a746c5b`;
-  the shipped library is upstream's 64-node group again.
+* `links.new` into `Join Geometry` without removing the `Flip Faces` link first - joins the shell twice.
+* The earlier geometry cut (library patch + `UMA Outline Cutout` + `Delete Geometry`) stays reverted in
+  `a746c5b`; the shipped library is upstream's 64-node group.
 
 ## Repo state
 
-Add-on (`~/Documents/dev/uma_addon_agemasen`), branch `shading/remove-wet-dirt`:
+Add-on (`~/Documents/dev/uma_addon_agemasen`), branch `shading/outline-cutout-wip`:
 
-| commit | what |
-|---|---|
-| `10630f5` | the transparent sections are a cutout on the base map's blue channel (the measurement) |
-| `5347fc2` | geometry cutout in the library *(superseded)* |
-| `978850e` | shading binds the geometry cutout, 2.37.0 *(superseded)* |
-| `a746c5b` | **drop the geometry cutout** - library back to upstream |
-| `08321e6` | record where the cut actually has to live, and what was measured dead |
-
-* `uma_addon/addons/uma_addon/operators/Umashader.py` - the material route, **uncommitted**; also preserved on
-  branch `shading/outline-cutout-wip`.
-* `blender_manifest.toml` says **2.37.0**, which was bumped for the superseded geometry cutout. Lower it or keep
-  it for this work, but do not ship 2.37.0 reporting a feature it does not have.
+* `operators/Umashader.py` - `transparency_factor()`, `outline_cutout_material()`, `shell_slot()`,
+  `point_shell_at_slot()`, `bind_cutout()`, `apply_cutout()`, and `mark_cutout_faces()` writing CORNER.
+* `blender_manifest.toml` says **2.37.0**, which is now the material cutout - the version the geometry route was
+  bumped for, carrying the feature that actually ships. No tag is above `v2.33.16`, so nothing was released
+  under it.
+* `docs/OUTLINES.md` has the mechanism and the measurements; this page is the session record.
 
 Viewer (`~/Documents/dev/UmaViewer-PMX-Export-Patch`), branch `shading/remove-wet-dirt`:
 
-* `Tools/verify_outline_cutout.py` (`f665e73`, `a0bf244`) tests the **geometry** route and is therefore **red**
-  against the current add-on tree. It needs rewriting around the material measurement above; its
-  `docs/REGRESSIONS.md` row needs the same edit. Treat a red run as expected until then.
-* `Tools/verify_shader_library.py` passes 6/6 against the reverted library.
+* `Tools/verify_outline_cutout.py` is rewritten around the material measurement: seven checks, green against
+  this tree and **six red against `b848793`** - everything that asks whether the shell is bound and cut. The
+  seventh is the instrument, and it still passes there: the old wrapper *does* respond on a plane, so the
+  earlier session's "drew nothing in every configuration" was the fixture, not the wrapper. It loads
+  `Umashaders.blend`, the file both manifests name as the shell's source. `--selftest` runs the instrument alone.
+* `Tools/verify_shader_library.py` still passes 6/6 - the library was not touched.
 
-## Still open, beyond the plumbing
+## Still open, beyond this
 
 * **The exporter does not carry the clip.** `_Cutoff` and `_CutoffType` are in the game's material but not in
   the PMX comment, so the channel (blue) and the threshold (0.5) are constants in the add-on's code
   (`CUTOUT_CHANNEL`, `CUTOUT_THRESHOLD`). Exporting them is a separate, small change on the viewer side.
 * **One mask per character.** Hair and face carry their own `*_base` maps and are not cut at all. The widening
   path is an atlas (up to four masks in one image, each face's UVs offset into its own quadrant by material
-  index) - the mask lookup is already per-face via `uma_cutout`, so it has somewhere to hang.
+  index) - the lookup is already per-face via `uma_cutout`, so it has somewhere to hang.
 * **Blended parts** (Ikuno's glasses): the shell is seen *through* the lens rather than cut away. Either the
   shell inherits the same alpha or it is left out for that material - a different decision from this one.
-* **Roughness, if it ever comes back**: a material cut is per fragment, so a texture's own resolution is the
-  limit, not the mesh's. That was the whole point of moving off geometry.
+* **The shell's own alpha is a misread.** In `Umashaders.blend` the factor is `Attribute('UV3')`'s green, and
+  `UV3` holds the vertex colour, so the shell is transparent over 78% of the mesh and the cut only has
+  something to do over the rest (72 pixels of the hem on the real character). The width half of the same
+  misread is what "Contain the outline" already works around; the alpha half is untouched.
+* **A visual pass in the viewport.** Everything above is a fixture, the mesh's own UVs, and a headless Shading
+  run. The hem next to the surface's own `discard`, looked at by eye, has still not been seen.
 
 ## Verifying anything here
 
@@ -163,14 +129,14 @@ Viewer (`~/Documents/dev/UmaViewer-PMX-Export-Patch`), branch `shading/remove-we
 # the gates that exist today
 cd ..\UmaViewer-PMX-Export-Patch
 & 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' --background --factory-startup `
-  --python Tools\verify_shader_library.py --        # PASS 6/6
+  --python Tools\verify_outline_cutout.py --        # PASS 7/7 (--selftest for the instrument alone)
 & 'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe' --background --factory-startup `
-  --python Tools\verify_outline_cutout.py --        # red: guards the reverted geometry route
+  --python Tools\verify_shader_library.py --        # PASS 6/6
 ```
 
 The add-on's operators import headless as
 `bl_ext.user_default.uma_addon.uma_addon.addons.uma_addon.operators.Umashader` once
-`addon_utils.enable("bl_ext.user_default.uma_addon")` has run - that is how a probe can call
-`apply_cutout()` without importing a model.
+`addon_utils.enable("bl_ext.user_default.uma_addon")` has run - that is how the gate calls `apply_cutout()`
+without importing a model.
 
 
