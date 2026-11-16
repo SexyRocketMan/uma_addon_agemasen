@@ -33,6 +33,9 @@ if "--library" in sys.argv:
     LIBRARY = sys.argv[sys.argv.index("--library") + 1]
 CUTOUT = "UMA Outline Cutout"
 MARK = "UMA_Cutout"
+#: The face attribute the shading step writes to say "this face may be cut". One shell, one mask per character,
+#: so the scope has to live in the mesh rather than in the modifier: see the note where the cut is wired in.
+CUTOUT_ATTRIBUTE = "uma_cutout"
 
 bpy.ops.wm.open_mainfile(filepath=LIBRARY)
 outline = bpy.data.node_groups["Uma Outlines"]
@@ -150,11 +153,33 @@ for src, dst in (("Mask", "Mask"), ("Mask Channel", "Channel"),
     outline.links.new(gin.outputs[src], group.inputs[dst])
 
 outline.links.new(flip.outputs["Mesh"], delete.inputs["Geometry"])
-outline.links.new(group.outputs["Selection"], delete.inputs["Selection"])
 outline.links.new(delete.outputs["Geometry"], taken)
+
+# The ship-time character is *one* mesh with body, face, hair and tail on it, so it has one shell and one
+# modifier - and therefore one mask. A body mask sampled at the hair's UVs would cut holes in the hair, so the
+# cut is scoped per face: the shading step marks the faces whose material carries that same mask with
+# `uma_cutout` = 1, and everything else is never cut whatever the mask says at its UVs.
+marked = outline.nodes.new("GeometryNodeInputNamedAttribute")
+marked.name, marked.label = MARK + " Marked", "only the faces the shading step marked"
+marked.data_type = 'FLOAT'
+marked.inputs["Name"].default_value = CUTOUT_ATTRIBUTE
+is_marked = outline.nodes.new("FunctionNodeCompare")
+is_marked.name = MARK + " Marked Is Set"
+is_marked.data_type, is_marked.operation = 'FLOAT', 'GREATER_THAN'
+is_marked.inputs["B"].default_value = 0.5
+both = outline.nodes.new("FunctionNodeBooleanMath")
+both.name = MARK + " Selection"
+both.operation = 'AND'
+outline.links.new(marked.outputs["Attribute"], is_marked.inputs["A"])
+outline.links.new(group.outputs["Selection"], both.inputs[0])
+outline.links.new(is_marked.outputs["Result"], both.inputs[1])
+outline.links.new(both.outputs[0], delete.inputs["Selection"])
 
 group.location = (flip.location.x - 60, flip.location.y - 300)
 delete.location = (flip.location.x + 220, flip.location.y)
+marked.location = (flip.location.x - 60, flip.location.y - 520)
+is_marked.location = (flip.location.x + 160, flip.location.y - 520)
+both.location = (flip.location.x + 380, flip.location.y - 380)
 
 bpy.ops.wm.save_mainfile(filepath=LIBRARY)
 print("saved", LIBRARY)

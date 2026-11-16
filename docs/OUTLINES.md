@@ -306,11 +306,50 @@ shell away, which is why the flag defaults off. Two routes for the image were me
 | the copy's `Mask` interface default | ignored: a modifier stores a value for every input, `None` for an image, and that `None` shadows the group default - the shell was cut away entirely (0.00% of the frame against 82.13%) |
 | the `UMA Outline Cutout` **instance** inside a per-mask copy of the group | works, and is what `Tools/verify_outline_cutout.py` does |
 
-The gate that holds this is `Tools/verify_outline_cutout.py` in the viewer checkout: it renders a plane whose
-UVs cover the mask with only the shell visible, and asks that the covered area drop by the mask's share. On
-`tex_bdy1030_00_base` channel 2 (3.6% of texels below 0.5) the shell's coverage goes 82.13% -> 78.92%, a 3.21
-point drop, with 96.1% of the shell kept. Against the pre-change library the same run reports the missing
-sockets and fails, so the check can go red. `--selftest` proves the instrument both ways with synthetic masks.
+### What Shading does with it (2.37.0)
+
+`apply_cutout()` in `operators/Umashader.py`, called once per shaded object right after the outline modifier
+exists and **before** the containment pass:
+
+1. **Which mask.** The character is *one mesh* at shading time - body, face, hair and tail share it - so it has
+   one shell, one modifier and therefore one mask. The mask is the `*_base` map of the slot drawing the most
+   faces: `part_base_image()` follows the material's `Uma Shader` group back from its `Base Texture` input to
+   the image node. On a dress character that is the body map, which is the map whose blue channel carries the
+   hem's lace.
+2. **Which faces.** Sampling the body map at the hair's UVs would cut holes in the hair wherever that map
+   happens to be dark, so the scope is a **face attribute**: `uma_cutout` = 1 on the faces whose material
+   carries that same image, 0 on everything else. The group ANDs it with the mask test, so an unmarked face is
+   never cut whatever the mask says. This is also why it is an attribute and not a per-material decision - the
+   size problem a per-material width had is solved by making the decision per texel *and* per face.
+3. **The binding.** A copy of the group named `Uma Outlines [<map>]`, reused by name so a second Shading run
+   does not stack copies (measured: taking the modifier's current group as the template nested the name one
+   level per run, `Uma Outlines [map] [map] [map]`), with the mask set on its cutout instance; `Mask Channel`
+   2 and `Mask Threshold` 0.5 are written as modifier values, and `Mask Cutout` is switched on.
+4. **The containment pass is told to leave the cutout alone.** `point_outline_group_at()` repoints every
+   `INPUT_ATTRIBUTE` node in the group at the outline's width attribute, which would have made the cut read
+   `UV3.x`; nodes named `UMA_Cutout*` are skipped, and the cutout runs first so the order cannot matter.
+
+The gate covers both halves: the library checks above plus four wiring checks run against the operator's own
+functions - the copy is bound, the mask sits on the instance, only the faces carrying that image are marked,
+a second run reuses the copy, and the wired frame measures 80.79% against 82.13% with the cut switched off.
+
+### What it does not fix
+
+* **A second mask per character.** Hair and face carry their own `*_base` maps, and they are not cut; only the
+  map drawing the most faces is. An atlas (each face's UVs offset into its own map's quadrant by material
+  index) is the way to widen it, and it is not built.
+* **Blended parts** (a pair of glasses): the shell is *seen through* the lens rather than cut away, so this
+  mechanism does not apply - the outline has to inherit the same alpha instead.
+* **A rough edge.** The cut is a geometry deletion at face resolution, so a lace pattern finer than the mesh's
+  faces comes out jagged. That is the trade for a real hole rather than a dithered one.
+
+The gate that holds the library half is `Tools/verify_outline_cutout.py` in the viewer checkout: it renders a
+plane whose UVs cover the mask with only the shell visible, and asks that the covered area drop by the mask's
+share. On `tex_bdy1030_00_base` channel 2 (3.6% of texels below 0.5) the shell's coverage goes 82.13% ->
+78.92%, a 3.21 point drop, with 96.1% of the shell kept. Against the pre-change library the same run reports
+the missing sockets and fails, so the check can go red. `--selftest` proves the instrument both ways with
+synthetic masks - all-white cuts nothing, all-black empties the frame, all-black with the cut off covers it,
+and an unmarked face is never cut.
 
 ## What is still the exporter's job
 

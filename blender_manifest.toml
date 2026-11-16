@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "uma_addon"
-version = "2.36.1"
+version = "2.37.0"
 name = "UMA Addon (Agemasen edition)"
 tagline = "UmaViewer workflow - Pumpkin Rig chains and one-control shading"
 maintainer = "小微在线上, RemoveChestnut"
@@ -14,3 +14,4 @@ blender_version_min = "5.2.0"
 website = "https://www.bilibili.com/opus/1101994702993883141"
 [permissions]
 files = "The add-on's own config and chain rules file"
+
