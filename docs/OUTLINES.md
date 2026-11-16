@@ -291,7 +291,8 @@ is not written today.
 which needs a face small enough to sit inside a hole; on `1030_00`'s hem the scalloped lace is an order of
 magnitude finer than the triangles (the whole hem band is a handful of long triangles), and subdividing the
 shell is not wanted - these models are deliberately low-poly. Error message and screenshot in the report, and
-the library is back to upstream's 64 nodes.
+the library is back to upstream's 64 nodes. **State of the work, and the one experiment left:**
+[`HANDOVER_OUTLINE_CUTOUT.md`](HANDOVER_OUTLINE_CUTOUT.md).
 
 **What the shipped material already provides.** `Uma Outline Material` wears `Umaviewer Outline material`,
 whose nodes are:
