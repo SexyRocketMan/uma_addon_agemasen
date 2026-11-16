@@ -39,8 +39,8 @@ nothing here, and one version for the whole format is what a reader can act on.
 | material comment | `morph=` | `MorphDrivers` (positional: `name:bind type:part:property`) |
 | material comment | `blend=multiply` | `MorphDrivers` (substring) - classification only. The blush is deliberately untouched: the exporter ships the game's multiply map as it is, this add-on draws it as the library's plain unlit decal, and a fix is left to the community (see the note below) |
 | material comment | `scroll=<cols>x<rows>` | `MorphDrivers` / `Umashader` (substring + parse) |
-| material comment | `wet=` | `Umashader.bind_wet_maps`: each named file is mixed over the map it replaces, driven by one `Wet` property (0 dry, 1 rain) on the character's root |
-| material comment | `dirt=` | `Umashader.bind_dirt_maps`: the named map is mixed *toward a dirt colour* over the material's base map, driven by one `Dirt` property (0 clean, 1 full) - see the note below, the maps are masks |
+| material comment | `wet=` | **not read any more** (2.36.0). Until 2.35.42 `Umashader.bind_wet_maps` mixed each named file over the map it replaces, driven by one `Wet` property; the maps are still a legitimate export, and what they are is recorded below |
+| material comment | `dirt=` | **not read any more** (2.36.0). Was `Umashader.bind_dirt_maps`; the maps are masks, not overlays - see the note below - and that note is now the only measured account of them |
 | material *name* | role suffix `[face]`, `[decal]`, `[stock]` | `MorphDrivers.role_suffix` / `base_material_name` |
 
 Two things this reader needs in order to see any of it, both learned the hard way:
@@ -49,25 +49,29 @@ Two things this reader needs in order to see any of it, both learned the hard wa
   token lives in `mmd_material.comment`; a copy that drops it blinds the whole list above. That is now done in
   the shading pass (after the decal pass, which already did it).
 * **The multiply decal is drawn exactly as the library ships it, on purpose** - see [`BLUSH_INVESTIGATION.md`](BLUSH_INVESTIGATION.md) for the game's mechanism, the two cheek maps as measured, what the mini fix does differently, and why an alpha-blended decal cannot reproduce a multiply.** Two attempts were reverted. An alpha ramp taken from the map's own value - the recipe the mini-fix operator uses - made it *white*, because the library's generic decal tint is white and a multiply map carries no colour of its own. Tinting that ramp with the mini-fix rose made it *skin coloured*, because a tint then dominates a map that only drops 5% in green and blue. Both are in the history with their measurements (addon commits b8c3740 and 1e81683, reverted in 5df7da3 and 0754c2d), and a proper fix - a real multiply, or a decal built for it - is left to the community. Until then the deployed cheek shows the game's white-background map, which is what it always was.
-* **`dirt=` is three masks in one file, not an overlay, and the look is this add-on's own.** Measured on the
-  exported files: `tex_bdy1001_00_dirt` is 256x256 and `tex_chr1001_00_face_dirt` 128x128, both more than 98%
-  below 0.5 - bright only where the character is dirty - and both **channel packed**: R, G and B are independent
-  layers (pairwise correlation within 0.01 of zero, 26% of the body's pixels structurally different between R and
-  G), the body uses all three, and the face's blue is empty (0..0) with its marks in R and G. Alpha is 1. So the
-  rain pass's trick (mix the variant over the map it replaces) would blacken a body instead of dirtying it, and a
-  luminance weighting would dilute a mark that lives in one channel - the pass takes `max(r, g, b)` and mixes
-  *toward* `DIRT_COLOUR` with that times `Dirt`. That colour is the add-on's choice, not the game's: the shader's
-  interface (`_DirtTex`, a per-material `_DirtRate` Vector4, `_DirtScale`, and the three `_GlobalDirt*` tints with
-  a global `_DirtRate`) ships zeroed and `_DirtTex` is never bound, and `CharaShaderEffectData`'s `DATA_SET_DIRT`
-  index has no application in the decompile - there is no reference maths or render to copy. The colour node is
-  dialled by the Dirt row, so the look is a value, not a bake. Measured on a shaded 1001: one dirt chain per
-  material that names a map, two Shading runs leave 66 node chains both times (idempotent), and a render at `Dirt`
-  1 against `Dirt` 0 moves 59.5% of the opaque pixels with a biggest channel delta of 0.102 - a wash, because the
-  tint multiplies in rather than painting the mask's shape.
-* **Where the knobs are, because both start at 0 and a shaded model therefore looks untouched**: they are the
-  `Rain`, `Dirt` and `Dirt colour` rows of the shading panel (properties `uma_shader_wet`, `uma_shader_dirt`,
-  `uma_shader_dirt_colour`), the global on the `Uma Sun` applying to every uma and each character's root able to
-  override it. The Shading run names them in its step list. A look with no map in the file has no knob.
+* **`dirt=` is three masks in one file, not an overlay, and the look was this add-on's own.** Kept because the maps
+  are still exported and this is the only measured account of them. Measured on the exported files:
+  `tex_bdy1001_00_dirt` is 256x256 and `tex_chr1001_00_face_dirt` 128x128, both more than 98% below 0.5 - bright only
+  where the character is dirty - and both **channel packed**: R, G and B are independent layers (pairwise correlation
+  within 0.01 of zero, 26% of the body's pixels structurally different between R and G), the body uses all three, and
+  the face's blue is empty (0..0) with its marks in R and G. Alpha is 1. So the rain pass's trick (mix the variant
+  over the map it replaces) would blacken a body instead of dirtying it, and a luminance weighting would dilute a
+  mark that lives in one channel: the removed pass took `max(r, g, b)` and multiplied
+  `colour * lerp(1, tint, max(r,g,b) * Dirt)`. That tint was the add-on's choice, not the game's: the shader's
+  interface (`_DirtTex`, a per-material `_DirtRate` Vector4, `_DirtScale`, and the three `_GlobalDirt*` tints with a
+  global `_DirtRate`) ships zeroed and `_DirtTex` is never bound, and `CharaShaderEffectData`'s `DATA_SET_DIRT` index
+  has no application in the decompile - there is no reference maths or render to copy. Measured when it existed: one
+  dirt chain per material that names a map, two Shading runs leaving 66 node chains both times (idempotent), and a
+  render at `Dirt` 1 against `Dirt` 0 moving 59.5% of the opaque pixels with a biggest channel delta of 0.102.
+* **Why it is gone, and what a rig does instead** (2.36.0). The maths lived in the *shaded library*, not at run time:
+  the master material is copied per material slot, so the wet pairs and the `Dry/Wet` value node arrived in every copy
+  of every shaded model - `Uma Shader` went from 20 nodes to 42 - and the shared group grew three interface sockets
+  and a six-node dirt block, for two texture sets the exporter only writes when asked (it is off by default since
+  viewer 3.6-dev.2). Nothing raised; the nodes simply sat there in models whose author never asked for them. All of
+  it - the library nodes, the six manifest rows, the two passes and their ~810 lines - came out together. An export
+  that still carries `wet=`/`dirt=` is a faithful description of files that exist beside the model: a rig that wants
+  the look writes three nodes (`Image Texture` → `Mix`, driven by whatever knob it likes) against the tokens, which
+  is what the two paragraphs above tell you how to do.
 
 ## What it ignores today, on purpose or pending
 
@@ -121,9 +125,14 @@ What a reader should do about it: check that every file it is about to use exist
 missing one by name, and **degrade** - drop the variant wiring, keep everything else working. Never fail the
 import over a missing variant map.
 
-## Where the weather maths lives
+## Where the weather maths lived
 
-Both looks are wired by the **library**, and the Shading run only fills in files and one number:
+**Removed in 2.36.0.** Nothing in this section describes the shipped libraries any more - it is kept because it is
+the measured record of how the two looks were built, which is what a rig needs if it wants them back; the six manifest
+rows, the two passes and the library nodes all went together. `Tools/strip_shader_weather.py` in the exporter repository
+removed them, and `Tools/verify_shader_library.py` is the check that keeps them out.
+
+Both looks were wired by the **library**, and the Shading run only filled in files and one number:
 
 | look | where it lives | what a run does |
 | --- | --- | --- |
@@ -256,10 +265,14 @@ sheets kept theirs. In the cheek region the shipped map renders `0.724 / 0.651 /
 a blush. The rest of the model is unchanged, and because the cheek decal is collapsed at rest the default render is
 pixel-identical to before (0 of 26,354).
 
-**The weather knobs are panel rows, not hidden properties.** Both shaders declare them in a `Wet & Dirt` section -
-`Rain` (the master `Dry/Wet` value), `Dirt` and `Dirt colour` - so they draw as rows with the shader's other settings,
-on the `Uma Sun` as globals and on each character as overrides. Sections come from the manifest
-(`SECTION_ORDER = table["sections"]`), so a shader that adds rows in a new section gets the section for free.
+**The weather knobs were panel rows, not hidden properties** - and they are gone in 2.36.0. Both shaders declared
+them in a `Wet & Dirt` section - `Rain` (the master `Dry/Wet` value), `Dirt` and `Dirt colour` - drawn as rows with the
+shader's other settings, on the `Uma Sun` as globals and on each character as overrides. Sections come from the
+manifest (`SECTION_ORDER = table["sections"]`), so a shader that adds rows in a new section gets the section for free,
+which is why removing them was three rows per manifest and no code. One thing did need code: a fold mask is a bit per
+*section index*, and in `spork-1.0` the removed section sat before `Decals`, so every section after it moved down one.
+`UmaShaderSections` now records the section list it was made against and a mask that no longer matches reads as
+"nothing folded" - once, instead of folding the wrong block.
 
 ## Verifying a file, from the export repository
 
