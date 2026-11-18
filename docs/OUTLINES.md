@@ -569,6 +569,49 @@ plus Cygames' own Unite Tokyo 2018 deck for *why the second set rides in `tangen
 (https://files.speakerdeck.com/presentations/8877976575cc44059765b24d471aac6e/UniteTokyo2018_Cygames.pdf, p30-32: UVs
 are not skinned, so the set is authored in UV2/UV3 and moved into `tangent` at FBX import). That deck is about an
 earlier title, not Uma Musume - cite it for the technique, not the game.
+## Carrying it out, and using it: the fourth spare UV and one link
+
+The data exists (above); getting it from the game into a shaded model takes two pieces, both of them opt-in and both
+of them reversible by *not* doing them.
+
+**The exporter** (`--outline-normals`, `Config.PmxOutlineNormals`, **off by default**). With it off the pmx carries
+three spare UVs and is what it always was - measured on character 1030: the same six layers arrive in Blender
+(`UVMap, UV1, UV2, UV3, _UV2, _UV3`), and the file is 6,027,802 bytes. With it on, a fourth spare UV carries the
+game's outline normal set, 6,221,446 bytes, and Blender shows `UV4`/`_UV4` alongside. Two details that had to be
+measured rather than assumed:
+
+* a spare UV is 2-component in Blender, so the direction rides as `UV4 = (x, y)` and `_UV4.x = z`;
+* the importer flips the V of **every** spare UV it reads - the first export came back with `UV4.y` in 0..2, i.e.
+  `1 - y` - so the direction is written pre-flipped, `(x, 1 - y, z, 0)`, and arrives as itself.
+
+**The add-on** changes **one link**. The shipped group displaces the shell by
+
+    Offset = (Normal * width, gated by `Only Depth Offset`) + (normalize(Position - Camera) * width)
+
+and `point_outline_at_normals()` repoints the first term's direction input at the exported set; the width, the
+view-ray term and the library's own group are untouched. Three things keep it safe:
+
+* it only ever acts on a **copy** of the group (the one the cutout already makes), and refuses outright if handed
+  the library's own group;
+* it acts only when the layer is there *and* measures as a direction set - at least 90% unit length and at least 1%
+  of components negative. A colour pack is neither, so `UV3` can never be mistaken for it;
+* with no layer, no `UV4`, nothing is written at all: the group is byte-for-byte what it was.
+
+The pmx's axes are not Blender's, and the importer bakes that conversion into the *geometry* only - a UV layer
+arrives untouched. Measured on a real round trip, the mapping that puts the set back onto the mesh's own normals is
+`(x, y, z) -> (-x, -z, y)`, a median of **7.4°** off them, against 56°, 97° and 173° for the candidates that leave an
+axis alone or mirror the wrong one.
+
+Round trip, character 1030, `--outline-normals` on: `UV4`/`_UV4` arrive with **99.7%** of the vectors unit length,
+and against the imported mesh's own normals they sit at that 7.4° median - which is the game's own spread (0.0° body,
+15.5° hair, 32.1° face) once the parts are merged into one pmx mesh.
+
+`Tools/verify_outline_direction.py` is the gate: three checks, run in Blender. With the set, the shell's displacement
+matches `width * (exported - normal)` at a mean cosine of **1.000** per vertex; a colour-shaped layer is refused; and
+without the layer nothing moves and the library group keeps its own normal input.
+
+**To go back**: export without `--outline-normals`, or delete `UV4`/`_UV4` from the model. Either way the add-on
+finds no layer and does nothing.
 ## Checking it
 
 1. Shading a model adds the `Uma Outlines` modifier and writes `Depth Offset` 0.1 into it - through

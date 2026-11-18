@@ -427,6 +427,17 @@ CUTOUT_THRESHOLD = 0.5
 #: checkout for it - and `docs/OUTLINES.md` says what it means, what it measured, and which gate catches it.
 CUTOUT_NOTE = "outline transparent section fix"
 CUTOUT_NOTE_PROPERTY = "uma_note"
+#: Where an exported outline normal set lands in Blender. A pmx carries up to four spare UVs and mmd_tools splits
+#: each into two 2-component layers - measured on a real export, whose three appear as `UV1`/`UV2`/`UV3` plus
+#: `_UV2`/`_UV3` - so the fourth is `UV4` (x, y) and `_UV4` (whose x holds z). The set is a direction, so it is
+#: written without the `1 - y` flip the texture coordinates get.
+OUTLINE_NORMAL_LAYER = "UV4"
+OUTLINE_NORMAL_LAYER_ZW = "_UV4"
+#: What this second mechanism is labelled with, so it is as findable as the cutout. Separate from `CUTOUT_NOTE`
+#: because either can be looked for on its own.
+OUTLINE_NOTE = "outline normal set (exported tangent)"
+#: The nodes it builds inside the group copy.
+OUTLINE_MARK = "UMA_OutlineNormals"
 
 
 def cutout_note(tree, nodes, what):
@@ -785,6 +796,147 @@ def outline_cutout_material(template, image, manifest_id):
     return copy
 
 
+def exported_outline_normals(mesh_obj):
+    """Whether this mesh carries an exported outline normal set, and what it looks like. Returns a dict or None.
+
+    The test is content, not just the layer name, because the wrong layer must not be mistaken for it: a direction
+    set is **signed** and **unit length**, where the vertex colour pack that already lives in `UV3` is neither (every
+    component in 0..1). Measured on the game's own data, the set is unit on 100% of the body's and hair's vertices
+    and 97.0% of the face's, and roughly a third of it points away from the shading normal - `docs/OUTLINES.md` has
+    the numbers. A layer that fails this test leaves the outline exactly as it is today.
+    """
+    if mesh_obj is None or mesh_obj.type != 'MESH':
+        return None
+    mesh = mesh_obj.data
+    xy = mesh.uv_layers.get(OUTLINE_NORMAL_LAYER)
+    if xy is None:
+        return None
+    zw = mesh.uv_layers.get(OUTLINE_NORMAL_LAYER_ZW)
+    sample = min(len(xy.data), 2000)
+    if sample == 0:
+        return None
+    unit = 0
+    signed = 0
+    for index in range(sample):
+        x, y = xy.data[index].uv
+        z = zw.data[index].uv[0] if zw is not None and index < len(zw.data) else 0.0
+        length = (x * x + y * y + z * z) ** 0.5
+        if abs(length - 1.0) <= 0.05:
+            unit += 1
+        if x < -1e-4 or y < -1e-4 or z < -1e-4:
+            signed += 1
+    return {
+        "unit": unit / sample,
+        "signed": signed / sample,
+        "layers": [layer.name for layer in mesh.uv_layers if layer.name in (OUTLINE_NORMAL_LAYER, OUTLINE_NORMAL_LAYER_ZW)],
+        "sample": sample,
+    }
+
+
+def note_text(text, what):
+    """The same labelling `cutout_note`/`note_datablock` do, under a second phrase."""
+    return "%s - %s" % (text, what)
+
+
+def point_outline_at_normals(group, mesh_obj):
+    """Feed the exported outline normal set into the group's *normal* term. Returns a one-line report, or None.
+
+    The shell's displacement in the shipped group is
+
+        Offset = (Normal * width, gated by `Only Depth Offset`) + (normalize(Position - Camera) * width)
+
+    so the authored direction belongs in the first term and nothing else has to move: exactly one link changes, from
+    the mesh's `Normal` to the exported set. Everything else - the width, the view-ray term, the group itself - is
+    left alone, which is what makes this reversible: with the layer absent, or the content not a direction set, this
+    function does nothing at all and the outline is byte-for-byte what it was.
+
+    It only ever acts on a **group copy** (`bind_cutout` already makes one per mask and slot), never on the library's
+    own `Uma Outlines`.
+    """
+    if group is None or mesh_obj is None:
+        return None
+    if group.name == "Uma Outlines":
+        print("[uma_addon] refusing to repoint the outline direction on the library group itself; "
+              "a copy is needed, which the cutout makes")
+        return None
+    found = exported_outline_normals(mesh_obj)
+    if found is None:
+        return None
+    if found["unit"] < 0.9 or found["signed"] < 0.01:
+        print(f"[uma_addon] {OUTLINE_NORMAL_LAYER} is present but does not look like a direction set "
+              f"({found['unit']:.0%} unit, {found['signed']:.0%} signed of {found['sample']} corners); "
+              f"the outline keeps its own normals")
+        return None
+    existing = group.nodes.get(OUTLINE_MARK + " Direction")
+    if existing is not None:
+        return (f"outline direction already taken from {OUTLINE_NORMAL_LAYER} "
+                f"({found['unit']:.0%} unit, {found['signed']:.0%} signed)")
+
+    # the term that multiplies a direction by the width: an INPUT_NORMAL node feeding a vector multiply
+    push = None
+    for node in group.nodes:
+        if node.type != 'VECT_MATH' or node.operation != 'MULTIPLY':
+            continue
+        if any(link.from_node.type == 'INPUT_NORMAL' for link in node.inputs[0].links):
+            push = node
+            break
+    if push is None:
+        print("[uma_addon] this outline group has no normal term to repoint, so the exported outline normals are "
+              "not used")
+        return None
+    for link in list(push.inputs[0].links):
+        group.links.remove(link)
+
+    # A UV layer reads as a vector through the named-attribute node - measured: `UV4` comes back as (x, y, 0), so `z`
+    # has to come from the `_UV4` half, whose `x` holds it. (`ShaderNodeUVMap` is a shader node and cannot be added
+    # to a geometry tree at all.)
+    flat = group.nodes.new("GeometryNodeInputNamedAttribute")
+    flat.name, flat.label = OUTLINE_MARK + " XY", "%s: x, y" % OUTLINE_NORMAL_LAYER
+    flat.data_type = 'FLOAT_VECTOR'
+    flat.inputs["Name"].default_value = OUTLINE_NORMAL_LAYER
+    depth = group.nodes.new("GeometryNodeInputNamedAttribute")
+    depth.name, depth.label = OUTLINE_MARK + " Z", "%s: x holds z" % OUTLINE_NORMAL_LAYER_ZW
+    depth.data_type = 'FLOAT_VECTOR'
+    depth.inputs["Name"].default_value = OUTLINE_NORMAL_LAYER_ZW
+    separate = group.nodes.new("ShaderNodeSeparateXYZ")
+    separate.name = OUTLINE_MARK + " Separate"
+    group.links.new(depth.outputs["Attribute"], separate.inputs["Vector"])
+    joined = group.nodes.new("ShaderNodeCombineXYZ")
+    joined.name, joined.label = OUTLINE_MARK + " Vector", "the set, back as one direction"
+    separate_xy = group.nodes.new("ShaderNodeSeparateXYZ")
+    separate_xy.name = OUTLINE_MARK + " Separate XY"
+    group.links.new(flat.outputs["Attribute"], separate_xy.inputs["Vector"])
+    # The pmx stores a direction in MMD's axes, and the importer bakes the MMD -> Blender conversion into the
+    # *geometry* only: a UV layer arrives untouched. Measured on a real round trip, the mapping that puts the set back
+    # onto the mesh's own normals is (x, y, z) -> (-x, -z, y) - median angle 7.4 degrees, against 56, 97 and 173 for
+    # the candidates that leave an axis alone or mirror the wrong one.
+    negate_x = group.nodes.new("ShaderNodeMath")
+    negate_x.name, negate_x.label = OUTLINE_MARK + " Negate X", "MMD x -> Blender -x"
+    negate_x.operation = 'MULTIPLY'
+    negate_x.inputs[1].default_value = -1.0
+    group.links.new(separate_xy.outputs["X"], negate_x.inputs[0])
+    negate_z = group.nodes.new("ShaderNodeMath")
+    negate_z.name, negate_z.label = OUTLINE_MARK + " Negate Z", "MMD z -> Blender -y"
+    negate_z.operation = 'MULTIPLY'
+    negate_z.inputs[1].default_value = -1.0
+    group.links.new(separate.outputs["X"], negate_z.inputs[0])
+    group.links.new(negate_x.outputs[0], joined.inputs["X"])
+    group.links.new(negate_z.outputs[0], joined.inputs["Y"])
+    group.links.new(separate_xy.outputs["Y"], joined.inputs["Z"])
+    normalised = group.nodes.new("ShaderNodeVectorMath")
+    normalised.name, normalised.label = OUTLINE_MARK + " Normalised", "a direction, whatever the export's rounding"
+    normalised.operation = 'NORMALIZE'
+    group.links.new(joined.outputs["Vector"], normalised.inputs[0])
+    group.links.new(normalised.outputs["Vector"], push.inputs[0])
+
+    wired = [flat, depth, separate, separate_xy, negate_x, negate_z, joined, normalised]
+    below_tree(group, wired)
+    cutout_note(group, wired, OUTLINE_NOTE)
+    note_datablock(group, note_text(OUTLINE_NOTE, "the shell is pushed along the exported set, not the mesh normal"))
+    return ("outline direction now %s (%0.0f%% unit, %0.0f%% signed of %d corners), width unchanged"
+            % (OUTLINE_NORMAL_LAYER, 100.0 * found["unit"], 100.0 * found["signed"], found["sample"]))
+
+
 def shell_slot(mesh_obj, material):
     """The material slot index ``material`` occupies on ``mesh_obj``, appending it if it is not there yet.
 
@@ -837,7 +989,7 @@ def point_shell_at_slot(group, material_index):
     return None
 
 
-def bind_cutout(modifier, template, mask, material_index, manifest_id):
+def bind_cutout(modifier, template, mask, material_index, manifest_id, mesh_obj=None):
     """Point ``modifier`` at a copy of ``template`` whose shell wears the object's slot ``material_index``.
 
     One copy per mask **and** slot: the shell's material is reached through the object's slot list, and two
@@ -931,7 +1083,7 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     if cutout is None:
         return None
     index = shell_slot(mesh_obj, cutout)
-    if bind_cutout(modifier, template, mask, index, manifest["id"]) is None:
+    if bind_cutout(modifier, template, mask, index, manifest["id"], mesh_obj) is None:
         return None
     return ("shell drawn where %s is opaque: %d face(s) marked on the corner domain, channel %d below %.2f "
             "(slot %d, %s)"
@@ -1624,4 +1776,9 @@ class ApplyShader(bpy.types.Operator):
                       % (SHADER_CONTROL_TAG, type(error).__name__, error))
         self.report({'INFO'}, "Uma shader applied")
         return {'FINISHED'}
+
+
+
+
+
 
