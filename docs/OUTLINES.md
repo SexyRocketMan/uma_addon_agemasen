@@ -51,6 +51,24 @@ nothing above `uv3`**: `uv4`…`uv8` are absent on every one. What the two spare
 with values under 0.02, the rest have no spare set at all. So there is nothing to export: the outline normal set is
 not in the shipped runtime mesh, and no exporter change can conjure it.
 
+**And the other half of that question is settled too: no pass can read one.** The probe above asks what the mesh
+holds; the shader says what could be read from it, and the character shaders ship as compiled programs with their
+input signatures intact (the source is stripped, the bytecode is not - `Tools/census_outline_data.py` in the viewer
+checkout reads them). Two results, from the installed Windows game:
+
+| question | answer |
+|---|---|
+| what are the passes of `Gallop/3D/Chara/Toon/TSER`? | eight: `Toon`, **`Outline`**, `ShadowCaster`, `SimpleMirrorCaster`, and four projector passes. `Outline` is `cull = 1` (**front** - an inverted hull), `zTest = Equal` with a `(1, -1)` depth offset, which is the game's own version of what `Uma Outlines` fakes with geometry |
+| what does the **vertex stage** of a character shader take in? | **`POSITION0`, `TEXCOORD0`, `NORMAL0`, `COLOR0`** (plus `TANGENT0` in the passes that need normal mapping) - in all five families checked (`Toon`, `AlphaNolineToon`, `...Hair`, `DitherNolineToon`, `...Rfl`) and in every one of their 23-28 programs. **No `TEXCOORD1/2/3` anywhere**: `TEXCOORD1`…`TEXCOORD10` appear only as *fragment interpolators*, which the vertex stage writes rather than reads |
+| what does a character mesh carry? | 14 declared channels: position `float32x3`, normal `float32x3`, tangent `float32x4`, colour `unorm8x4`, **`uv0`/`uv1`/`uv2` `float32x2`**, and nothing above `uv2`. Heads carry `uv0` only (`M_Face` has all three). No UV channel wider than two components, so not even a packed direction set |
+
+So the game's outline has exactly two inputs from the mesh - the **normal** (direction) and the **vertex colour**
+(width) - and both are already in every export this project writes. The "adjusted normals in a spare UV" from the
+Cygames note is a *pipeline* step whose result is not part of what ships: whatever was adjusted is in the mesh's
+normal channel by the time it reaches the runtime. That closes the question this document used to leave open, and
+moves the work: the outline is not missing data, it is reading the two things it has through the wrong maths (see
+"What is still the exporter's job" below).
+
 **What the data does say, and it is enough to do the outline properly**: every material carries its own outline
 width, in the pmx edge (`MMDMaterial.edge_weight`) and again in the material comment (`outline_width=`):
 
@@ -471,13 +489,29 @@ that ask whether the shell is actually bound, cut and labelled; the instrument c
 because the wrapper does respond on a plane, and saying otherwise would be a gate that lies. `--selftest` proves
 the instrument on its own with synthetic masks.
 
-## What is still the exporter's job
+## What is still the exporter's job: nothing, it turns out - it is the group's job
 
-A real, visible outline needs the outline normal set in that channel, which is what the game does and what
-UmaViewer's own exporter writes: Cygames' talk says the normals adjusted on the outline model are moved into
-the base model's UV set, so each pass gets the normals it wants, and the shading normals must stay as they
-are. The fix is the one already scoped in `docs/GAME_SHADING_RESEARCH.md`: write that set into the spare
-extra UV channel **at export**.
+This section used to say the fix was to write an outline normal set into a spare UV channel at export, on the
+strength of Cygames' account of their pipeline. **That is measured shut** (two probes, above and below): the vertex
+stage of every character shader in the shipped Windows build reads `POSITION0`, `TEXCOORD0`, `NORMAL0` and `COLOR0`
+and no spare UV, and no character mesh carries a UV channel above `uv2` or a UV channel wider than two floats. There
+is no channel to write to and no reader for it.
+
+What the game does instead is what the compiled pass says it does: an `Outline` pass with `cull = 1`, pushing along
+the **mesh normal** and taking its width from the **vertex colour** - both of which every export already contains
+(the colour is the `additional_uv` packing in `vertex_colour_blue()`, the width also sits in the pmx edge as
+`edge_weight`). So the work that is actually left is in the graph, and it is the graph we ship:
+
+| what `Uma Outlines` does now | what the game's pass does |
+|---|---|
+| offsets along `normalize(Position - Camera.Location)` - the view ray - so the shell's shape changes as you orbit | offsets along the **mesh normal**, which does not |
+| scales that offset by the green of an attribute it is pointed at (`UV3`'s green, or the neutral 0.25 the add-on writes) | scales by the **vertex colour's red** times the part's `edge_weight` - per vertex and per material, 0 where the part has no outline |
+| draws a *separate* shell with `Uma Outline Material` and has to be told (by mask) what the surface discards | *is* the same material's second pass, so the `discard` is inherited |
+
+That table is the honest remaining gap, and none of its three rows needs data the project does not already have. It
+does need `Uma Outlines` itself to change - the group this project has deliberately kept as upstream's 64 nodes -
+which is a decision about what ships, not a measurement. `Tools/census_outline_data.py` in the viewer checkout
+re-runs every number on this page against a game install, so a future build can be re-checked rather than re-argued.
 
 ## Checking it
 

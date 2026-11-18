@@ -119,6 +119,11 @@ Viewer (`~/Documents/dev/UmaViewer-PMX-Export-Patch`), branch `shading/remove-we
   index) - the lookup is already per-face via `uma_cutout`, so it has somewhere to hang.
 * **Blended parts** (Ikuno's glasses): the shell is seen *through* the lens rather than cut away. Either the
   shell inherits the same alpha or it is left out for that material - a different decision from this one.
+* **The outline normal set does not exist in the shipped data** - settled after this page was written: every
+  character shader's vertex stage reads `POSITION0`, `TEXCOORD0`, `NORMAL0`, `COLOR0` and no spare UV, and no mesh
+  has one (`Tools/census_outline_data.py`). The game's outline pushes along the mesh normal with width from the
+  vertex colour, and both are already in every export, so the remaining work is `Uma Outlines`' own maths - view
+  ray and an attribute instead of normal and colour. `docs/OUTLINES.md` has the table.
 * **The shell's own alpha is a misread.** In `Umashaders.blend` the factor is `Attribute('UV3')`'s green, and
   `UV3` holds the vertex colour, so the shell is transparent over 78% of the mesh and the cut only has
   something to do over the rest (72 pixels of the hem on the real character). The width half of the same
@@ -145,6 +150,7 @@ The add-on's operators import headless as
 `bl_ext.user_default.uma_addon.uma_addon.addons.uma_addon.operators.Umashader` once
 `addon_utils.enable("bl_ext.user_default.uma_addon")` has run - that is how the gate calls `apply_cutout()`
 without importing a model.
+
 
 
 
