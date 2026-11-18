@@ -79,6 +79,42 @@ probing the UV channels came back empty. Every layer of the stack confirms the s
 * the rendering stack: PMX predates tangents, so a pipeline that has to hand a character to Blender needs somewhere to
   put them - a spare UV channel is the only place a pmx has.
 
+### What the two sets look like, now that they can be looked at
+
+Three measurements over the shipped meshes, and then what they do to a rendered outline. `Tools/inspect_outline_normals.py`
+in the viewer checkout does both halves - `--check` for the numbers, `--render <dir>` to export the geometry and draw
+the panels below - and it `--selftest`s its own assertions against synthetic data whose answers are known.
+
+| mesh | median angle to the shading normal | within 5° | beyond 45° | near-perpendicular |
+|---|---|---|---|---|
+| `M_Body` (1030) | 0.0° | 64.2% | 22.1% | 6.0% |
+| `M_Body` (1001) | 9.4° | - | 31.5% | 6.7% |
+| `M_Hair` | 15.5° | 32.0% | 12.2% | 3.3% |
+| `M_Face` | 32.1° | 6.2% | 32.5% | 8.9% |
+| `M_Cheek`, `M_Mayu` | 0.0° | 100% | 0.0% | 0.0% |
+
+Identical over flat surfaces, and a real tangent basis is 100% perpendicular - so the channel is a *second normal
+set*, and the places it departs are the ones that need it: the angle map puts the divergence on the scalloped hem,
+the ruffle edges, the fingers and the shoulders, and on the hair along the strand edges and tips (「髪の束など面が急激
+に切り替わる部分」, as the talk puts it). `M_Cheek` and `M_Mayu` carry a plain copy, which is right: a part with no
+outline to adjust has nothing to adjust.
+
+![the body, coloured by the angle between the shading normals and the outline set](images/outline_normals_body_angle.png)
+
+![the hair, the same way: blue on the strands, red along the edges and tips](images/outline_normals_hair_angle.png)
+
+Push an inverted shell along each set - cull-front, as the `Outline` pass is - and the difference is the point of the
+whole exercise. Along the shading normals the shell tears through the surface inside the silhouette (blotches over the
+skirt, shoulders, legs and feet) and the rim is uneven; along the outline set it sits outside the surface and the rim
+reads as a line:
+
+| along the shading normals | along the outline normals |
+|---|---|
+| ![shell pushed along the shading normals](images/outline_shell_pushed_along_shading_normals.png) | ![shell pushed along the outline normals](images/outline_shell_pushed_along_outline_normals.png) |
+
+Those panels are deliberately crude: bind pose, no skinning, no `(1, -1)` depth offset, one flat thickness. They are a
+qualitative comparison, not a match of the game's line - but they answer the question this page could not answer before,
+which is whether the authored set is worth carrying.
 That is the reverse of what this page said before, so it is worth stating plainly: **the fix is the exporter's after
 all, and the payload is the tangent.** The group needs a direction it can push along; the body's `uv2`/`uv3` are
 essentially empty, so there is room to carry one.
