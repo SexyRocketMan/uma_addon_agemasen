@@ -659,9 +659,27 @@ Round trip, character 1030, `--outline-normals` on: `UV4`/`_UV4` arrive with **9
 and against the imported mesh's own normals they sit at that 7.4° median - which is the game's own spread (0.0° body,
 15.5° hair, 32.1° face) once the parts are merged into one pmx mesh.
 
-`Tools/verify_outline_direction.py` is the gate: three checks, run in Blender. With the set, the shell's displacement
-matches `width * (exported - normal)` at a mean cosine of **1.000** per vertex; a colour-shaped layer is refused; and
-without the layer nothing moves and the library group keeps its own normal input.
+`Tools/verify_outline_direction.py` is the gate: five checks, run in Blender. With the set, the shell's displacement
+matches `width * (exported - normal)` at a mean cosine of **1.000** per vertex; a colour-shaped layer is refused;
+without the layer nothing moves and the library group keeps its own normal input; the `Use Exported Outline Normals`
+switch hands the library's own displacement back exactly; and the fifth asserts the wording of the line below.
+
+**A model without the set says so.** The fallback is invisible by design - the shell keeps the mesh's own normals and
+looks entirely plausible - so a run prints one line, once, before anything else can fail:
+
+    [uma_addon] <mesh> carries no UV4, so the outline keeps the mesh's own normals; an export made with
+    -umaOutlineNormals (--outline-normals, or Tools > Uma PMX Export in the editor) writes the game's set into a
+    fourth spare UV - see docs/OUTLINES.md
+
+and the line when it *is* taken is the one that was already there, `outline direction now UV4 (100% unit, 88% signed
+of 2000 corners), width unchanged`. Measured on both exports of 1030: the file without the layer also shows no
+`UMA_OutlineNormals …` node at all, the one with it shows nine. That question - *"can I still export a model with the
+outline normals from the editor, or is it CLI-only now?"* - was asked after finding no layer and no word about it
+anywhere, which is exactly the hole this line closes.
+
+`--outline-normals` is not CLI-only: it is a field in `Config.json` that the exporter reads, so it is reachable from
+the editor too. The editor now has **Tools > Uma PMX Export > Outline normals in a fourth UV**, which writes that
+field and the file; a hand-set config exports identically to the flag (measured: byte-identical, `sha256 0E5F04EC…`).
 
 **To go back**: export without `--outline-normals`, or delete `UV4`/`_UV4` from the model. Either way the add-on
 finds no layer and does nothing.

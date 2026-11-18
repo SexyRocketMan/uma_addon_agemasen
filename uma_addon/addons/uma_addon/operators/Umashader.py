@@ -992,6 +992,23 @@ def note_text(text, what):
     return "%s - %s" % (text, what)
 
 
+def outline_direction_absence(mesh_obj):
+    """The line a run should print when a mesh carries no exported outline normal set. Returns a string, or None.
+
+    The fallback here is invisible by design - the shell keeps the mesh's own normals and looks entirely
+    plausible - so the one thing that must not happen is that a user cannot tell *whether* their model carried
+    the set. It is a separate function from the print so a gate can assert the wording without capturing stdout
+    (`Tools/verify_outline_direction.py`).
+    """
+    if mesh_obj is None or mesh_obj.type != 'MESH':
+        return None
+    if exported_outline_normals(mesh_obj) is not None:
+        return None
+    return ("%s carries no %s, so the outline keeps the mesh's own normals; an export made with -umaOutlineNormals "
+            "(--outline-normals, or Tools > Uma PMX Export in the editor) writes the game's set into a fourth spare "
+            "UV - see docs/OUTLINES.md" % (mesh_obj.name, OUTLINE_NORMAL_LAYER))
+
+
 def point_outline_at_normals(group, mesh_obj):
     """Feed the exported outline normal set into the group's *normal* term. Returns a one-line report, or None.
 
@@ -1239,6 +1256,11 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     """Cut the shell where the character's own material cuts. Returns a one-line report, or None."""
     if modifier is None or mesh_obj is None or mesh_obj.type != 'MESH':
         return None
+    # Said once per run, before anything else can return early: a model exported without the fourth spare UV gets
+    # the plain shell, and without this line nothing distinguishes "this file has no set" from "the switch is off".
+    absent = outline_direction_absence(mesh_obj)
+    if absent:
+        print(f"[uma_addon] {absent}")
     pruned = prune_cutout_copies(group_name)
     if pruned:
         print(f"[uma_addon] {pruned} stale cutout cop(ies) removed")
