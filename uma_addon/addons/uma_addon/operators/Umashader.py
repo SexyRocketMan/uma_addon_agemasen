@@ -1014,6 +1014,12 @@ def bind_cutout(modifier, template, mask, material_index, manifest_id, mesh_obj=
         print(f"[uma_addon] {base!r} has no Flip Faces feeding a Join Geometry, so there is no shell to point at "
               f"a material slot and the shell is not cut")
         return None
+    # the exported outline normal set, if this mesh carries one: a one-link change on the copy, nothing on the
+    # library, and nothing at all when the layer is absent or does not measure as a direction set
+    direction = point_outline_at_normals(copy, mesh_obj)
+    if direction:
+        print(f"[uma_addon] {direction}")
+        note_datablock(copy, note_text(OUTLINE_NOTE, direction))
     modifier.node_group = copy
     return copy
 
