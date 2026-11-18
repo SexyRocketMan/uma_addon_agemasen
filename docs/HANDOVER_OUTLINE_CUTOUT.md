@@ -1,7 +1,8 @@
 # The outline cutout: how it ended
 
 Rice Shower's dress hem is a cutout and the outline shell drew across it. This page was the handover for that
-work; **it is finished and measured**, so what is here is the record - the mechanism and its numbers live in
+work; **it is finished, measured and confirmed on the real character** - the outlines now respect the transparent
+sections - so what is here is the record - the mechanism and its numbers live in
 [`OUTLINES.md`](OUTLINES.md), and the gate that holds it is `Tools/verify_outline_cutout.py` in the viewer
 checkout.
 
@@ -53,8 +54,8 @@ Two more findings that only showed up once the fixture was right:
 
 Numbers, on the mask that matters: the factor capped by the cut takes a plane from 82.13% to **79.17%** (all-black
 0.00%, all-white 82.13%, unmarked 82.13%); a plane's rendered alpha matches `blue >= 0.5` on **99.3%** of its
-pixels; behind the real modifier on a closed shape the shell covers **46.45%** of the frame and **44.4-44.9%**
-with the mask wired (1.5-2.1 points across runs), 46.45% unmarked. On the imported character, **5.5%** of the dress's own corner UVs
+pixels; behind the real modifier on a closed shape the mean alpha is **46.46** with the faces unmarked and
+**44.4-45.1** with the mask wired (1.3-2.4 points across runs, the uncut frame steady). On the imported character, **5.5%** of the dress's own corner UVs
 sit on a texel below 0.5 - and 4.8% of the hair's would have, if the cut were not scoped to the faces carrying the
 body map.
 
@@ -87,7 +88,12 @@ The full table is in [`OUTLINES.md`](OUTLINES.md). The short version:
 Add-on (`~/Documents/dev/uma_addon_agemasen`), branch `shading/outline-cutout-wip`:
 
 * `operators/Umashader.py` - `transparency_factor()`, `outline_cutout_material()`, `shell_slot()`,
-  `point_shell_at_slot()`, `bind_cutout()`, `apply_cutout()`, and `mark_cutout_faces()` writing CORNER.
+  `point_shell_at_slot()`, `bind_cutout()`, `apply_cutout()`, `mark_cutout_faces()` writing CORNER, and
+  `cutout_note()` / `note_datablock()` which put the phrase **`outline transparent section fix`** on the trees
+  and datablocks it builds. Find it in a saved file by that phrase: a titled **frame** in
+  `Uma Outlines [<map> #<slot>]` (around the slot node) and in the `Umaviewer Outline material` copy inside
+  `Uma Outline Material [<map>]` (around the mask, hole test and factor cap), plus the `uma_note` property on
+  both datablocks. `docs/OUTLINES.md` has the four-step "what to check if it comes back" list.
 * `blender_manifest.toml` says **2.37.0**, which is now the material cutout - the version the geometry route was
   bumped for, carrying the feature that actually ships. No tag is above `v2.33.16`, so nothing was released
   under it.
@@ -95,8 +101,9 @@ Add-on (`~/Documents/dev/uma_addon_agemasen`), branch `shading/outline-cutout-wi
 
 Viewer (`~/Documents/dev/UmaViewer-PMX-Export-Patch`), branch `shading/remove-wet-dirt`:
 
-* `Tools/verify_outline_cutout.py` is rewritten around the material measurement: seven checks, green against
-  this tree and **six red against `b848793`** - everything that asks whether the shell is bound and cut. The
+* `Tools/verify_outline_cutout.py` is rewritten around the material measurement: eight checks, green against
+  this tree and **seven red against `b848793`** - everything that asks whether the shell is bound, cut and
+  labelled. The
   seventh is the instrument, and it still passes there: the old wrapper *does* respond on a plane, so the
   earlier session's "drew nothing in every configuration" was the fixture, not the wrapper. It loads
   `Umashaders.blend`, the file both manifests name as the shell's source. `--selftest` runs the instrument alone.
@@ -138,6 +145,7 @@ The add-on's operators import headless as
 `bl_ext.user_default.uma_addon.uma_addon.addons.uma_addon.operators.Umashader` once
 `addon_utils.enable("bl_ext.user_default.uma_addon")` has run - that is how the gate calls `apply_cutout()`
 without importing a model.
+
 
 
 

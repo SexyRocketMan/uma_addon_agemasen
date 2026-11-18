@@ -330,7 +330,7 @@ reaches the factor, whatever the map says at its UVs - and `MAXIMUM` means the c
 | the cut, in isolation, on the same plane | with the mask wired the plane's coverage goes 82.13% -> **79.17%**, all-black at 0.00%, all-white back at 82.13% |
 | the mask at the character's own UVs | a plane's rendered alpha matches `blue >= 0.5` on **99.3%** of its pixels; a hole reads alpha 0.000 (`uv 0.610, 0.399`, blue 0.000) and the bodice 1.000 (`uv 0.605, 0.515`, blue 1.000) |
 | the scoping | with `uma_cutout` = 0 the same plane draws **82.13%** - an unmarked face is never cut |
-| behind the real `Uma Outlines` modifier, on a closed shape | the shell covers 46.45% of the frame and 44.4-44.9% with the mask wired (1.5-2.1 points across runs, on a half-marked fixture; the uncut frame is steady at 46.45%), 46.45% with the faces unmarked |
+| behind the real `Uma Outlines` modifier, on a closed shape | mean alpha 46.46 with the faces unmarked and 44.4-45.1 with the mask wired - a 1.3-2.4 point drop on a half-marked fixture, the uncut frame steady every run |
 | a whole Shading run on the imported character | 17,506 face(s) marked, slot 27, and 72 pixels of the hem band change when the mark is wiped - small because the shipped factor already hides the shell over 78% of the mesh (the `UV3` green term below) |
 
 **Two traps are the whole reason the earlier numbers were unusable, and neither is visible in the node graph:**
@@ -427,19 +427,49 @@ domain, channel 2 below 0.50 (slot 27, Uma Outline Material.001 [tex_bdy1030_00_
   mesh whose green is 0. The cut is correct on top of that, but it is also small: 72 pixels of the hem band
   change on the real character. Making that term mean what it should is a separate change from this one.
 
+## How to find this in a file, and what to do if it comes back
+
+**Confirmed on the real character**: with this in place the outlines respect the transparent sections - the hem's
+lace is no longer filled with the line's colour.
+
+Everything the fix builds is labelled **`outline transparent section fix`**. Two ways to reach it:
+
+* **In the node editor** - a **frame** with that title sits around the nodes, in both trees it touches: the
+  `Uma Outlines [<map> #<slot>]` copy (the `UMA_Cutout Slot` node, between `Flip Faces` and the join) and the
+  `Umaviewer Outline material` copy inside `Uma Outline Material [<map>]` (the mask, the channel, the hole test,
+  the mark, and the `MAXIMUM` that caps the factor). Frames are titled, so they are the first thing seen when
+  either tree is opened.
+* **From Python or a search** - the phrase is also an ID property, `uma_note`, on those datablocks:
+  `[m.name for m in bpy.data.materials if m.get("uma_note")]` and the same over `bpy.data.node_groups`. It
+  survives a re-layout, which a frame does not.
+
+What to check if a transparent section starts filling again, in the order that finds it fastest:
+
+1. **Does the object still have the properties?** No `uma_note` anywhere means Shading did not run the cutout at
+   all - look for `shell drawn where <map> is opaque: ...` in the console. A missing line means one of the
+   early returns in `apply_cutout()` was hit, and it prints which (`no shaded material with a base map`, `has no
+   transparent half to feed`, `has no Flip Faces feeding a Join Geometry`).
+2. **Does the frame's node still replace the join link?** Two shells joined (styled and raw) look exactly like
+   the old bug and read the same in a render - the `Set Material Index` must *replace* the `Flip Faces` link, not
+   add to it.
+3. **Is the mark on CORNER?** A FACE-domain `uma_cutout` reads 0 in a shader, so the cut silently does nothing.
+4. **Run the gate.** `Tools/verify_outline_cutout.py` in the viewer checkout is the guard: eight checks, and the
+   one to trust is `through the modifier the mask's holes are see-through`. It also asserts that the note itself
+   is still there, so deleting the label is a red gate rather than a five-minute hunt.
+
 The gate that holds this is `Tools/verify_outline_cutout.py` in the viewer checkout: it asks the **material**
 whether its factor responds at all (all-white draws the plane, all-black draws nothing), then calls the shading
 step's own `apply_cutout` on a two-slot sphere and measures what the shell draws. On `tex_bdy1030_00_base`
-channel 2 (3.6% of its texels below 0.5) that run reports 44.4-44.9% of the frame covered against 46.45% with the
-faces unmarked - a 1.5-2.1 point drop on a half-marked fixture, the spread being EEVEE's sampling around the
-alpha threshold while the uncut frame stays put - and it checks the wiring's own numbers: only the
-mask's faces are marked and on the CORNER domain, the slot node *replaces* the `Flip Faces` link, the index is
-the slot the cutout material actually sits in, and a second Shading run reuses the copy. It loads
-`Umashaders.blend`, the file both manifests name as the shell's source. Against the pre-fix source (`b848793`,
-the wrapper and the `Set Material` binding) **six of the seven** go red - the six that ask whether the shell is
-actually bound and cut; the instrument check on its own still passes, because the wrapper does respond on a
-plane, and saying otherwise would be a gate that lies. `--selftest` proves the instrument on its own with
-synthetic masks.
+channel 2 (3.6% of its texels below 0.5) that run reports a mean alpha of 44.4-45.1 against 46.46 with the
+faces unmarked - a 1.3-2.4 point drop on a half-marked fixture, the spread being the cut frame's own
+antialiasing while the uncut frame lands on 46.46 every run, and the bar sits at 0.5 - and it checks the wiring's
+own numbers: only the mask's faces are marked and on the CORNER domain, the slot node *replaces* the `Flip Faces`
+link, the index is the slot the cutout material actually sits in, a second Shading run reuses the copy, and the
+note is in place. It loads `Umashaders.blend`, the file both manifests name as the shell's source. Against the
+pre-fix source (`b848793`, the wrapper and the `Set Material` binding) **seven of the eight** go red - the ones
+that ask whether the shell is actually bound, cut and labelled; the instrument check on its own still passes,
+because the wrapper does respond on a plane, and saying otherwise would be a gate that lies. `--selftest` proves
+the instrument on its own with synthetic masks.
 
 ## What is still the exporter's job
 
@@ -458,5 +488,6 @@ extra UV channel **at export**.
    frame in the shell's material). That is upstream's behaviour with these exports, left as it is by request.
 3. `scene.camera` must be set: the group expands along the view direction, and without a camera it has no
    direction to work with.
+
 
 

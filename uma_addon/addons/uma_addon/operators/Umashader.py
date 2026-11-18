@@ -421,6 +421,49 @@ CUTOUT_MATERIAL = "Uma Outline Material"
 #: measurement that says 1 is transparent in both shipped libraries.
 CUTOUT_CHANNEL = 2
 CUTOUT_THRESHOLD = 0.5
+#: The phrase this whole mechanism is labelled with inside a saved file. Two things carry it: a **frame** around
+#: the nodes in each tree it touches (visible the moment anyone opens that tree) and an ID property on the
+#: datablocks (survives a re-layout, and is findable from Python). Search a `.blend` for it - or grep this
+#: checkout for it - and `docs/OUTLINES.md` says what it means, what it measured, and which gate catches it.
+CUTOUT_NOTE = "outline transparent section fix"
+CUTOUT_NOTE_PROPERTY = "uma_note"
+
+
+def cutout_note(tree, nodes, what):
+    """Label ``nodes`` with `CUTOUT_NOTE` in ``tree``: a frame around them, and the phrase on nothing else.
+
+    Frames are the part a person actually sees - they sit in the tree with a title - and this is deliberately the
+    same phrase as the property, so "what is this node doing here" has one answer however it is asked.
+    """
+    frame = tree.nodes.get(CUTOUT_MARK + " Note")
+    if frame is None or frame.type != 'FRAME':
+        frame = tree.nodes.new("NodeFrame")
+        frame.name = CUTOUT_MARK + " Note"
+        frame.label = "%s - %s" % (CUTOUT_NOTE, what)
+        frame.label_size = 24
+        frame.shrink = True
+        other = [node for node in tree.nodes if node.name != frame.name]
+        if other:
+            frame.location = (min(node.location.x for node in other) - 40.0,
+                              min(node.location.y for node in other) - 320.0)
+    for node in nodes:
+        node.parent = frame
+    return frame
+
+
+def note_datablock(holder, what):
+    """Put `CUTOUT_NOTE` on a material or a node group, so it is findable without opening the editor."""
+    if holder is not None:
+        holder[CUTOUT_NOTE_PROPERTY] = "%s - %s" % (CUTOUT_NOTE, what)
+
+
+def below_tree(tree, nodes):
+    """Lay ``nodes`` out in a row under the existing graph, so the note does not land on top of the library's work."""
+    existing = [node for node in tree.nodes if node not in nodes]
+    x = min((node.location.x for node in existing), default=0.0)
+    y = min((node.location.y for node in existing), default=0.0) - 340.0
+    for offset, node in enumerate(nodes):
+        node.location = (x + offset * 190.0, y)
 
 
 def outline_width_coverage(mesh_obj, attribute_name):
@@ -734,6 +777,11 @@ def outline_cutout_material(template, image, manifest_id):
     else:
         keep.inputs[1].default_value = factor.default_value
     inner.links.new(keep.outputs[0], factor)
+    wired = [source, separate, hole, marked, force, keep]
+    below_tree(inner, wired)
+    cutout_note(inner, wired, "the shell is transparent where this mask is a hole")
+    note_datablock(inner, "the shell's mask, hole test and factor cap live here")
+    note_datablock(copy, "the shell's material: alpha follows the mask below")
     return copy
 
 
@@ -774,13 +822,17 @@ def point_shell_at_slot(group, material_index):
             if not from_flip:
                 continue
             insert = group.nodes.new("GeometryNodeSetMaterialIndex")
-            insert.name = insert.label = CUTOUT_MARK + " Slot"
+            insert.name = CUTOUT_MARK + " Slot"
+            insert.label = "outline transparent section fix: the shell's slot"
             group.links.new(flip.outputs[0], insert.inputs["Geometry"])
             for link in from_flip:
                 group.links.remove(link)
             group.links.new(insert.outputs[0], socket)
             insert.inputs["Material Index"].default_value = material_index
             insert.inputs["Selection"].default_value = True
+            insert.location = (flip.location.x + 200.0, flip.location.y - 220.0)
+            cutout_note(group, [insert], "the shell's faces are pointed at the cutout material's slot")
+            note_datablock(group, "the shell's material slot is set here, not by Set Material")
             return insert
     return None
 
