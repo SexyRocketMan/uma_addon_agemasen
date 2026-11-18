@@ -438,6 +438,11 @@ OUTLINE_NORMAL_LAYER_ZW = "_UV4"
 OUTLINE_NOTE = "outline normal set (exported tangent)"
 #: The nodes it builds inside the group copy.
 OUTLINE_MARK = "UMA_OutlineNormals"
+#: The two switches the group copy carries as its own interface, so either mechanism can be turned off from the
+#: modifier panel: a fallback for a user, and the A/B that a before/after comparison needs. Both default to 1 (on),
+#: and 0 restores exactly what the shipped group did - so a model can be handed on with either half disabled.
+OUTLINE_SWITCH = "Use Exported Outline Normals"
+CUTOUT_SWITCH = "Cut Shell At Material Cutouts"
 
 
 def cutout_note(tree, nodes, what):
@@ -796,6 +801,56 @@ def outline_cutout_material(template, image, manifest_id):
     return copy
 
 
+def switch_input(group, name, description):
+    """A 0/1 socket on the group _copy_: the modifier panel then offers the switch under that name.
+
+    This is what lets a mechanism built into a copy be turned off from inside the file - no re-export, no re-shading.
+    Returns the socket a link can be made to, which is the matching **output of a Group Input node** (every one of them
+    exposes the whole interface), not the interface entry itself: that is a description, and linking to it raises.
+    """
+    for item in group.interface.items_tree:
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == name:
+            break
+    else:
+        item = group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
+        item.description = description
+        item.default_value = 1.0
+        item.min_value = 0.0
+        item.max_value = 1.0
+    group_input = next((node for node in group.nodes if node.type == 'GROUP_INPUT'), None)
+    if group_input is None or name not in group_input.outputs:
+        return None
+    return group_input.outputs[name]
+
+
+def switch_on(modifier, group, name, value=1.0):
+    """Give ``modifier`` the value for a switch ``group`` carries, after forcing it to re-read the interface.
+
+    Two things had to be measured here. A socket added to a group that a modifier already uses does **not** reach the
+    modifier's own inputs - it keeps the numbers it had, so the modifier has to be re-pointed at the group before the
+    value can be set. And the value then has to go through `set_modifier_input`, the same route `Depth Offset` uses.
+    Returns True when the modifier ends up carrying ``value``.
+    """
+    for item in group.interface.items_tree:
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == name:
+            identifier = item.identifier
+            break
+    else:
+        return False
+    if modifier.node_group != group:
+        modifier.node_group = group
+    # re-pointing rebuilds the modifier's input list from the current interface, which is what carries the new socket
+    modifier.node_group = None
+    modifier.node_group = group
+    if not set_modifier_input(modifier, name, identifier, value):
+        return False
+    inputs = getattr(getattr(modifier, "properties", None), "inputs", None)
+    try:
+        return abs(float(inputs[identifier]["value"]) - value) < 1e-6
+    except (TypeError, KeyError, AttributeError):
+        return False
+
+
 def exported_outline_normals(mesh_obj):
     """Whether this mesh carries an exported outline normal set, and what it looks like. Returns a dict or None.
 
@@ -884,6 +939,8 @@ def point_outline_at_normals(group, mesh_obj):
         print("[uma_addon] this outline group has no normal term to repoint, so the exported outline normals are "
               "not used")
         return None
+    # keep the shipped direction: the switch blends back to it, so turning the switch off is the library's behaviour
+    shipped_normal = push.inputs[0].links[0].from_socket
     for link in list(push.inputs[0].links):
         group.links.remove(link)
 
@@ -927,9 +984,41 @@ def point_outline_at_normals(group, mesh_obj):
     normalised.name, normalised.label = OUTLINE_MARK + " Normalised", "a direction, whatever the export's rounding"
     normalised.operation = 'NORMALIZE'
     group.links.new(joined.outputs["Vector"], normalised.inputs[0])
-    group.links.new(normalised.outputs["Vector"], push.inputs[0])
 
-    wired = [flat, depth, separate, separate_xy, negate_x, negate_z, joined, normalised]
+    # The switch, as `exported * switch + shipped * (1 - switch)` in plain vector math. A `GeometryNodeSwitch` fed by
+    # this float socket was measured to ignore the value; a scale of 0 cannot be ignored. The socket is a 0/1 interface
+    # input on the *copy*, which is what makes it a control in the modifier panel rather than a hidden constant.
+    switch_socket = switch_input(group, OUTLINE_SWITCH,
+                                 "1 = push the shell along the exported outline normals, 0 = along the mesh's own "
+                                 "(what the shipped group does)")
+    if switch_socket is None:
+        print(f"[uma_addon] could not add the {OUTLINE_SWITCH!r} socket, so the exported normals cannot be switched "
+              f"off and are not used")
+        return None
+    inverse = group.nodes.new("ShaderNodeMath")
+    inverse.name, inverse.label = OUTLINE_MARK + " Inverse", "1 - the switch"
+    inverse.operation = 'SUBTRACT'
+    inverse.inputs[0].default_value = 1.0
+    group.links.new(switch_socket, inverse.inputs[1])
+    exported_scaled = group.nodes.new("ShaderNodeVectorMath")
+    exported_scaled.name, exported_scaled.label = OUTLINE_MARK + " Scaled Exported", "the set x the switch"
+    exported_scaled.operation = 'SCALE'
+    group.links.new(normalised.outputs["Vector"], exported_scaled.inputs[0])
+    group.links.new(switch_socket, exported_scaled.inputs["Scale"])
+    shipped_scaled = group.nodes.new("ShaderNodeVectorMath")
+    shipped_scaled.name, shipped_scaled.label = OUTLINE_MARK + " Scaled Shipped", "the mesh's normals x (1 - switch)"
+    shipped_scaled.operation = 'SCALE'
+    group.links.new(shipped_normal, shipped_scaled.inputs[0])
+    group.links.new(inverse.outputs[0], shipped_scaled.inputs["Scale"])
+    switch = group.nodes.new("ShaderNodeVectorMath")
+    switch.name, switch.label = OUTLINE_MARK + " Switch", "exported set or the mesh's own normals"
+    switch.operation = 'ADD'
+    group.links.new(exported_scaled.outputs["Vector"], switch.inputs[0])
+    group.links.new(shipped_scaled.outputs["Vector"], switch.inputs[1])
+    group.links.new(switch.outputs["Vector"], push.inputs[0])
+
+    wired = [flat, depth, separate, separate_xy, negate_x, negate_z, joined, normalised, inverse,
+             exported_scaled, shipped_scaled, switch]
     below_tree(group, wired)
     cutout_note(group, wired, OUTLINE_NOTE)
     note_datablock(group, note_text(OUTLINE_NOTE, "the shell is pushed along the exported set, not the mesh normal"))
@@ -981,9 +1070,22 @@ def point_shell_at_slot(group, material_index):
                 group.links.remove(link)
             group.links.new(insert.outputs[0], socket)
             insert.inputs["Material Index"].default_value = material_index
-            insert.inputs["Selection"].default_value = True
+            # the cutout's own switch: at 0 the shell keeps whatever `Set Material` gives it, which is the shipped
+            # behaviour - so the cut can be turned off inside this same file
+            cutout_socket = switch_input(group, CUTOUT_SWITCH,
+                                         "1 = cut the shell where the character's own material cuts it, 0 = do not "
+                                         "(what the shipped group does)")
+            gate = group.nodes.new("ShaderNodeMath")
+            gate.name, gate.label = CUTOUT_MARK + " Switch", "the cutout, switchable"
+            gate.operation = 'GREATER_THAN'
+            gate.inputs[1].default_value = 0.5
+            if cutout_socket is None:
+                gate.inputs[0].default_value = 1.0          # no socket: the cut stays on
+            else:
+                group.links.new(cutout_socket, gate.inputs[0])
+            group.links.new(gate.outputs[0], insert.inputs["Selection"])
             insert.location = (flip.location.x + 200.0, flip.location.y - 220.0)
-            cutout_note(group, [insert], "the shell's faces are pointed at the cutout material's slot")
+            cutout_note(group, [insert, gate], "the shell's faces are pointed at the cutout material's slot")
             note_datablock(group, "the shell's material slot is set here, not by Set Material")
             return insert
     return None
@@ -1782,6 +1884,8 @@ class ApplyShader(bpy.types.Operator):
                       % (SHADER_CONTROL_TAG, type(error).__name__, error))
         self.report({'INFO'}, "Uma shader applied")
         return {'FINISHED'}
+
+
 
 
 
