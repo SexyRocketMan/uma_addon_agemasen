@@ -158,14 +158,28 @@ PRESENTATION_FIELDS = ("blend_method", "surface_render_method", "use_backface_cu
 
 
 def presentation_of(material):
-    """How `material` is drawn, read before the copy that replaces it goes in."""
-    return {field: getattr(material, field, None) for field in PRESENTATION_FIELDS if hasattr(material, field)}
+    """How `material` is drawn, read before the copy that replaces it goes in.
+
+    The pmx edge weight rides along: it is the material's own outline width, and a copy taken from the library master
+    would otherwise take the master's default of 1.0 (see `MMD_EDGE_WEIGHT`).
+    """
+    values = {field: getattr(material, field, None) for field in PRESENTATION_FIELDS if hasattr(material, field)}
+    mmd = getattr(material, "mmd_material", None)
+    if mmd is not None:
+        try:
+            values[MMD_EDGE_WEIGHT] = float(mmd.edge_weight)
+        except (AttributeError, TypeError, ValueError):
+            pass
+    return values
 
 
 def carry_presentation(material, values):
     """Put `values` back onto a copy. A field this Blender does not have, or an enum it rejects, is skipped."""
     carried = 0
     for field, value in (values or {}).items():
+        if field == MMD_EDGE_WEIGHT:
+            carried += _carry_edge_weight(material, value)
+            continue
         if value is None or not hasattr(material, field):
             continue
         try:
@@ -174,6 +188,27 @@ def carry_presentation(material, values):
         except (TypeError, ValueError):
             pass
     return carried
+
+
+#: `mmd_tools`' per-material outline width - the pmx edge weight, which is what the game's `Outline` pass uses as
+#: `_OutlineWidth`. It belongs to the material being replaced, not to the shader library master, and a
+#: `library master.copy()` does **not** carry it: measured on a shaded 1030, every slot came out at the default
+#: `1.0` where the pmx said 0.325 for the body, 1.0 for the eyebrows and **0.0** for cheeks, emoji eyes and tears. The
+#: consequence is not cosmetic - the outline width is `edge weight x vertex colour red`, so losing the weights gives
+#: every part the eyebrows' width and paints a line on parts the game leaves bare.
+MMD_EDGE_WEIGHT = "mmd_edge_weight"
+
+
+def _carry_edge_weight(material, value):
+    """Copy the pmx edge weight onto a shaded material, if this material has an `mmd_material` to put it on."""
+    mmd = getattr(material, "mmd_material", None)
+    if mmd is None or value is None:
+        return 0
+    try:
+        mmd.edge_weight = float(value)
+        return 1
+    except (AttributeError, TypeError, ValueError):
+        return 0
 
 
 def set_group_input(nodes, spec):
@@ -527,6 +562,57 @@ def point_outline_group_at(group, attribute_name, depth=0, limit=4):
     return changed
 
 
+def exported_outline_width(mesh_obj):
+    """The per-corner outline width the game computes: the material's edge weight x the vertex colour's red.
+
+    Measured out of the shipped Outline pass - `docs/OUTLINES.md` has the disassembly - the width is
+    `_GlobalOutlineWidth * _OutlineWidth * COLOR0.x * 0.0028`, scaled by a camera term. `_OutlineWidth` is the
+    per-material number every pmx already carries as its **edge weight** (0.325 body, 1.0 eyebrows, **0.0** cheeks,
+    emoji eyes and tears) and `COLOR0.x` is the **vertex colour's red**, packed into the export's `UV3` (whose x is
+    red; only y gets the importer's flip). So the width is per material *and* per vertex, and a 0 weight means that
+    part draws no shell at all - which is the game's own answer to "should this part have an outline", and what a
+    neutral 0.25 overrides.
+
+    Returns `(widths, report)` with one width per loop, or `(None, reason)` when the data is not there; the caller
+    keeps its old behaviour in that case so a model without the colour slot still gets an outline.
+    """
+    if mesh_obj is None or mesh_obj.type != 'MESH':
+        return None, "not a mesh"
+    mesh = mesh_obj.data
+    colour = mesh.uv_layers.get("UV3")
+    if colour is None or len(colour.data) == 0:
+        return None, "no UV3 to read the vertex colour's red from"
+    weights = {}
+    for index, material in enumerate(mesh.materials):
+        mmd = getattr(material, "mmd_material", None) if material is not None else None
+        try:
+            weights[index] = float(mmd.edge_weight)
+        except (AttributeError, TypeError, ValueError):
+            weights[index] = None
+    if not any(weight is not None for weight in weights.values()):
+        return None, "no material carries an edge weight"
+    red = [uv.uv[0] for uv in colour.data]
+    widths = [0.0] * len(mesh.loops)
+    peak_by_material = {}
+    for polygon in mesh.polygons:
+        weight = weights.get(polygon.material_index)
+        if weight is None:
+            weight = 0.0
+        for loop in polygon.loop_indices:
+            value = weight * red[loop]
+            widths[loop] = value
+            peak_by_material[polygon.material_index] = max(
+                peak_by_material.get(polygon.material_index, 0.0), value)
+    kept = sum(1 for value in widths if value > 1e-6)
+    peak = max(widths) if widths else 0.0
+    widest = max(peak_by_material.items(), key=lambda item: item[1]) if peak_by_material else None
+    report = ("outline width = edge weight x colour red: %d of %d corners keep a line, peak %.4f%s"
+              % (kept, len(widths), peak,
+                 "" if widest is None else ", widest %r at %.4f"
+                 % (mesh.materials[widest[0]].name if mesh.materials[widest[0]] else widest[0], widest[1])))
+    return widths, report
+
+
 def contain_outline(operator, modifier, mesh_obj, blend_file, manifest, masters=None):
     """The optional containment described above: camera, width, material. Reports what it did.
 
@@ -555,12 +641,27 @@ def contain_outline(operator, modifier, mesh_obj, blend_file, manifest, masters=
     width_attribute = outline.get("width_attribute") or ""
     width = outline.get("width", 0.0)
     if group is not None and source_attribute and width_attribute:
-        coverage = outline_width_coverage(mesh_obj, source_attribute)
-        if coverage is not None and coverage >= 0.25:
+        # the game's own width, if this model carries the two inputs it needs: the material's edge weight and the
+        # vertex colour's red. Falls back to the old behaviour below when it does not.
+        measured, why = exported_outline_width(mesh_obj)
+        if measured is not None:
+            attribute = mesh_obj.data.attributes.get(width_attribute)
+            if attribute is None:
+                attribute = mesh_obj.data.attributes.new(width_attribute, 'FLOAT_VECTOR', 'CORNER')
+            attribute.data.foreach_set(
+                "vector", [value for height in measured for value in (0.0, height, 0.0)])
+            mesh_obj.data.update()
+            point_outline_group_at(group, width_attribute)
+            print(f"[uma_addon] {why}")
+            coverage = None
+        else:
+            coverage = outline_width_coverage(mesh_obj, source_attribute)
+            print(f"[uma_addon] {mesh_obj.name}: {why}, so the width is the neutral one")
+        if measured is None and coverage is not None and coverage >= 0.25:
             point_outline_group_at(group, source_attribute)
             print(f"[uma_addon] {source_attribute} carries a usable outline width "
                   f"({coverage:.0%} of the mesh), left as it is")
-        else:
+        elif measured is None:
             attribute = mesh_obj.data.attributes.get(width_attribute)
             if attribute is None:
                 attribute = mesh_obj.data.attributes.new(width_attribute, 'FLOAT_VECTOR', 'CORNER')
