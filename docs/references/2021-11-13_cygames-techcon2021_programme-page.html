@@ -1,0 +1,1841 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<!-- techcon.cygames.jp に対する OneTrust Cookie 同意通知の始点 -->
+	<script type="text/javascript" src="https://cdn-au.onetrust.com/consent/01914a4e-91ab-7636-8ddc-ff5345308477/OtAutoBlock.js" ></script>
+	<script src="https://cdn-au.onetrust.com/scripttemplates/otSDKStub.js" data-document-language="true" type="text/javascript" charset="UTF-8" data-domain-script="01914a4e-91ab-7636-8ddc-ff5345308477" ></script>
+	<script type="text/javascript">
+	function OptanonWrapper() { }
+	</script>
+	<!-- techcon.cygames.jp に対する OneTrust Cookie 同意通知の終点 -->
+	<title>Cygames Tech Conference</title>
+	<meta http-equiv="content-language" content="ja">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+	<meta name="description" content="Cygames Tech Conferenceは、「最高のコンテンツ」を目指してきたCygamesの技術カンファレンスです。11月13日、14日にYouTubeLiveで講演を配信！">
+	<meta property="og:site_name" content="Cygames Tech Conference">
+	<meta property="og:title" content="Cygames Tech Conference">
+	<meta property="og:type" content="website">
+	<meta property="og:description" content="Cygames Tech Conferenceは、「最高のコンテンツ」を目指してきたCygamesの技術カンファレンスです。11月13日、14日にYouTubeLiveで講演を配信！">
+	<meta property="og:url" content="https://techcon.cygames.jp/2021/">
+	<meta property="og:image" content="https://techcon.cygames.jp/2021/assets/images/common/ogp.png">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:description" content="Cygames Tech Conferenceは、「最高のコンテンツ」を目指してきたCygamesの技術カンファレンスです。11月13日、14日にYouTubeLiveで講演を配信！">
+	<meta name="twitter:title" content="Cygames Tech Conference">
+	<meta name="twitter:url" content="https://techcon.cygames.jp/2021/">
+	<meta name="twitter:domain" content="techcon.cygames.jp">
+	<meta name="twitter:image" content="https://techcon.cygames.jp/2021/assets/images/common/ogp.png">
+	<link rel="icon" href="./assets/images/common/favicon.ico">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&family=Noto+Sans+JP:wght@100;200;300;400;500;700;900&display=swap" rel="stylesheet">
+	<link rel="stylesheet" type="text/css" href="./assets/css/common.css?1637506800">
+	<script src="https://code.createjs.com/1.0.0/createjs.min.js"></script>
+	<script src="./assets/js/bg_anm.js?1637506800"></script>
+	<script>
+		let stage;
+		let exportRoot;
+		let fnStartAnimation;
+		let canvas;
+		let anim_container;
+		let dom_overlay_container;
+
+		function handleComplete(evt, comp) {
+			// This function is always called, irrespective of the content. You can use the constiable 'stage' after it is created in token create_stage.
+			canvas = document.getElementById('canvas');
+			anim_container = document.getElementById('animation_container');
+			dom_overlay_container = document.getElementById('dom_overlay_container');
+
+			const lib = comp.getLibrary();
+			const ss = comp.getSpriteSheet(); // eslint-disable-line
+			exportRoot = new lib.bgAnm_B();
+			stage = new lib.Stage(canvas);
+			// Registers the 'tick' event listener.
+			fnStartAnimation = function() {
+				stage.addChild(exportRoot);
+				createjs.Ticker.framerate = lib.properties.fps; // eslint-disable-line
+				createjs.Ticker.addEventListener('tick', stage); // eslint-disable-line
+			};
+			// Code to support hidpi screens and responsive scaling.
+			AdobeAn.makeResponsive(false,'both',false,1,[canvas,anim_container,dom_overlay_container]);	// eslint-disable-line
+			AdobeAn.compositionLoaded(lib.properties.id);  // eslint-disable-line
+			fnStartAnimation();
+		}
+
+		function bg_init() {
+			const comp = AdobeAn.getComposition('2313AFCD72C541A38FA26066F15CFBE7'); // eslint-disable-line
+			const lib = comp.getLibrary(); // eslint-disable-line
+			handleComplete({}, comp);
+		}
+	</script>
+
+
+	<script type="text/javascript" src="./assets/js/common.bundle.js"></script>
+
+	<!-- Google Tag Manager -->
+	<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+	new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+	j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.setAttributeNode(d.createAttribute('data-ot-ignore'));j.async=true;j.src=
+	'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+	})(window,document,'script','dataLayer','GTM-K2XQLJX');</script>
+	<!-- End Google Tag Manager -->
+</head>
+<body>
+	<!-- Google Tag Manager (noscript) -->
+	<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-K2XQLJX"
+	height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+	<!-- End Google Tag Manager (noscript) -->
+
+	<div class="wrap">
+		<div class="frame effective">
+			<div class="white-effect"></div>
+
+			<div class="frame-inner">
+
+				<div id="animation_container">
+					<canvas id="canvas" width="1600" height="1600"></canvas>
+					<div id="dom_overlay_container">
+					</div>
+				</div>
+
+				<div class="main-column">
+					<nav class="main-nav">
+						<div class="nav-border-inner">
+							<div class="nav-inner">
+								<dl class="nav-list">
+									<dt id="page-logo"><img src="./assets/images/common/header_logo.svg" alt="Cygames Tech Conference"></dt>
+									<dd>
+										<ul>
+											<li><a href="#schedule">Schedule</a></li>
+											<li><a href="#special">Special</a></li>
+											<li><a href="#campaign">Campaign</a></li>
+										</ul>
+									</dd>
+								</dl>
+								<dl class="share-list">
+									<dt>SHARE</dt>
+									<dd>
+										<ul class="sns-list">
+											<li>
+												<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('Cygames Tech Conferenceは、「最高のコンテンツ」を目指してきたCygamesの技術カンファレンスです。\n11月13日、14日にYouTubeLiveで講演を配信！\n\nhttps://techcon.cygames.jp/2021/\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="twitter">
+												</a>
+											</li>
+											<li><a href="http://www.facebook.com/sharer.php?u=https://techcon.cygames.jp/2021/" onclick="window.open(this.href, 'FBwindow', 'width=650, height=450, menubar=no, toolbar=no, scrollbars=yes'); return false;" class="facebook"></a></li>
+										</ul>
+									</dd>
+								</dl>
+							</div>
+						</div>
+					</nav>
+
+
+					<header class="page-header">
+						<h1><img src="./assets/images/common/main_logo.svg" alt="Cygames Tech Conference"></h1>
+						<div class="column">
+							<p>
+								<span class="schedule">イベントの配信は<br>終了しました。</span>
+								<span>ご視聴いただきありがとうございました。</span>
+								<span class="note">
+									各講演のアーカイブ映像は「セッションスケジュール」の詳細からご覧いただけます。
+								</span>
+							</p>
+							<ul class="sns-list">
+								<li>
+									<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('Cygames Tech Conferenceは、「最高のコンテンツ」を目指してきたCygamesの技術カンファレンスです。\n11月13日、14日にYouTubeLiveで講演を配信！\n\nhttps://techcon.cygames.jp/2021/\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="twitter">
+									</a>
+								</li>
+								<li><a href="http://www.facebook.com/sharer.php?u=https://techcon.cygames.jp/2021/" onclick="window.open(this.href, 'FBwindow', 'width=650, height=450, menubar=no, toolbar=no, scrollbars=yes'); return false;" class="facebook"></a></li>
+							</ul>
+						</div>
+
+					</header>
+
+					<main>
+						<section class="message">
+							<h2>
+								<span class="lead-title">Message</span>
+								Cygames Tech Conferenceは、<br><span class="adjust indent">「</span>最高のコンテンツ<span class="adjust">」</span>を目指してきた<br>Cygamesの技術カンファレンスです。
+							</h2>
+							<p>
+								Cygamesはこれまでも、ゲーム業界の発展に寄与したいとの想いから、大規模な技術交流会などに参加して技術やノウハウを伝えてきましたが、より多くの皆さまに一層充実した情報をお届けできる場を創りたいとの考えから、自社単独のカンファレンスを開催することといたしました。<br>
+								２日間という限られた期間ではありますが、特別ゲストをお招きしたオープニングプログラムを始め、皆さまに楽しんでいただけるような講演を多数ご用意しております。また、全ての講演はYouTubeを通じて無料でご視聴いただけます。<br>
+								「最高のコンテンツ」を目指すCygamesらしく、<em>「最高の講演」</em>となるよう準備を進めております。<br>
+								皆さまのご参加、お待ちしております。
+							</p>
+						</section>
+
+						<section class="schedule" id="schedule">
+							<h2>
+								<span class="lead-title">Schedule</span>
+								セッションスケジュール
+							</h2>
+							<ul class="schedule-switch">
+								<li class="switch day1 active" data-day="day1"><span>11.13</span> Day1</li>
+								<li class="switch day2" data-day="day2"><span>11.14</span> Day2</li>
+							</ul>
+
+							<div class="schedule-column day1 visible">
+								<h3 class="text-effect"><span>11.13</span> Day1</h3>
+								<dl>
+									<div>
+										<dt>
+											<span>10:30 - 12:00</span>
+											ゲームクリエイターを目指す人へ<br>～木村唯人×高木謙一郎×やしろあずき 生対談～<br>
+											学校では教えてもらえない、今ゲームクリエイターに必要なこと
+										</dt>
+										<dd>
+											出演者：木村 唯人 / 高木 謙一郎 / やしろあずき
+											<ul>
+												<li><a class="js-modal" data-session-id="01">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>12:30 - 13:30</span>
+											ウマ娘 プリティーダービー 3DCGキャラクター事例<br>～基本設計とウマ娘ならではの表現について～
+										</dt>
+										<dd>
+											出演者：渡辺 皇士 / 本間 俊介 / 中野 俊寛
+											<ul>
+												<li><a class="js-modal" data-session-id="02">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>13:45 - 14:30</span>
+											ゲーム以外でも最高のコンテンツを！ゲーム会社の作る漫画アプリ『サイコミ』の開発と運用
+										</dt>
+										<dd>
+											出演者：安藤 善多 / 伊藤 和輝
+											<ul>
+												<li><a class="js-modal" data-session-id="03">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>14:45 - 15:15</span>
+											ウマ娘 プリティーダービーのUI設計事例<br>
+											～0を1にするためにUIデザイナーが行った情報から設計へのアプローチ～
+										</dt>
+										<dd>
+											出演者：土肥 仁
+											<ul>
+												<li><a class="js-modal" data-session-id="04">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>15:30 - 16:30</span>
+											社内報とオウンドメディアの運営で得られた効果<br>～企業カルチャーの浸透～
+										</dt>
+										<dd>
+											出演者：家郷 弥翔 / 西尾 亮祐
+											<ul>
+												<li><a class="js-modal" data-session-id="05">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>16:45 - 17:45</span>
+											ウマ娘 プリティーダービーの大規模シナリオ制作を効率化するソリューション<br>
+											～社内Webアプリ開発運用事例～
+										</dt>
+										<dd>
+											出演者：石山 英俊 / 辻 圭佑
+											<ul>
+												<li><a class="js-modal" data-session-id="06">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>18:00 - 19:00</span>
+											ウマ娘 プリティーダービーにおける会話シーン制作事例<br>
+											～如何にして膨大なモーションを効率よく制作し、自然に演技をさせるか～
+										</dt>
+										<dd>
+											出演者：吉田 浩昌 / 最上 将貴
+											<ul>
+												<li><a class="js-modal" data-session-id="07">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+								</dl>
+							</div>
+
+							<div class="schedule-column day2">
+								<h3 class="text-effect"><span>11.14</span> Day2</h3>
+								<dl>
+									<div>
+										<dt>
+											<span>10:30 - 11:20</span>
+											ウマ娘 プリティーダービーのサウンドデザイン事例<br>〜短期間で最高を目指す為に取り組んだこと〜
+										</dt>
+										<dd>
+											出演者：屋敷 貴道 / 牧村 亮治 / 垣内 隆太
+											<ul>
+												<li><a class="js-modal" data-session-id="08">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>11:35 - 12:40</span>
+											AAAタイトル開発と在宅勤務を支えるゲームエンジンエンジニアとテクニカルアーティストの取り組み
+										</dt>
+										<dd>
+											出演者：足立 和弥 / 岸川 貴紀
+											<ul>
+												<li><a class="js-modal" data-session-id="09">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>12:55 - 13:35</span>
+											キャラクターにリアルな動きを！<br>～モーションキャプチャースタジオの体制・ゲーム&生配信 制作事例紹介～
+										</dt>
+										<dd>
+											出演者：森本 拓弥
+											<ul>
+												<li><a class="js-modal" data-session-id="10">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>13:50 - 14:40</span>
+											『プリンセスコネクト！Re:Dive』アニメ撮影におけるテクニカルアーティストの役割<br>
+											～最高のアニメRPGを作るための自動化制作事例～
+										</dt>
+										<dd>
+											出演者：横山 暁
+											<ul>
+												<li><a class="js-modal" data-session-id="11">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>14:55 - 15:55</span>
+											ウマ娘 プリティーダービーのコンテ制作事例<br>
+											～コンテ制作専任チームの誕生とキャラクターを輝かせるコンテ術～
+										</dt>
+										<dd>
+											出演者：鈴木 雄一郎 / 熊本 健士
+											<ul>
+												<li><a class="js-modal" data-session-id="12">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>16:10 - 17:10</span>
+											ダイナミックな変更を可能にするCyllista Game<br>
+											Engineのオープンワールド向けプロシージャル背景制作ツールと描画機能
+										</dt>
+										<dd>出演者：林 秀一
+											<ul>
+												<li><a class="js-modal" data-session-id="13">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>17:25 - 18:05</span>
+											ウマ娘 プリティーダービーにおけるウイニングライブ制作事例<br>
+											～ライブ開発チームの体制や制作フローについて～
+										</dt>
+										<dd>
+											出演者：齋藤 歌織
+											<ul>
+												<li><a class="js-modal" data-session-id="14">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+									<div>
+										<dt>
+											<span>18:20 - 19:15</span>
+											ウマ娘 プリティーダービーにおける会話シーン制作事例<br>
+											〜大規模で高品質な開発を支えるエンジニアの取り組み〜
+										</dt>
+										<dd>
+											出演者：田村 慎太朗
+											<ul>
+												<li><a class="js-modal" data-session-id="15">詳細はこちら</a></li>
+											</ul>
+										</dd>
+									</div>
+								</dl>
+							</div>
+						</section>
+
+						<section class="session" id="special">
+							<h2 class="session-title">
+								<span class="lead-title">Special Session</span>
+								<div class="title-body">
+									<span>2021年11月13日（土）10時30分～12時00分</span>
+									<em class="text-effect">
+										<span class="level1">パネルディスカッション</span>
+										<span class="level3">ゲーム<br>クリエイターを<br>目指す人へ</span>
+										<span class="level2">木村唯人<span class="sign">×</span>高木謙一郎<span class="sign">×</span><br>やしろあずき <span>生対談</span></span>
+									</em>
+								</div>
+								<div class="sub-title">学校では教えてもらえない、<br>今ゲームクリエイターに必要なこと</div>
+							</h2>
+
+							<figure class="session-image">
+								<img src="./assets/images/common/illust.png">
+							</figure>
+
+							<p class="lead-text">
+								様々な世代がデジタルゲームを楽しむ昨今、ゲームを楽しむ方法自体も多様化しています。<br>
+								例えば、配信動画やeSportsのように、出来上がったゲームを扱うコンテンツへの注目は年々高まっていますが、一方でその“ゲーム自体”を開発するゲームクリエイターの仕事に焦点が当たる機会は依然として少なく、ゲーム開発に関する認知には課題が残っています。<br>
+								本講演では、実際にゲーム開発を通して様々な視点で経験を積んできた木村唯人、高木謙一郎、やしろあずきの3名が、ゲームクリエイターという仕事の楽しさや、必要とされる能力について緩やかに議論します。<br>
+								次世代のゲームクリエイターを目指す方々に、ゲーム業界を目指すうえで「準備しておくべきこと」「おすすめ習慣」「次世代の皆さんに期待していること」といった、業界の扉を開くヒントを、ここでしか聞けないリアルなノウハウとともにお伝えします。
+							</p>
+
+							<ul class="panelists">
+								<li class="panelist01">
+									<figure>
+										<img src="./assets/images/common/panelist_01.png">
+										<figcaption>
+											株式会社Cygames <br>専務取締役<em class="text-effect">木村 唯人</em>
+										</figcaption>
+									</figure>
+									<p>
+										東京大学大学院卒業後、新卒で専門商社に営業職で入社。人生に迷い二年で退職ののち未経験でゲーム業界に飛び込む。<br>
+										シリコンスタジオではコンシューマーゲームのプランナー、プロジェクトマネージャー、ソーシャルゲームのプロジェクトマネージャーを経験。<br>
+										2011年に代表・渡邊耕一とともに、Cygamesを設立。<br>
+										現在は『神撃のバハムート』をはじめ、『グランブルーファンタジー』『Shadowverse』『プリンセスコネクト！Re:Dive』のプロデューサーを務める。
+									</p>
+								</li>
+								<li class="panelist02">
+									<figure>
+										<img src="./assets/images/common/panelist_02.png">
+										<figcaption>
+											株式会社Cygames<br>
+											コンシューマー事業本部長<br>プロデューサー<em class="text-effect">高木 謙一郎</em>
+										</figcaption>
+									</figure>
+									<p>
+										2019年4月 Cygames入社。小さな開発会社でゲームデザイナーとしてキャリアをスタートし、開発ディレクターを経てメーカーのプロデューサーになる。<br>
+										『閃乱カグラ』『勇者30』等のオリジナル企画を原作作りから作詞、ディレクション、プロデュースまで幅広く携わる。<br>
+										現在、コンシューマー事業の拡大に尽力しつつ自身オリジナルである王道魔法ファンタジー『Project GAMM（ガム）』を鋭意開発中。
+									</p>
+								</li>
+								<li class="panelist03">
+									<figure>
+										<img src="./assets/images/common/panelist_03.png">
+										<figcaption>
+											Web漫画家<em class="text-effect">やしろあずき</em>
+										</figcaption>
+									</figure>
+									<p>
+										大学卒業後、ゲームプランナーを経てweb漫画家となり、株式会社グランツアセット執行役員等も務める。<br>
+										社畜、家族、中二病などを題材にした作品で活躍。 Twitterフォロワーは54万人。自身の日常を漫画にしたブログ『やしろあずきの日常』は毎日更新中。<br>
+										また、誕生日をきっかけにファンから大量の三角コーンが届くようになったことから、「三角コーンの人」としても知られている。
+									</p>
+								</li>
+							</ul>
+
+						</section>
+
+
+						<section class="campaign" id="campaign">
+							<h2>
+								<span class="lead-title">Campaign</span>
+								<div class="title-body">
+									<span>Cygames Tech Conference開催記念</span>
+									<em class="text-effect">
+										Twitterフォロー＆リツイート<br>キャンペーン
+									</em>
+								</div>
+							</h2>
+
+							<p class="lead-text">
+								Cygames Tech Conferenceの開催を記念して、Twitterフォロー＆リツイートキャンペーンを開催いたします。<br>
+								イベント開催日だけの特別なキャンペーンです。皆さま、この機会にぜひご応募ください。
+							</p>
+
+							<p class="ending-text">応募期間は終了しました。<br>皆さまのご応募、ありがとうございました。</p>
+
+							<ul class="present">
+								<li class="item present01">
+									<figure>
+										<img src="./assets/images/common/cp_item01.png">
+										<figcaption>
+											<em>Cygames<br>ピクセルキャラクター<br>Tシャツ2021</em>
+											<p class="note">※TシャツはS,M,L,XLの4種類から当選後にお選びいただけます。</p>
+										</figcaption>
+									</figure>
+								</li>
+								<li class="item present02">
+									<figure>
+										<img src="./assets/images/common/cp_item02.png">
+										<figcaption>
+											<em>Amazonギフト券<br>3,000円分</em>
+											<p class="note">※デザインは変更になる場合があります。</p>
+										</figcaption>
+									</figure>
+								</li>
+								<li class="present-text">セットで30名様に<br>プレゼント</li>
+							</ul>
+
+							<div class="step-box">
+								<h3>キャンペーン<br>応募方法</h3>
+								<dl class="step">
+									<div>
+										<dt>STEP<span>1</span></dt>
+										<dd>
+											<p>Cygamesエンジニア公式Twitterアカウントをフォロー</p>
+											<a href="https://twitter.com/intent/follow?screen_name=techCygames" target="_blank" rel="noopener noreferrer" class="btn-twitter-follow">@techCygames</a>
+										</dd>
+									</div>
+									<div>
+										<dt>STEP<span>2</span></dt>
+										<dd>
+											<p>期間中にCygamesエンジニア公式Twitterアカウントからツイートされる２つの応募対象ツイートのうち、いずれか１つをリツイートする</p>
+											<div class="sp-layout-cplum">
+												<h4>キャンペーン応募対象ツイート</h4>
+												<dl class="target-list">
+													<div>
+														<dt>Day1</dt>
+														<dd>
+															2021年11月13日（土）10:00のツイート
+															<span>応募期限は13日（土）20:00まで</span>
+														</dd>
+													</div>
+													<div>
+														<dt>Day2</dt>
+														<dd>
+															2021年11月14日（日）10:00のツイート
+															<span>応募期限は14日（日）20:00まで</span>
+														</dd>
+													</div>
+												</dl>
+												<p>11月13日（土）、11月14日（日）の10:00に、キャンペーン対象ツイートを行います。各日のツイートを20:00までにリツイートしてください。どちらか１日のキャンペーン対象ツイートを、それぞれの応募期限内にリツイートしていただくと応募完了となります。</p>
+												<ul class="notes-list">
+													<li>※どちらか1日のツイートをリツイートしていただくと応募完了ですが、2日間ともリツイートしていただくことも可能です。</li>
+													<li>※その場合、当選確率は上がりますが、ご当選は1アカウントにつき1回となります。</li>
+												</ul>
+											</div>
+										</dd>
+									</div>
+								</dl>
+							</div>
+
+							<div class="double-column">
+								<div class="column">
+									<h3>応募概要</h3>
+									<div class="scroll-box">
+										<dl>
+											<dt>■応募期間</dt>
+											<dd>
+												2021年11月13日（土）10:00～20:00<br>
+												2021年11月14日（日）10:00～20:00
+											</dd>
+
+											<dt>■賞品内容および当選者数</dt>
+											<dd>
+												以下２点セット：30名様
+												<ul class="disc-list">
+													<li>Cygames ピクセルキャラクターTシャツ 2021<sup>※</sup></li>
+													<li>Amazonギフト券3,000円分（封筒タイプ）</li>
+												</ul>
+
+												<ul class="indent-list">
+													<li>
+														※サイズは、S,M,L,XLの4種類から当選後にお選びいただけます。<br>
+														なお、キッズサイズは、本キャンペーンではお取り扱いしておりません。<br>
+														サイズの詳細は、以下の「CyStore」のページからご確認いただけます。
+														<div>
+															CyStore URL：<a href="https://cystore.com/products/4573478715456" target="_blank" rel="noopener noreferrer">https://cystore.com/products/4573478715456</a>
+														</div>
+													</li>
+												</ul>
+											</dd>
+											
+											<dt>■応募条件</dt>
+											<dd>
+												<ul class="disc-list">
+													<li>【キャンペーン応募方法】に記載した方法で応募していただくこと。</li>
+													<li>日本国内にお住まいの方であること。</li>
+													<li>
+														本ページに記載の内容および株式会社Cygames（以下「当社」といいます）のプライバシーポリシーに同意していただけること。<br>
+														<a href="https://www.cygames.co.jp/policy/" target="_blank" rel="noopener noreferrer">https://www.cygames.co.jp/policy/</a><br>
+														※応募があった時点で同意いただいたものとみなします。
+													</li>
+													<li>
+														未成年者の場合、応募に際し親権者等の法定代理人の同意を得ていること。<br>
+														※応募があった時点で親権者等の法定代理人の同意を得ているものとみなします。
+													</li>
+												</ul>
+											</dd>
+
+											<dt>■当選発表</dt>
+											<dd>
+												2021年11月15日（月）以降、各当選者に順次、Cygamesエンジニア公式TwitterアカウントからDM(ダイレクトメッセージ)にて当選通知と賞品の受け取り方法をご連絡いたします。<br>
+												※当選発表は当選者のみにご連絡いたします。
+											</dd>
+
+											<dt>■情報の取り扱い</dt>
+											<dd>
+												<ul class="disc-list">
+													<li>当社は、当選者から本キャンペーンの実施にあたり、本キャンペーンに当選された方のTwitterID（ユーザー名）、氏名、郵便番号、住所、電話番号、メールアドレスを取得いたします。</li>
+													<li>当社は、当選者から取得した情報を、当選者の本人確認、賞品の送付およびお問い合わせ対応その他これらに付帯関連する目的でのみ利用いたします。</li>
+												</ul>
+											</dd>
+										</dl>
+									</div>
+								</div>
+
+								<div class="column">
+									<h3>注意事項・お問い合わせ</h3>
+									<div class="scroll-box">
+
+										<dl>
+											<dt>■注意事項</dt>
+											<dd>
+												<p>本キャンペーンに応募の際は、以下の注意事項をご確認ください。</p>
+
+												<ul class="disc-list">
+													<li>本キャンペーンの応募にはTwitterアカウントが必要です。</li>
+													<li>リツイートは、Cygamesエンジニア公式Twitterアカウントへのリツイートのみ有効です。</li>
+													<li>応募があった時点で、本ページに記載の内容に同意いただいたものとみなします。</li>
+													<li>本キャンペーンの応募時や当選者による情報通知、個人情報送信時等に発生するインターネット接続料や通信料は、応募者ご本人様のご負担となります。</li>
+													<li>複数のTwitterアカウントで応募された場合でも、当選はお一人様1回限りです。<br>
+														なお、ひとつのTwitterアカウントで11月13日（土）、11月14日（日）、両方のキャンペーンツイートに重複して応募可能です。</li>
+													<li>抽選方法や抽選結果につきましてはお問い合わせいただきましてもお答えできません。</li>
+													<li>賞品のお受け取りは、日本国内に限ります。</li>
+													<li>Cygames ピクセルキャラクターTシャツ 2021は、完全受注生産となりますので、賞品の発送が遅くなる場合がございます。</li>
+													<li>当選の権利はご本人様のものとし、他者への譲渡、換金を行うことはできません。また、賞品の転売行為を禁止いたします。</li>
+													<li>本キャンペーンに関して生じたいかなる損害に関しても、当社に故意または重大な過失がある場合を除き、当社は一切の責任を負いかねます。</li>
+													<li>本キャンペーンは予告なく中止または変更する場合があります。当該中止または変更に関して当社は一切の責任を負いません。</li>
+													<li>本キャンペーンは【株式会社Cygames】による提供です。本キャンペーンについてのお問い合わせは、Amazonではお受けしておりません。本ページ下部に記載のお問い合わせ先までお願いいたします。</li>
+													<li>Amazon、Amazon.co.jp およびそれらのロゴは Amazon.com, Inc.またはその関連会社の商標です。</li>
+												</ul>
+
+												<p>以下の項目に該当する場合には当選が無効となります。あらかじめご了承ください。また、以下の理由で当選者の当選の権利を無効とした場合であっても、当社は繰り上げ当選等を行うことを保証しません。</p>
+
+												<ul class="disc-list">
+													<li>当選の連絡までにCygamesエンジニア公式Twitterアカウントのフォローを外す、または本キャンペーンの対象ツイートのリツイートを取り消した場合</li>
+													<li>ツイートを非公開に設定している、Twitterアカウントを削除したなどの理由で、当選通知ができない場合</li>
+													<li>当選通知後、DMにて指定した期限までに当選フォームへの入力、送信をしていただけない場合</li>
+													<li>当選の権利を他者に譲渡、換金した場合</li>
+													<li>不正行為があると当社が判断した場合</li>
+													<li>そのほか当社が不適切と判断した場合</li>
+												</ul>
+											</dd>
+
+											<dt>■お問い合わせ</dt>
+											<dd>
+												<ul class="disc-list">
+													<li>
+														本件に関するご質問およびお問い合わせは、以下の連絡先にメールでお問い合わせください。
+														<p class="inquiry-box"><img src="./assets/images/common/cp_contact.png" alt="Cygames Tech Conference開催記念 Twitterフォロー＆リツイートキャンペーン お問い合わせ先"></p>
+													</li>
+													<li>ご質問およびお問い合わせの際には、件名または本文中に 「Cygames Tech Conference開催記念 Twitterフォロー＆リツイートキャンペーンに関するお問い合わせ」とご記載いただくようお願いいたします。</li>
+												</ul>
+
+												<ul class="indent-list">
+													<li>※応募の受付確認および当落に関わるご質問は受け付けておりません。</li>
+													<li>※賞品に関する注意事項および免責事項がある場合は、当選者に別途ご連絡いたします。</li>
+												</ul>
+											</dd>
+										</dl>
+
+									</div>
+								</div>
+							</div>
+
+						</section>
+
+
+						<section class="information" id="Information">
+							<div class="question">
+								<h3>Cygames Tech Conferenceへの<br>質問・感想はTwitterで！</h3>
+								<div class="column">
+									<h4>パネルディスカッションへの質問：<br>「<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/\n#cygamestech2021_panel'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;">#cygamestech2021_panel</a>」をつけてツイート</h4>
+									<p>講演のトークテーマとなる「ゲームクリエイター」に関する皆さまの質問を募集します。</p>
+									<ul>
+										<li>例：ゲームクリエイターになって良かったことは？</li>
+										<li>例：ゲームクリエイターになるためにはどうすればいいの？</li>
+									</ul>
+									<p class="note">※質問は配信中にリアルタイムでも受け付けます。時間等の都合で全ての内容へのご回答をお約束するものではありません。</p>
+
+									<h4 class="border">イベント全体や各講演の質問・感想：<br>「<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;">#cygamestech2021</a>」をつけてツイート</h4>
+									<p>各講演に関する質問には後日「<a href="https://tech.cygames.co.jp/" target="_blank" rel="noopener noreferrer">Cygames Engineers' Blog</a>」でご回答します。</p>
+								</div>
+							</div>
+
+							<a href="https://twitter.com/techcygames" class="bnr-twitter" target="_blank" rel="noopener noreferrer">
+								Cygames Tech Conferenceに関する情報は<br>
+								Cygames エンジニア公式Twitterアカウント<br class="sp">（@techCygames）でお届け中！
+							</a>
+
+						</section>
+
+
+
+
+					</main>
+
+					<footer class="page-footer">
+						<dl class="social-list">
+							<dt>social account</dt>
+							<dd>
+								<ul class="sns-list">
+									<li><a href="https://twitter.com/techcygames" class="twitter" target="_blank" rel="noopener noreferrer"></a></li>
+									<li><a href="https://www.youtube.com/user/CygamesChannel" class="youtube" target="_blank" rel="noopener noreferrer"></a></li>
+								</ul>
+							</dd>
+						</dl>
+						<div class="column">
+							<ul class="bunner-list">
+								<li><a href="https://www.cygames.co.jp/" target="_blank" rel="noopener noreferrer"><img src="./assets/images/common/footer_banner01.png" alt="Cygames"></a></li>
+								<li><a href="https://magazine.cygames.co.jp/" target="_blank" rel="noopener noreferrer"><img src="./assets/images/common/footer_banner02.png" alt="Cygames Magazine"></a></li>
+								<li><a href="https://tech.cygames.co.jp/" target="_blank" rel="noopener noreferrer"><img src="./assets/images/common/footer_banner03.png" alt="ENGINEERS' BLOG"></a></li>
+							</ul>
+							<div class="child-column">
+								<ul class="footer-menu">
+									<li><a href="https://www.cygames.co.jp/aboutsite/" target="_blank" rel="noopener noreferrer">このサイトについて</a></li>
+									<li><a href="https://www.cygames.co.jp/policy/" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a></li>
+									<li>
+										<!-- OneTrust Cookie 設定ボタンの始点 -->
+										<button id="ot-sdk-btn" class="ot-sdk-show-settings">Cookie 設定</button>
+										<!-- OneTrust Cookie 設定ボタンの終点 -->
+									</li>
+								</ul>
+								<p class="copyright">
+									Copyright (c) 2012 Google Inc. (opensource@google.com).<br>
+									This Font Software is licensed under the SIL Open Font License, Version 1.1.<br>
+									This license is copied below, and is also available with a FAQ at: <a href="https://scripts.sil.org/OFL">https://scripts.sil.org/OFL</a><br>
+									© Cygames, Inc.
+								</p>
+							</div>
+						</div>
+					</footer>
+
+				</div>
+			</div>
+			
+		</div>
+		
+	</div>
+
+
+	<div id="modal">
+		<div class="modal-contents">
+			<div class="modal-bg">
+				<div class="inner">
+					<div class="modal-wrap">
+						<div id="modal-data-box"></div>
+						<a class="btn-close"></a>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- session_00 -->
+	<div class="modal-data" id="modal_01">
+		<div class="column-movie" data-movie-id="zoVI-uxHMMo"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">10:30 - 12:00</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ゲームクリエイターを目指す人へ<br>
+				～木村唯人×高木謙一郎×やしろあずき 生対談～<br>
+				学校では教えてもらえない、今ゲームクリエイターに必要なこと
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>90分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ゲームデザイン</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★<span>☆☆</span> 易しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				様々な世代がデジタルゲームを楽しむ昨今、ゲームを楽しむ方法自体も多様化しています。例えば、配信動画やeSportsのように、出来上がったゲームを扱うコンテンツへの注目は年々高まっていますが、一方でその“ゲーム自体”を開発するゲームクリエイターの仕事に焦点が当たる機会は依然として少なく、ゲーム開発に関する認知には課題が残っています。<br>
+				本講演では、実際にゲーム開発を通して様々な視点で経験を積んできた木村唯人、高木謙一郎、やしろあずきの3名が、ゲームクリエイターという仕事の楽しさや、必要とされる能力について緩やかに議論します。<br>
+				次世代のゲームクリエイターを目指す方々に、ゲーム業界を目指すうえで「準備しておくべきこと」「おすすめ習慣」「次世代の皆さんに期待していること」といった、業界の扉を開くヒントをここでしか聞けないリアルなノウハウとともにお伝えします。
+			</p>
+
+			<h3><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>ゲーム業界、ゲームクリエイターの仕事について知りたい方</li>
+				<li>ゲーム業界を目指す、または興味のある学生や社会人</li>
+			</ul>
+
+			<h3><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>ゲームクリエイターに必要とされる能力</li>
+				<li>ゲームクリエイターを目指す上で習慣とした方が良いこと</li>
+				<li>ゲームクリエイターの仕事内容</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/00_01.jpg">
+					</figure>
+					<div>株式会社Cygames<br>専務取締役 / プロデューサー<em>木村 唯人</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/00_02.jpg">
+					</figure>
+					<div>株式会社Cygames<br>コンシューマー事業本部長 / プロデューサー<em>高木 謙一郎</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/00_03.jpg">
+					</figure>
+					<div>web漫画家<em>やしろあずき</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021_panel</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_01\n#cygamestech2021_panel'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_01 -->
+	<div class="modal-data" id="modal_02">
+		<div class="column-movie" data-movie-id="T2iI9hbNqLI"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">12:30 - 13:30</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービー 3DCGキャラクター事例<br>～基本設計とウマ娘ならではの表現について～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>60分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				『ウマ娘 プリティーダービー』の3Dモデルキャラクターが様々な制約の中で如何にして作り上げられてきたか。 キャラクターブラッシュアップの遍歴を交えてウマ娘 プリティーダービー開発プロジェクト、キャラモデル班の苦難と努力の一端をご紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>3DCGキャラモデルの構造に興味のある方
+				<li>アニメ的な3DCG表現に興味のある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>3Dキャラモデル制作におけるマインド、ワークフローや仕組み</li>
+				<li>ウマ娘モデルの工夫と知見</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/01_01.jpg">
+					</figure>
+					<div>デザイナー部 3DCGアーティストチーム 3DCGリードキャラクターアーティスト<em>渡辺 皇士</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/01_03.jpg">
+					</figure>
+					<div>デザイナー部 3DCGアーティストチーム 3DCGサブリードキャラクターアーティスト<em>本間 俊介</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/01_02.jpg">
+					</figure>
+					<div>デザイナー部 3DCGアーティストチーム 3DCGサブリードキャラクターアーティスト<em>中野 俊寛</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_02\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_02 -->
+	<div class="modal-data" id="modal_07">
+		<div class="column-movie" data-movie-id="NloziSDukXE"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">18:00 - 19:00</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーにおける会話シーン制作事例<br>～如何にして膨大なモーションを効率よく制作し、自然に演技をさせるか～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>60分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				どのキャラクターでも表情豊かに違和感なく、見ている人に感情が伝わる芝居ができるように作られた『ウマ娘 プリティーダービー』のモーション設計。その中でも「ストーリー」「ホーム画面」「育成会話」等の会話シーンに使用される膨大な数のモーションを、モーションキャプチャーを使用して如何に効率よく制作しているか、また、それらをどのキャラクターでも破綻なく動かし、リアルな会話シーンをどのように実現しているかを「3DCGモデルの構造設計」「大量のモーションを効率的に制作する方法」「会話シーン制作事例」の三点に分けて紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>3DCGモデルの構造に興味のある方</li>
+				<li>モーションの遷移の仕組みに興味のある方</li>
+				<li>ウマ娘の会話劇の作り方に興味のある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>身長差、体形差分を同一のモーションで破綻なく制御する仕組み</li>
+				<li>文字ベースではなくToolを用いた視覚的なエディットが出来ることによる会話劇のクオリティの違い</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/02_01.jpg">
+					</figure>
+					<div>デザイナー部 3DCGアーティストチーム 3DCGリードモーションアーティスト<em>吉田 浩昌</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/02_02.jpg">
+					</figure>
+					<div>プランナー スクリプトチームリーダー<em>最上 将貴</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_07\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_03 -->
+	<div class="modal-data" id="modal_14">
+		<div class="column-movie" data-movie-id="g3pAJMyuCmY"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">17:25 - 18:05</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーにおけるウイニングライブ制作事例<br>～ライブ開発チームの体制や制作フローについて～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>40分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				ウマ娘による、ファンと喜びを分かち合うことを目的とした場である「ウイニングライブ」。<br>
+				本セッションでは、『ウマ娘 プリティーダービー』のウイニングライブについて、ライブのプランニングや演出、映像の作成を担当しているライブ開発チームの構成や制作フローを紹介します。<br>
+				また、ライブ制作におけるカットシーンアーティストの役割や、実際にどのような手順でカットを完成させていくのかを紹介いたします。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>ライブカットシーンの制作や演出に興味のある方</li>
+				<li>ライブシーンの制作フローに興味のある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>楽曲やキャラクターを最大限に生かし、美しいライブ映像を作る為のライブ制作フロー</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/03_01.jpg">
+					</figure>
+					<div>デザイナー部 3DCGアーティストチーム 3DCGリードカットシーンアーティスト<em>齋藤 歌織</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_14\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_04 -->
+	<div class="modal-data" id="modal_15">
+		<div class="column-movie" data-movie-id="-zIqBJMKIwE"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">18:20 - 19:15</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーにおける会話シーン制作事例<br>〜大規模で高品質な開発を支えるエンジニアの取り組み〜
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>55分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>エンジニアリング</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				『ウマ娘 プリティーダービー』ではウマ娘という存在をより魅力的に、身近に感じることができるようにウマ娘同士の掛け合いやトレーナーとのやり取りの画面（会話シーン）の表現にも強いこだわりを持って開発をしています。<br>
+				本セッションでは、高品質な演出の会話シーン制作を支えるためにエンジニア面で取り組んだことを紹介します。前半ではキャラクターのモーションやフェイシャルなどを細かく調整できるように開発した専用のエディタや、違和感なく演出するためのキャラクター制御に関して紹介します。後半では大規模なボリュームを実現するためのアプローチや、複数人による開発を円滑に行うためのワークフロー改善についても紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>Unityでの会話シーン開発に興味がある方</li>
+				<li>UnityのEditor拡張を使った開発環境の改善に興味がある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>会話シーンの品質向上をサポートするエディタ拡張の知見</li>
+				<li>膨大な開発ボリュームでも高クオリティを実現する手法の知見</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/04_01.jpg">
+					</figure>
+					<div>クライアントサイド / ゲームエンジニア<em>田村 慎太朗</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_15\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_05 -->
+	<div class="modal-data" id="modal_06">
+		<div class="column-movie" data-movie-id="g7uY5zRpz4g"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">16:45 - 17:45</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーの大規模シナリオ制作を効率化するソリューション<br>～社内Webアプリ開発運用事例～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>60分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>プロダクション/エンジニアリング</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★<span>☆☆</span> 易しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				『ウマ娘 プリティーダービー』では多くのキャラクターが織りなす魅力的なシナリオが毎日生み出されていますが、複数の部署・セクションをまたいで行われるシナリオ制作においては様々な課題が発生しています。これらの解決のため、Cygamesではシナリオ作成ワークフロー全般をサポートするWebアプリを開発・運用しており、「ストーリーのアイディア作成」から「シナリオと対になるキャラ音声の再生確認」といった様々な機能群をシナリオライターに提供しています。<br>
+				本セッションでは、この開発・運用中の社内Webアプリの紹介を通して、シナリオ制作における課題と解決事例をご紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>ゲームシナリオ執筆業務に関わるライターや制作管理の方</li>
+				<li>シナリオの監修・校正作業に関わる方</li>
+				<li>シナリオデータを扱うエンジニアの方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>大規模な組織のシナリオ制作における課題とその解決方法</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/05_01.jpg">
+					</figure>
+					<div>開発運営支援 エンジニア<em>石山 英俊</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/05_02.jpg">
+					</figure>
+					<div>開発運営支援 エンジニア<em>辻 圭佑</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_06\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_06 -->
+	<div class="modal-data" id="modal_10">
+		<div class="column-movie" data-movie-id="nBg-FJtBi0A"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">12:55 - 13:35</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				キャラクターにリアルな動きを！<br>～モーションキャプチャースタジオの体制・ゲーム&生配信 制作事例紹介～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>40分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★<span>☆☆</span> 易しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				Cygamesモーションキャプチャースタジオの紹介と、スタジオオープン時から活用されてきた多くのプロジェクトの中で、ここ最近のプロジェクト事例を数点ご紹介いたします。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>モーションキャプチャーの業務をされている方</li>
+				<li>モーションキャプチャーに興味を持っている方</li>
+				<li>モーションキャプチャーの収録現場を見てみたい方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>モーションキャプチャーについての基礎知識</li>
+				<li>収録事例からの開発裏話</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/06_01.jpg">
+					</figure>
+					<div>デザイナー部 3DCGアーティストチーム モーションキャプチャースタジオ<em>森本 拓弥</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_10\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_07 -->
+	<div class="modal-data" id="modal_03">
+		<div class="column-movie" data-movie-id="Da-5QuEpoOY"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">13:45 - 14:30</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ゲーム以外でも最高のコンテンツを！<br>ゲーム会社の作る漫画アプリ『サイコミ』の開発と運用
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>45分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>プロダクション/エンジニアリング</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★<span>☆☆</span> 易しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				「最高のコンテンツを作る会社」をビジョンに掲げる Cygames ですが、最高のコンテンツはゲームにとどまりません。ゲーム会社であることを大いに活かしてノンゲームのアプリにも注力しています。本セッションでは、Cygames の漫画アプリ『サイコミ』の開発事例の紹介を通じて、ゲームを作る会社がどのようにノンゲームのアプリを開発しているのかを紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>ノンゲームのアプリ開発に関わっている方、あるいは興味がある方</li>
+				<li>ゲーム開発に関わっている方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>ノンゲームアプリ開発・運用を行うためのノウハウ</li>
+				<li>モバイルゲームの資産をノンゲームアプリに活用するためのノウハウ</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/07_02.jpg">
+					</figure>
+					<div>モバイルアプリ開発 / エンジニアマネージャー<em>安藤 善多</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/07_01.jpg">
+					</figure>
+					<div>漫画事業部 サブマネージャー<em>伊藤 和輝</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_03\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_08 -->
+	<div class="modal-data" id="modal_05">
+		<div class="column-movie" data-movie-id="w22RIez_i14"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">15:30 - 16:30</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				社内報とオウンドメディアの運営で得られた効果<br>～企業カルチャーの浸透～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>60分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>プロダクション</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★<span>☆☆</span> 易しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				近年、様々な企業が社内外への「会社のカルチャーの発信・浸透」を重要視しています。<br>Cygamesでは2014年から「社内報」、2019年からはオウンドメディア『Cygames Magazine』を運営するなど、以前より「Cygamesのカルチャー」を社内外に発信・浸透してきました。本セッションでは、社内報とオウンドメディアに取り組む中で培ってきた運営のノウハウや課題、実例などを説明することで、「会社のカルチャーの発信」の重要性と、社内報/オウンドメディアでより効果的な発信をするために「必要なことは何か」を紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>社内報やオウンドメディアの作成・強化を考えている方</li>
+				<li>社内・社外に会社の文化を根付かせたい・発信したいと考えている方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>社内報やオウンドメディアを通して社内外に会社のカルチャーを伝えるノウハウ</li>
+				<li>会社のことを好きになってもらうための記事作成のポイント</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/08_01.jpg">
+					</figure>
+					<div>社長室 / 社内報編集長<em>家郷 弥翔</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/08_02.jpg">
+					</figure>
+					<div>広報 マネージャー / Cygames Magazine編集長<em>西尾 亮祐</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_05\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_09 -->
+	<div class="modal-data" id="modal_09">
+		<div class="column-movie" data-movie-id="Uic-J6nj8Q4"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">11:35 - 12:40</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				AAAタイトル開発と在宅勤務を支えるゲームエンジンエンジニアとテクニカルアーティストの取り組み
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>65分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>エンジニアリング/プロダクション</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★★ 難しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				COVID-19 の影響により在宅勤務でのゲーム開発を余儀なくされた方も少なくないのではないでしょうか。本セッションではAAAタイトル開発を、在宅勤務でも作業効率を落とすことなく１年以上支えた開発環境の構築にどのように取り組んだのかお話しします。大量のアセットをVPN回線の帯域を圧迫しないように共有するデータフロー、在宅勤務環境下でのゲーム開発者のサポートをどのように行っているか、また、コミュニケーションを円滑に回すためのシステム/ツール導入・開発・サポートやDCCツール周りで在宅勤務になった際のトラブルシュートについて紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>コンシューマの開発環境の構築に興味がある方</li>
+				<li>在宅勤務の環境構築に興味のある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>100人規模のプロジェクトで在宅勤務を1年間続けられた開発環境構築のノウハウ</li>
+				<li>コミュニケーションのパイプライン設計のノウハウ</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/09_01.jpg">
+					</figure>
+					<div>Cyllista Game Engine / ゲームエンジニア<em>足立 和弥</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/09_02.jpg">
+					</figure>
+					<div>デザイナー部 テクニカルアーティストチーム スペシャリスト<em>岸川 貴紀</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_09\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_10 -->
+	<div class="modal-data" id="modal_13">
+		<div class="column-movie" data-movie-id="a4_UnY-kTmQ"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">16:10 - 17:10</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ダイナミックな変更を可能にするCyllista Game Engineのオープンワールド向けプロシージャル背景制作ツールと描画機能
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>60分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>エンジニアリング</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★★ 難しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				レベルの広さ、配置オブジェクト数、密度ともに非常に高いオープンワールドゲームを実現するためには、描画効率と制作効率の両方を追求する必要があります。Cyllista Game Engineでは、広範囲にわたるテレイン編集やフォリッジを中心とした大量オブジェクトの配置にプロシージャルロジックを活用し、この課題を解決します。特にゲーム実行中に配置点群をリアルタイム生成し、直接、描画処理の入力として使用する設計により、高効率な描画、広範囲編集によるツールロジック実行待ち時間の極小化、外部ツールが介入しないリアルタイム反映、を実現しました。オールインワンの設計によって、非破壊ワークフロー、プロシージャル技術とアーティストによる作り込みの両立も実現しています。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>インスタンス描画等の、基礎的な描画機能に対する理解</li>
+				<li>GPUカリングや大量のオブジェクトを高速に描画する技術に対する興味</li>
+				<li>広大な背景制作のためのプロシージャル技術の応用に対する興味</li>
+				<li>プロシージャル技術とクオリティアップのための作りこみを両立する方法</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>オープンワールドゲーム背景の描画と制作のためのテレイン、フォリッジ機能の実例</li>
+				<li>テレイン、フォリッジ機能に対するプロシージャル技術の適用事例</li>
+				<li>多数の配置物の効率の良いカリング、描画やリアルタイム点群配置アルゴリズムの詳細</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/10_01.jpg">
+					</figure>
+					<div>Cyllista Game Engine エンジニア<em>林 秀一</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_13\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_11 -->
+	<div class="modal-data" id="modal_11">
+		<div class="column-movie" data-movie-id="Ks9ppOZWzSw"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">13:50 - 14:40</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				『プリンセスコネクト！Re:Dive』アニメ撮影におけるテクニカルアーティストの役割<br>～最高のアニメRPGを作るための自動化制作事例～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>50分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ/エンジニアリング</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				セルアニメーションの制作は多くの工程があり長い制作期間が必要ですが、最高のアニメーションを作成するために、できる限り制作に取り組む時間を確保する必要があります。特に撮影と呼ばれる工程はアニメ制作の最後に位置し、その自動化を推進することで多くの工数を削減することが可能になります。テクニカルアーティストは撮影前後の工程で、様々な制作支援を行いました。また、撮影の実作業を共にすることで、表面に現れにくい問題にも対処することができました。本講演では、『プリンセスコネクト！Re:Dive』の開発事例を通じてテクニカルアーティストが行った、様々な時間短縮のノウハウについてご紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>セルアニメーションの撮影や制作過程に興味がある方</li>
+				<li>パイプラインを整えたいと思っているアーティストの方</li>
+				<li>ワークフロー改善のポイントを知りたい方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>アニメ制作の中の撮影の自動化について</li>
+				<li>テクニカルアーティストを導入する利点</li>
+				<li>フィードバックを得やすい状況を作る方法</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/11_01.jpg">
+					</figure>
+					<div>デザイナー部 テクニカルアーティストチーム<em>横山 暁</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_11\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_12 -->
+	<div class="modal-data" id="modal_08">
+		<div class="column-movie" data-movie-id="wCPmeKERmCc"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">10:30 - 11:20</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーのサウンドデザイン事例<br>〜短期間で最高を目指す為に取り組んだこと〜
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>50分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>サウンド</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				本講演では『ウマ娘 プリティーダービー』の開発事例を通じ、ハイクオリティな3Dがうみ出す迫力のレースや魅力的なウマ娘を支えるサウンドデザイン手法と技術的なトピックを紹介します。具体的には臨場感あふれる音場再生を実現したリバーブシステム、短期間で高品質な調整を実現した自社開発のラウドネスツールの運用事例などを紹介します。また本開発ではこれまでのモバイルゲーム開発では例を見ないほどの大規模なチーム編成を行い、最高のアウトプットが出せる体制を整えました。そして開発ピークに至る時期にコロナ禍に直面してリモートワークに移行するという変化の中、いかにしてサウンド部が取り組んだかについても紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>サウンド開発者の方</li>
+				<li>サウンド制作だけでなく、チーム作りにも興味のある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>スマートフォンゲームにおける大人数でのサウンド開発</li>
+				<li>3Dレースゲームのサウンド制作に必要なノウハウ</li>
+				<li>リモートでの制作品質を向上させるノウハウ</li>
+				<li>開発期間がない状態で活用できるノウハウ</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/12_01.jpg">
+					</figure>
+					<div>サウンド部 サウンドデザインチーム マネージャー<em>屋敷 貴道</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/12_02.jpg">
+					</figure>
+					<div>サウンド部 サウンドデザインチーム サブマネージャー<em>牧村 亮治</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/12_03.jpg">
+					</figure>
+					<div>サウンド部 サウンドデザインチーム サウンドデザイナー<em>垣内 隆太</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_08\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_13 -->
+	<div class="modal-data" id="modal_04">
+		<div class="column-movie" data-movie-id="k1aM1aFsH8c"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.13 <span>Day1</span></div>
+					<span class="time">14:45 - 15:15</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーのUI設計事例<br>～0を1にするためにUIデザイナーが行った情報から設計へのアプローチ～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>30分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★★<span>☆</span> 普通</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				ゲームの「UI」はゲーム世界とプレイヤーを繋ぐための役割を担っています。プレイヤーにシステムをわかりやすく伝えるためには、情報に一貫性・規則性・優先順位を持たせる必要があり、UIの要となる情報は特に重要だと考えます。『ウマ娘 プリティーダービー』では「ウマ娘個々のステータス」と「レース情報」という「UIの要」となる情報を整理してからUI設計を行ったことで、情報を過不足なく画面に落とし込むことができ、仕様の追加や変更があった場合も柔軟に対応しつつUI制作を進めることができました。本セッションでは『ウマ娘 プリティーダービー』の育成パートの開発を例に、情報から設計を行う際の取り組み方について解説をします。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>UIデザイナー/プランナーの方</li>
+				<li>ゲーム開発のUI制作に携わる、または興味のある方</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>UI制作において、仕様変更などへ柔軟に対応しながら一貫したUI設計思想を保つための方法</li>
+				<li>複雑な仕様をゲーム画面に落とし込むための取り組み方</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/13_01.jpg">
+					</figure>
+					<div>デザイナー部 インタラクションデザイナーチーム<em>土肥 仁</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_04\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+
+	<!-- session_14 -->
+	<div class="modal-data" id="modal_12">
+		<div class="column-movie" data-movie-id="XZ_f8x3owxY"></div>
+		<div class="column-left">
+			<div class="session-header">
+				<div class="schedule">
+					<div class="day">11.14 <span>Day2</span></div>
+					<span class="time">14:55 - 15:55</span>
+				</div>
+			</div>
+
+			<h2 class="session-title">
+				ウマ娘 プリティーダービーのコンテ制作事例<br>～コンテ制作専任チームの誕生とキャラクターを輝かせるコンテ術～
+			</h2>
+
+			<dl class="session-data">
+				<div class="">
+					<dt>講演時間</dt>
+					<dd>60分</dd>
+				</div>
+				<div class="category">
+					<dt>講演カテゴリ</dt>
+					<dd>ビジュアルアーツ</dd>
+				</div>
+				<div class="level">
+					<dt>難易度</dt>
+					<dd>★<span>☆☆</span> 易しい</dd>
+				</div>
+			</dl>
+
+			<p class="session-text">
+				スマートフォンのスペックの中でいかに演出のクオリティを高めるかがこれまで以上に 重要な課題となっています。『ウマ娘 プリティーダービー』では、より高品質な演出を効率的に生み出すため、コンテ制作専任のメンバーが集う「コンテ班」を結成しました。本セッションではコンテ班が生まれた経緯、及び開発チーム内での役割について開発事例紹介を交えながら解説します。また、多様な経歴を持つ人材が活躍できるコンテ班ならではの取り組みについても紹介します。
+			</p>
+
+			<h3 class="title-02"><span>特にこんな人におすすめ</span></h3>
+			<ul class="knowledge-list">
+				<li>『ウマ娘』の演出が作られる経緯について興味のある方。</li>
+				<li>ゲーム2Dデザイナーや、アニメ演出経験者が3Dゲームでどう活躍しているかを知りたい方。</li>
+			</ul>
+
+			<h3 class="title-03"><span>取得できる知識</span></h3>
+			<ul class="knowledge-list">
+				<li>3Dが主体のゲームにおけるコンテの役割とその重要性。</li>
+				<li>コンテ専門のチームを結成した目的と、チームで運用していくことの具体的なメリット。</li>
+				<li>ゲーム制作のクオリティを上げるためにコンテをどう活用してきたかの具体的事例。</li>
+			</ul>
+		</div>
+
+		<div class="column-right">
+			<h3 class="title-01"><span>出演者について</span></h3>
+			<ul class="panelist-list">
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/14_01.jpg">
+					</figure>
+					<div>デザイナー部 インタラクションデザイナーチーム<em>鈴木 雄一郎</em></div>
+				</li>
+				<li>
+					<figure>
+						<img src="./assets/images/common/photo/14_02.jpg">
+					</figure>
+					<div>デザイナー部 インタラクションデザイナーチーム<em>熊本 健士</em></div>
+				</li>
+			</ul>
+
+			<div class="share">
+				<em>#cygamestech2021</em>
+				<a href="https://twitter.com/intent/tweet?text=" onclick="window.open(this.href + encodeURIComponent('https://techcon.cygames.jp/2021/#session_12\n#cygamestech2021'), 'tweetwindow', 'width=550, height=450,personalbar=0,toolbar=0,scrollbars=1,resizable=1'); return false;" class="btn-tweet">ツイートする</a>
+			</div>
+
+		</div>
+	</div>
+
+</body>
+</html>

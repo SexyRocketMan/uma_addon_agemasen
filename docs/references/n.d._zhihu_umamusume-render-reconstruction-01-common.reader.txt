@@ -1,0 +1,158 @@
+TEXT OBTAINED THROUGH A READER PROXY, NOT FROM AN ORDINARY FETCH.
+Direct GET of https://zhuanlan.zhihu.com/p/659394938 returned HTTP 403 (650-byte body,
+archived beside this file as *.http403.html). The text below was retrieved through
+https://r.jina.ai/ on 2026-11-18.
+
+Title: 【01】赛马娘角色渲染还原--通用部分
+
+URL Source: https://zhuanlan.zhihu.com/p/659394938
+
+Markdown Content:
+## 总目录
+
+未完待续
+
+## 完整效果
+
+![Image 1](https://picx.zhimg.com/v2-f46f3960e09cef8b2f81ad7ae2a12bbd_1440w.jpg)
+
+![Image 2: 动图封面](https://pic4.zhimg.com/v2-14dd784ab5af8d67f1d66a0b8d68d67b_b.jpg)
+
+## 还原镜头和打光
+
+在截帧数据的CBV中可以查看各种uniform变量的值
+
+通过unity_ObjectToWorld，可以获得模型的位置、旋转和缩放
+
+通过_WorldSpaceLightPos0，可以获得光源的位置（赛马娘主界面使用了自定义的光源方向，此处可以忽略）
+
+通过_LightColor0，可以获得光源的颜色
+
+通过_WorldSpaceCameraPos，可以获得相机的位置（可以忽略）
+
+通过unity_MatrixV，可以获得相机的旋转和位置
+
+通过unity_MatrixVP和unity_MatrixV计算获得unity_MatrixP
+
+通过unity_MatrixP，可以获得fov、aspect（width/height，此处是9:16）、zNear、zFar
+
+具体计算方式如下：
+
+```
+using UnityEngine;
+
+public class TRSCalculator : MonoBehaviour
+{
+    public Matrix4x4 M;
+    public Matrix4x4 V;
+    public Matrix4x4 VP;
+
+    void OnValidate()
+    {
+        //M
+        transform.rotation = M.GetR();
+        transform.position = M.GetT();
+        //transform.localScale = M.GetS();
+
+        //V
+        Camera camera = Camera.main;
+        Matrix4x4 cameraTRS = (Matrix4x4.Scale(new Vector3(1.0f, 1.0f, -1.0f)) * V).inverse;
+        camera.transform.rotation = cameraTRS.GetR();
+        camera.transform.position = cameraTRS.GetT();
+
+        //P
+        Matrix4x4 P = VP * Matrix4x4.Inverse(V);
+        float cotangent = P[1, 1];
+        float fov = Mathf.Rad2Deg * Mathf.Atan(1.0f / cotangent) * 2;
+        float zNear = P[2, 3] / (P[2, 2] - 1);
+        float zFar = P[2, 3] / (P[2, 2] + 1);
+        float aspect = cotangent / P[0, 0];
+
+        camera.fieldOfView = fov;
+        camera.nearClipPlane = zNear;
+        camera.farClipPlane = zFar;
+    }
+}
+
+public static class MathfEx
+{
+    public static Vector3 GetT(this Matrix4x4 trs)
+    {
+        return trs.GetColumn(3);
+    }
+
+    public static Quaternion GetR(this Matrix4x4 trs)
+    {
+        return Quaternion.LookRotation(trs.GetColumn(2), trs.GetColumn(1));
+    }
+
+    public static Vector3 GetS(this Matrix4x4 trs)
+    {
+        return new Vector3(trs.GetColumn(0).magnitude, trs.GetColumn(1).magnitude, trs.GetColumn(2).magnitude);
+    }
+}
+```
+
+tips：注意每个SubMesh的M[矩阵](https://zhida.zhihu.com/search?content_id=234660632&content_type=Article&match_order=1&q=%E7%9F%A9%E9%98%B5&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MjMsInEiOiLnn6npmLUiLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ2NjA2MzIsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.3vhm9Gd4YBGWDu9mtiK2jNUmzsscTQDhnruyUCMH2J0&zhida_source=entity)可能是不同的
+
+M和V矩阵很容易理解，P矩阵这里 _P[2,2] = (zNear + zFar) / (zNear - zFar); P[2,3] = 2 * zNear * zFar / (zNear - zFar)_
+
+## 还原资产
+
+### 模型
+
+使用IGPA截帧获取模型
+
+![Image 3](https://pic4.zhimg.com/v2-dfc8964b3b6a7c5be6e69e5e16b909e1_1440w.jpg)
+
+导出模型
+
+![Image 4](https://pic4.zhimg.com/v2-128ea269a19deaad7ad4d160a7545b4f_1440w.jpg)
+
+处理前的模型
+
+这里获取的模型法线是不对的，且没有uv和顶点色信息。需要在IGPA中导出正确的法线、切线（如果有，在描边所在的pass）、uv（可能有多套）、顶点色信息，之后使用Houdini将这些信息写入模型并删除未连接的点。
+
+tips：解包获取模型也可以，不过找对应的模型可能会比较麻烦
+
+![Image 5](https://pic4.zhimg.com/v2-dd4fb9ad8f27ef5001d4283da5545f0f_1440w.jpg)
+
+导出数据
+
+![Image 6](https://pic2.zhimg.com/v2-2d2452ded4072bfc371fe019cd60d243_1440w.jpg)
+
+顶点色
+
+![Image 7](https://pic3.zhimg.com/v2-7b687345597000be1244b4fb6901bd94_1440w.jpg)
+
+法线（左）和UV（右）
+
+### 贴图
+
+IGPA截帧直接导出或使用[renderdoc](https://zhida.zhihu.com/search?content_id=234660632&content_type=Article&match_order=1&q=renderdoc&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MjMsInEiOiJyZW5kZXJkb2MiLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ2NjA2MzIsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.N-QeKw8h6d0Y5KrgQf5BAfIk7HU-Dt8LXKcOk6Vlbh8&zhida_source=entity)截帧获取贴图（2023.2版IGPA有bug，不能导出贴图；2023.3修复了）
+
+### 导入Unity
+
+模型导入时默认会勾选单位转换，需要将scale * 100，或取消勾选单位转换
+
+且提取到的模型是翻转后的，需要将scaleX * -1
+
+本例中最终scale为(-100,100,100)
+
+![Image 8](https://pica.zhimg.com/v2-8dac90195d8ce11ee9b1d82e648d0294_1440w.jpg)
+
+单位转换
+
+需要注意如果模型有自定义的切线信息，需要将Tangents设为Import
+
+![Image 9](https://pic3.zhimg.com/v2-d86eb2b87b9cdeeaad68572de70047d8_1440w.jpg)
+
+切线
+
+贴图导入后保持默认设置即可
+
+## 下一篇
+
+## References:
+
+[明月橙：IGPA截帧工具使用与模型/shader提取的记录](https://zhuanlan.zhihu.com/p/466808128?utm_id=0)

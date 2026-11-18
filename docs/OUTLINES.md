@@ -73,11 +73,24 @@ probing the UV channels came back empty. Every layer of the stack confirms the s
 
 * the shader: the `Outline` pass reads `TANGENT0` where the `Toon` pass reads `NORMAL0`;
 * the mesh: that channel is a normal set, not a tangent (the dot products above);
-* Cygames: the 2021 talk says the base model keeps the shading normals and the outline model's *adjusted* normals are
-  transferred into the base model's UV set - and Cygames' own Unite Tokyo 2018 deck explains why the UV set is only the
-  authoring carrier: **UVs are not skinned**, so the second set is moved into `tangent` at FBX import;
+* **Cygames - and the two games this rests on, which are not the same game.** The 2021 Umamusume talk (Cygames Tech
+  Conference, 「ウマ娘 プリティーダービー 3DCGキャラクター事例」) says the base model keeps the shading normals and the
+  outline model's *adjusted* normals are moved into the base model's **UV set**; no 2021 account in any language says
+  `tangent` (`UVset` appears once in each of the three; `tangent` zero times). The step that ends in the tangent channel
+  is documented by Cygames in detail, but in the **Unite Tokyo 2018 deck, which is about an earlier title**: UVs are not
+  skinned so a UV channel cannot carry a normal at runtime, the tangent *is* skinned so it can, so the normal is
+  authored into UV2/UV3 of a companion FBX and moved into `tangent` at import. "Umamusume carries its outline normals
+  in the tangent channel" is therefore an **inference** - and what actually settles it for us is the measurement above,
+  on the shipped mesh, not the talk;
 * the rendering stack: PMX predates tangents, so a pipeline that has to hand a character to Blender needs somewhere to
   put them - a spare UV channel is the only place a pmx has.
+
+The sourcing behind that is archived rather than remembered: `docs/CYGAMES_OUTLINE_SOURCES.md` says what each source
+states, which part of the claim it supports, and which parts are inference, while `docs/references/` holds byte-exact
+copies with hashes in its `manifest.json` so a future session can check it offline. It also records the negatives
+honestly - there is **no public deck for the 2021 talk** (a checked negative), and the only statement that Umamusume's
+own assets carry the set in `tangent` comes from community reverse engineering - which is why the measurement above
+matters more than the citation.
 
 ### What the two sets look like, now that they can be looked at
 

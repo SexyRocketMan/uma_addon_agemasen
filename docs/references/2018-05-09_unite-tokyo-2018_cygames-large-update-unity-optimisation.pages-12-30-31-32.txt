@@ -1,0 +1,76 @@
+VERBATIM MACHINE EXTRACTION, pages 12, 30, 31 and 32 of
+2018-05-09_unite-tokyo-2018_cygames-large-update-unity-optimisation.pdf
+
+Produced with pypdf (Python 3.14, pypdf 6.19.0) from the archived PDF itself, so these
+lines are reproducible offline from the sibling file. The deck is PowerPoint-exported and
+its text objects extract cleanly. One caveat for anyone searching these lines: the PDF
+stores several kanji as Kangxi-radical code points rather than as ordinary ideographs. In
+these four pages that affects '⽤' in 'アウトライン⽤' (U+2F64, not U+7528), '⾏' in '⾏う'
+(U+2F8F, not U+884C) and '⼆' in '⼆重化' (U+2F06, not U+4E8C), so a plain substring search
+for the ordinary forms will miss them. Normalise with unicodedata.normalize('NFKC', ...)
+before matching. Page numbers below are the deck's own footers.
+
+===== PAGE 12 =====
+12/79
+3Dグラフィックスの⾼品質化で⾏ったこと
+• イメージエフェクトのクオリティアップ
+• プロジェクションシャドウ
+• ミラー
+• ライトシャフト、その他多数
+• キャラクターのクオリティアップ
+• シェーダーの拡張（リム、スペキュラ、環境マップ
+• キャラのスペック向上（1500tri程度）
+• キャラの法線データを⼆重化
+• 専⽤アセットバンドルの構築
+• 画⾯解像度
+• フレームバッファの⾼解像度切り替え
+• MSAAの導⼊
+• ETC2フォーマットの導⼊
+• OpenGLES 3.0への対応
+• Unityのバージョンアップ
+
+===== PAGE 30 =====
+30/79
+正しいライティングを⾏うための課題
+• 正しい法線情報を保持する必要がある。
+• 標準版まではライティングしておらず法線情報を持っていない。
+正確には、アウトライン⽤に調整された法線を保持している
+• リムや環境マップ計算には、正しい法線情報が必要となるが、
+Unityのメッシュデータは２つ以上の法線情報を保持できないた
+め、ライティング時に問題となる
+アウトライン幅等の調整をメッシュの法線で
+⾏っているため、正しい法線情報が⽋落している
+
+===== PAGE 31 =====
+31/79
+正しいライティングを⾏うための課題
+• Unityはスキニング結果が頂点シェーダーに渡ってくるため、
+UV2に法線を⼊れてもスキニングされた法線を算出できない
+• tangentに法線を持たせればスキニングの問題は解決するが、
+法線を埋め込む⽅法が⾒当たらない。MayaからのFBX出⼒時に
+tangentへアクセスできない
+Vertex
+Normal
+Tangent
+UV0
+頂点シェーダー
+スキニング
+される
+スキニング
+されない
+
+===== PAGE 32 =====
+32/79
+• AssetImport時に処理すれば解決できる
+• UV2とUV3に法線情報を⼊れたFBXを別途⽤意し、UnityのFBX
+インポート時にUV2とUV3をtangentへ移動させる
+対になる２つのFBXを
+AssetImport時に処理し、
+tangentに法線を⼊れる
+２つの法線情報を保持させる⽅法
+従来のFBX
+正しいNormalを
+保持したFBX
+スキニング処理された
+２つの法線を持つ
+Meshとなる

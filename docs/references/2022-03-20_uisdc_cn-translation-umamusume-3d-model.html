@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<!--[if lt IE 9]>      <html class="no-js oldie" lang="zh-CN"> <![endif]-->
+<!--[if IE 9]>      <html class="no-js ie9" lang="zh-CN"> <![endif]-->
+<!--[if gt IE 9]><!-->
+<html lang="zh-CN" class="no-js"> <!--<![endif]-->
+
+<head>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+	<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+	<meta http-equiv="Expires" content="-1">
+	<meta http-equiv="Pragma" content="no-cache">
+	<meta http-equiv="Cache-control" content="no-cache">
+	<meta http-equiv="Cache" content="no-cache">
+	<meta name="renderer" content="webkit">
+	<meta name="format-detection" content="telephone=no">
+	<meta name="apple-mobile-web-app-capable" content="yes" />
+	<meta name="mobile-web-app-capable" content="yes">
+	<link rel="shortcut icon" href="https://www.uisdc.com/favicon-32x32.ico" type="image/x-icon" />
+	<meta itemprop="image" content="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220320-9.jpg"><meta itemprop="thumbnailUrl" content="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220320-9.jpg">	<meta name='robots' content='max-image-preview:large' />
+<link rel="canonical" href="https://www.uisdc.com/pretty-derby-3d" />
+<title>去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？ - 优设网 - 学AI设计上优设</title>
+<meta content="%post-new-excerpt%" name="description" />
+<meta content="3D 建模,3D 游戏,产品设计,手游设计,角色建模,赛马娘,优设,优设网,设计文章" name="Keywords" />
+
+<meta property="og:title" content="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？">
+<meta property="og:url" content="https://www.uisdc.com/pretty-derby-3d">
+<meta property="og:description" content="对绝大多数玩家而言，这款游戏最让人眼前一亮的，莫过于角色散发出来的魅力。而市面上，角色 3D 建模水平越攀越高，光是达到技术水准，很难直接给人以如此强烈的印象。《赛马娘》角色 3D 建模要达成的核心目的是什么，具体又用到什么样的手法？">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="优设网UISDC">
+<meta property="og:image" content="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220320-9.jpg">
+<meta property="og:image:secure_url" content="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220320-9.jpg">
+<meta property="og:image:alt" content="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？">
+<meta property="og:article:published_time" content="2022-03-20 01:45:57">
+<meta property="og:article:author" content="优设网发布">
+<meta content="优设网 - 学AI设计上优设" name="Author" />
+<meta content="优设网 - 学AI设计上优设版权所有" name="Copyright" />
+<link rel="apple-touch-icon-precomposed" href="https://image.uisdc.com/wp-content/uploads/icons/uisdc-ico-apple120-2023.jpg" />
+<link rel="apple-touch-icon" sizes="76x76" href="https://image.uisdc.com/wp-content/uploads/icons/uisdc-ico-apple76-2023.jpg" />
+<link rel="apple-touch-icon" sizes="120x120" href="https://image.uisdc.com/wp-content/uploads/icons/uisdc-ico-apple120-2023.jpg" />
+<link rel="apple-touch-icon" sizes="152x152" href="https://image.uisdc.com/wp-content/uploads/icons/uisdc-ico-apple152-2023.jpg" />
+<link rel="apple-touch-icon" sizes="180x180" href="https://image.uisdc.com/wp-content/uploads/icons/uisdc-ico-apple180-2023.jpg" />
+	<meta name="rights" content="本网站所有数据及文档均受《著作权法》及相关法律法规保护，任何组织及个人不得侵权，违者我司将依法追究侵权责任，情节严重者将报警处理，特此声明。 优设网法律顾问：刘杰律师">
+	<link rel="stylesheet" href="https://assets.uisdc.com/assets/fontello/css/fontello.css?v=4.6.33" type="text/css" media="all" />	<link rel="stylesheet" href="https://assets.uisdc.com/assets/2021/css/prism.css?v=4.6.33" type="text/css" media="all" /><link rel="stylesheet" href="https://assets.uisdc.com/assets/2021/css/jquery.crop.css?v=4.6.33" type="text/css" media="all" /><link rel="stylesheet" href="https://assets.uisdc.com/assets/2021/css/uisdc.css?v=4.6.33" type="text/css" media="all" /><link rel="stylesheet" href="https://assets.uisdc.com/assets/2021/css/styles.css?v=4.6.33" type="text/css" media="all" />	<script type="text/javascript">
+		var userAgent = navigator.userAgent; //取得浏览器的userAgent字符串
+		var isBot = userAgent.search(/Alexabot|ia_archiver|bot|spider|Slurp/i) > -1;
+		var isIE = userAgent.indexOf("compatible") > -1 && userAgent.indexOf("MSIE") > -1; //判断是否IE<11浏览器
+		var isOldIE = isIE && userAgent.search(/msie\s?(9|10)\./i) < 0; //低于IE9
+		var isIE11 = userAgent.indexOf('Trident') > -1 && userAgent.indexOf("rv:11.0") > -1;
+		if (isOldIE && !isBot) {
+			location.href = "https://www.uisdc.com/ie8/?re=https%3A%2F%2Fwww.uisdc.com%2Fpretty-derby-3d";
+		}
+		if (isIE) {
+			document.write('<link rel="stylesheet" href="https://assets.uisdc.com/assets/2021/css/ie.css?v=4.6.33" type="text/css" media="all" />');
+		}
+	</script>
+			<script src="https://sugar.uisdc.com/tj.js?v=1.0.1" defer> </script>
+		<script src="https://www.uisdc.com/wp-content/themes/U/ui/2021/js/sugar.js?v=4.6.33" defer></script>
+
+		<script>
+		const page_options = {
+			default_avatar: 'https://image.uisdc.com/wp-content/uploads/2018/06/avatar-uisdc-chat.png',
+		};
+		page_options.contact={ewm:"https://image.uisdc.com/wp-content/uploads/2025/10/minngyu-ewm-new-2.webp",qq:"2650232288",wechat:"uisdc5687",avatar:"https://image.uisdc.com/wp-content/uploads/2025/10/mingyu-avatar.webp"};		window.page_options = page_options;
+	</script>
+</head>
+
+<body class="post-template-default single single-post postid-451986 single-format-standard"><div class="header-show picHD">
+        <div class="sth "><div class="spark_rm"><div class="picHD show-item kind" style="background-color:#91b8fb"><a href="https://www.uisdc.com/procenter" target="_blank"><img src="https://image.uisdc.com/wp-content/uploads/2025/03/20250305-uisdcbanner-pro-top.jpg" class="kind"></a></div></div></div></div><div class="header ">
+    <div class="container clearfix">
+        <h2 class="logo"><span class="h-navi modal-open" data-modal-id="modal_menu"> 菜单 <i class="ico-navi"></i> </span><a href="https://www.uisdc.com" class="a_glass"> <i class="logo-icon thumb"><svg viewBox="0 0 87 54">
+    <title>优设网uisdc.com</title>
+    <g>
+        <path d="M49.531292,51.2068966 C50.3146078,51.2068966 50.9478261,51.8299706 50.9478261,52.6034483 C50.9478261,53.3719885 50.3146078,54 49.531292,54 C48.7507851,54 48.1173913,53.3719885 48.1173913,52.6034483 C48.1173913,51.8299707 48.7507851,51.2068966 49.531292,51.2068966 Z M37.7391305,40.0344828 L37.7391305,53.7779805 L34.9293927,53.7779805 L34.9293927,52.503007 L34.8924911,52.503007 C34.2603502,53.5096728 33.3269797,54 32.0887698,54 C30.9504349,54 30.0345126,53.5971288 29.3478215,52.7852421 C28.65371,51.9631146 28.3043478,50.8110301 28.3043478,49.348446 C28.3043478,47.8111044 28.6872022,46.579142 29.4503037,45.6566552 C30.2134052,44.7317105 31.2113535,44.2704671 32.446154,44.2704671 C33.4100084,44.2704671 34.3183098,44.7231083 34.9293927,45.3129756 L34.9293927,45.3129756 L34.9293927,40.0344828 L37.7391305,40.0344828 Z M44.6085681,44.6896552 C45.6404257,44.6896552 46.616053,45.0267664 47.1739131,45.4828465 L47.1739131,45.4828465 L46.2035031,47.3969325 C44.686054,46.5412188 43.5166154,47.0212103 43.07025,47.4806223 C42.6188606,47.9325865 42.3761615,48.5534983 42.35993,49.3453176 C42.35993,50.1418408 42.5668813,50.7619686 43.011894,51.2125608 C43.4518827,51.6825565 44.0617222,51.9001108 44.8495281,51.9001108 C45.5418776,51.9001108 45.989982,51.5586878 46.1258239,51.1533703 L46.1258239,51.1533703 L46.9605852,53.2995143 C46.4073626,53.7548104 45.4949223,54 44.4611322,54 C42.9697694,54 41.7808144,53.5644994 40.9056677,52.697418 C40.0612449,51.8720836 39.6423185,50.7539328 39.6260869,49.3453176 C39.6859888,47.9441502 40.1470399,46.8209035 41.0107858,45.9932171 C41.9133714,45.1308396 43.1137271,44.6896552 44.6085681,44.6896552 Z M66.0410313,44.6896552 C67.5192353,44.6896552 68.6679707,45.1008988 69.5103376,45.9382906 C70.3460484,46.7597974 70.7608696,47.8713515 70.7608696,49.2307893 C70.7608696,50.7075012 70.3266679,51.8729858 69.4694232,52.7315574 C68.6288182,53.5671842 67.4865429,53.9778395 66.0410313,54 C64.6006094,53.9778395 63.4565723,53.5671842 62.6157715,52.7315574 C61.7587225,51.8729858 61.326087,50.7075012 61.326087,49.2307893 C61.326087,47.8713515 61.7389505,46.7597974 62.5748571,45.9382906 C63.4156579,45.1008988 64.5661552,44.6896552 66.0410313,44.6896552 Z M77.1097485,44.6899444 L77.1816643,44.6914778 C78.3560347,44.7307814 79.4237154,45.2555638 79.8872155,46.3861422 C80.5699889,45.2555638 81.6209688,44.6914778 82.9419143,44.6914778 C84.879419,44.6914778 85.8565218,45.9052754 85.8565218,48.3469076 L85.8565218,48.3469076 L85.8565218,54 L83.1112814,54 L83.1112814,48.8151411 C83.1112814,47.5024831 82.4206487,46.8427451 81.6803061,46.8427451 C81.234686,46.8427451 80.1571811,47.0962128 80.1571811,48.9194158 L80.1571811,48.9194158 L80.1571811,54 L77.4003483,54 L77.4003483,48.7648085 C77.4003483,47.4782192 76.7556923,46.8427451 76.0039538,46.8427451 C75.5300403,46.8427451 74.4480164,47.0005608 74.4480164,48.9539067 L74.4480164,48.9539067 L74.4480164,54 L71.7043478,54 L71.7043478,44.9138637 L74.4480164,44.9138637 L74.4480164,45.8792068 C75.2752038,44.7157417 76.7242553,44.6774408 77.1816643,44.6914778 L77.1097485,44.6899444 Z M19.8586921,47.5392273 C19.8586921,44.2376945 24.9136899,44.1889062 26.9938107,45.46379 L26.9938107,45.46379 L26.2332144,47.2546291 C24.8202496,46.2256226 23.2799829,46.4068362 22.912222,47.0099133 C22.5129571,47.6735886 23.464935,48.1461765 24.4336291,48.5480989 C25.1792236,48.8528319 25.957608,49.1792486 26.568614,49.6589999 C27.1931217,50.1492058 27.4299375,50.7093028 27.3437837,51.3582642 C27.1644038,52.6987798 25.9704668,53.714234 24.563717,53.9266178 C23.5849501,54.0731762 21.4186756,54.0731762 19.8130435,53.2230601 L19.8130435,53.2230601 L20.8473175,51.2815969 C21.7982237,52.2515541 23.7512569,52.4410926 24.2686082,51.8575695 C24.9567668,51.0788933 23.5635188,50.5762967 22.9589422,50.3617832 C21.3790277,49.7958781 19.8586921,49.0067473 19.8586921,47.5392273 Z M17.926087,45.6206897 L17.926087,54 L15.0956522,54 L15.0956522,45.6206897 L17.926087,45.6206897 Z M7.42456147,44.6896552 L7.42456147,49.9996818 C7.42456147,51.2936592 8.12771248,51.8162115 8.89695349,51.8162115 C9.06479494,51.8162115 10.5096656,51.7266657 10.5096656,49.9817323 L10.5096656,49.9817323 L10.5096656,44.6896552 L13.2086957,44.6896552 L13.2086957,53.8277655 L10.5096656,53.8277655 L10.5096656,52.4375868 C9.83558644,53.5121366 8.89695349,54 7.78311422,54 C6.06477439,54 4.71739131,52.516847 4.71739131,50.6166202 L4.71739131,50.6166202 L4.71739131,44.6896552 L7.42456147,44.6896552 Z M57.8180911,44.6896552 C58.8520929,44.6896552 59.8292729,45.0267664 60.3826087,45.4828465 L60.3826087,45.4828465 L59.4135462,47.3969325 C57.9023575,46.5412188 56.7292004,47.0212103 56.279458,47.4806223 C55.827976,47.9325865 55.5902523,48.5534983 55.5691857,49.3453176 C55.5691857,50.1418408 55.7777255,50.7619686 56.2245688,51.2125608 C56.6644545,51.6825565 57.2746121,51.9001108 58.06084,51.9001108 C58.7548773,51.9001108 59.2030737,51.5586878 59.3358511,51.1533703 L59.3358511,51.1533703 L60.1723295,53.2995143 C59.6172541,53.7548104 58.7081057,54 57.6725578,54 C56.1791501,54 54.9914977,53.5644994 54.1146255,52.697418 C53.2748615,51.8720836 52.8508241,50.7539328 52.8347826,49.3453176 C52.8962429,47.9441502 53.3573884,46.8209035 54.2180256,45.9932171 C55.1242751,45.1308396 56.3262296,44.6896552 57.8180911,44.6896552 Z M66.0410313,46.7968622 C64.7546746,46.8221605 64.1070917,47.6438634 64.1070917,49.2792286 C64.1070917,51.0210819 64.7611349,51.8984801 66.0410313,51.9090701 C67.3258217,51.8984801 67.9782988,51.0210819 67.9782988,49.2792286 C67.9782988,47.6438634 67.3340438,46.8221605 66.0410313,46.7968622 Z M33.1296363,46.4675179 C32.5067208,46.4675179 32.0265986,46.7139103 31.6806458,47.2128397 C31.3288771,47.7117691 31.1543967,48.3985139 31.1543967,49.2624237 C31.1543967,50.0761538 31.3164429,50.7010444 31.6571813,51.1461075 C31.9947108,51.5891223 32.4630004,51.8140092 33.0666629,51.8140092 C33.6290115,51.8140092 34.9907617,51.254045 34.9907617,49.2624237 L34.9907617,49.2624237 L34.9907617,48.5629804 C34.9907617,46.7720778 33.6861689,46.4675179 33.1296363,46.4675179 Z M16.413023,41 C17.197041,41 17.8304348,41.6299367 17.8304348,42.4153849 C17.8304348,43.1975612 17.197041,43.83 16.413023,43.83 C15.6333938,43.83 15,43.1975612 15,42.4153849 C15,41.6299367 15.6333938,41 16.413023,41 Z M15.0956522,2.00373051e-12 C14.8988475,1.25762994 14.0994904,4.90268159 11.141451,8.57455381 L11.141451,8.57455381 L10.2618994,9.6644084 L13.1122833,9.6644084 L13.1122833,36.3103448 L6.64598724,36.3103448 L6.64598724,12.6487345 L5.62753814,13.2125536 C5.16527609,13.46823 4.74539965,13.6863183 4.33985076,13.8762158 L4.33985076,13.8762158 L0,8.02796247 C0.887909306,7.86566869 2.08843751,7.47804302 3.39522828,6.56692694 C6.59703482,3.89877027 7.62404063,1.2306136 7.9404404,2.00373051e-12 L7.9404404,2.00373051e-12 L15.0956522,2.00373051e-12 Z M58.4956522,8.37931034 L58.4956522,13.6491128 L56.1632617,13.6491128 L56.1632617,28.8211504 L58.4956522,28.231947 L58.4956522,33.4524034 L47.1739131,36.3103448 L47.1739131,31.0873326 L49.5024001,30.4991122 L49.5024001,13.6491128 L47.1739131,13.6491128 L47.1739131,8.37931034 L58.4956522,8.37931034 Z M37.934512,13.9655172 L37.934512,31.1374261 L39.203648,31.1374261 C40.039972,31.1374261 41.6845001,30.5769923 42.4565218,29.7733847 L42.4565218,29.7733847 L42.4565218,36.3103448 L34.5268798,36.3103448 C33.6164213,36.3103448 32.7694785,35.9606357 32.1333374,35.3243568 C31.4946398,34.686123 31.1347827,33.8359917 31.1347827,32.9350363 L31.1347827,32.9350363 L31.1347827,13.9655172 L37.934512,13.9655172 Z M83.9488985,16.7586207 C83.9488985,18.560602 82.6020483,24.7809047 77.8927463,29.7310684 C79.3676594,30.3429241 80.9225126,30.7631427 82.4940696,30.9425308 C82.6937208,30.9591262 82.8884007,30.9658434 83.0814897,30.9658434 C84.1336354,30.9658434 85.1541632,30.7672916 85.8565218,30.5479955 L85.8565218,30.5479955 L84.0290373,36.3103448 C79.3843633,36.3103448 75.6484601,35.2849876 72.6570729,33.7021048 C69.6589246,35.290717 65.9184477,36.3103448 61.2654218,36.3103448 L61.2654218,36.3103448 L59.4391304,30.5479955 C60.140097,30.7672916 61.1624145,30.9658434 62.2127706,30.9658434 C62.4056607,30.9658434 62.6005394,30.9591262 62.8001906,30.9425308 C68.4536598,30.2941258 73.9072791,26.6184475 75.8799282,21.5995315 L75.8799282,21.5995315 L61.6364866,21.5995315 L61.6364866,16.7586207 L83.9488985,16.7586207 Z M29.1231543,2.00373051e-12 L28.1741524,5.21537015 L34.9555169,5.21537015 L34.9555169,2.00373051e-12 L41.5130435,2.00373051e-12 L41.5130435,10.4691318 L27.2239713,10.4691318 L22.5326121,36.3103448 L15.2864744,36.3103448 L19.989232,10.4691318 L15.0956522,10.4691318 L15.0956522,5.21537015 L20.9510077,5.21537015 L21.8968653,2.00373051e-12 L29.1231543,2.00373051e-12 Z M83.4568787,0 L83.4568787,9.70837338 C83.4568787,9.70837338 85.3099331,9.73108598 86.8,8.65291706 L86.8,8.65291706 L86.8,14.4186166 L80.6756527,14.4186166 C79.7830831,14.4186166 78.9489474,14.0701626 78.3156544,13.4330452 C77.6854573,12.7976748 77.3371752,11.9582794 77.3371752,11.064529 L77.3371752,11.064529 L77.3371752,4.62890491 L70.1664336,4.62890491 L70.1453432,5.92177581 C70.0838134,7.22435295 69.6691641,11.0425929 64.8518421,14.8965517 L64.8518421,14.8965517 L60.3826087,10.1568016 C63.2692869,9.29391702 63.9915853,6.53210406 63.9915853,4.73955602 L63.9915853,4.73955602 L63.9915853,0 L83.4568787,0 Z M58.4956522,1.25455202e-12 L58.4956522,4.65517241 L47.1739131,4.65517241 L47.1739131,1.25455202e-12 L58.4956522,1.25455202e-12 Z" id="优设网uisdc.com"></path>
+    </g>
+</svg></i> <span class="site-title">优设网 - 学AI设计上优设</span> </a></h2>
+<div class="site-menu"><ul id="primary_menu" class="menu-primary"><li id="menu-item-31935" class="item-0 "><a href="https://www.uisdc.com" class="link-0"><span>首页</span></a></li>
+<li id="menu-item-250995" class="item-0 current-menu-item"><a href="https://www.uisdc.com/archives" class="link-0" data-component="dropdown"  data-target="allposts_dropdown" ><span>设计文章</span></a></li>
+<li id="menu-item-341988" class="item-0 "><a href="https://www.uisdc.com/group" class="link-0" data-component="dropdown"  data-target="hotcats_dropdown" ><span>热门频道 <i class="hot-icon"></i></span></a></li>
+<li id="menu-item-249823" class="item-0 "><a target="_blank" href="https://hao.uisdc.com" class="link-0" data-component="dropdown"  data-target="hao_dropdown" ><span>设计导航</span></a></li>
+<li id="menu-item-279636" class="item-0 "><a target="_blank" href="https://pro.uisdc.com/" class="link-0" data-component="dropdown"  data-target="xue_dropdown" ><span><span style="color:#ff6000">AI课程</span></a></li>
+<li id="menu-item-279639" class="item-0 "><a target="_blank" href="https://aixzd.com/" class="link-0"><span>AI星踪岛 <i class="hot-icon"></i></span></a></li>
+<li id="menu-item-279640" class="item-0 has-children"><a target="_blank" href="https://www.uisdc.com/about" class="link-0"><span>联系优设</span></a>
+<ul class="sub-nav nav-1">
+	<li id="menu-item-536187" class="item-1 "><a href="https://www.uisdc.com/about" class="link-1"><span><i class="icon-about"></i> 关于我们</span></a></li>
+	<li id="menu-item-279642" class="item-1 "><a target="_blank" href="https://www.uisdc.com/contribution" class="link-1"><span><i class="icon-Contribute"></i> 文章投稿</span></a></li>
+	<li id="menu-item-509532" class="item-1 "><a href="https://www.uisdc.com/members" class="link-1"><span><i class="icon-svg-8"></i> 铁粉权益</span></a></li>
+	<li id="menu-item-516535" class="item-1 "><a href="https://www.uisdc.com/font-empower" class="link-1"><span><i class="icon-nav-icon-10"></i> 字体授权</span></a></li>
+	<li id="menu-item-279643" class="item-1 "><a target="_blank" href="https://wpa.qq.com/msgrd?v=3&amp;uin=2650232288&amp;site=qq&amp;menu=yes" class="link-1"><span><i class="icon-comme"></i> 意见反馈</span></a></li>
+	<li id="menu-item-536185" class="item-1 "><a href="https://www.uisdc.com/about" class="link-1"><span><i class="icon-Business"></i> 广告商务</span></a></li>
+</ul></li>
+</ul></div>        <div class="header-right">
+            <div class="header-tougao">
+                                <span class="ht-item ht-tougao">
+                    <a href="https://www.uisdc.com/contribution?type=post" target="_blank" class="ht-a"><i class="ico icon-001"></i> <i class="sub-txt">投稿</i></a>
+                    <div class="tougao-dropdown">
+                        <ul>
+                            <li> <a href="https://www.uisdc.com/contribution"><i class="icon-nav-font-4"></i> 我要投稿</a> </li>
+                            <li> <a href="https://www.uisdc.com/tougao-history"><i class="icon-process-3"></i> 投稿记录</a> </li>
+                            <li> <a href="https://www.uisdc.com/welcome"><i class="icon-i-team-2"></i> 团队入驻</a> </li>
+                        </ul>
+                    </div>
+                </span>
+            </div>
+            <div class="header-message use-vue">
+    <div is="v-message"></div>
+</div><div class="header-search"> <a href="https://www.uisdc.com?s=" data-component="dropdown-click" data-target="search_dropdown"> <i class="icon-search"></i> <i class="txt">搜索</i> </a> </div><div class="login-panel">
+  <ul>
+    <li id="login">
+      <a href="#" class="avatar_a modal-open" data-modal-id="modal_login"> <i class="avatar thumb avatar-default"></i> </a>
+      <div class="login-down">
+        <div class="login-div notlogin">
+          <div class="info">
+            <div class="info-thumb"> <i class="thumb" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2018/06/avatar-uisdc-chat.png);"></i> </div>
+            <h2 class="user-name">您还未登录</h2>
+            <h4 class="user-info">登录后即可体验更多功能</h4>
+            <a href="#" class="modal-open btn btn-orange info-btn" data-modal-id="modal_login"> 立即登录 </a>
+
+          </div>
+          <div class="main">
+            <div class="main-menu">
+              <div class="item"><div class="item-content"><span class="item_a"><i class="icon-heart-empty"></i>文章收藏</span></div></div><div class="item"><div class="item-content"><span class="item_a"><i class="icon-down"></i>资源下载</span></div></div><div class="item"><div class="item-content"><a class="item_a" href="https://www.uisdc.com/members" target="_blank"><i class="icon-svg-8"></i>铁粉权益</a></div></div><div class="item"><div class="item-content"><a class="item_a" href="https://www.uisdc.com/contribution?type=post" target="_blank"><i class="icon-Contribute"></i>我要投稿</a></div></div>            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+  </ul>
+</div>        </div>
+    </div>
+</div><div class="post-header-7e7 b post-header has-zt use-vue"><div class="group-singular-bg b bg_2"><div class="b-wrap"><i class="img"><img src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220320-9.jpg" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？"></i></div></div><div class="container">
+    <h1 class="post-title">
+        去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？    </h1>
+    <h4 class="post-meta">
+        <span class="meta-item meta-time" title="2022-03-20 01:45:57">2022/03/20</span>
+        <span class="meta-item meta-editor">编辑： <a href="https://www.uisdc.com/a/sstt/publish/all" target="_blank">土拨鼠</a></span><span class="meta-item meta-author">作者： 游戏葡萄</span><span class="meta-item meta-views">阅读 2.9w</span><span class="meta-item meta-comment"> <a href="#post_comment">评论有奖</a> </span><span class="meta-item meta-read"> <i class="ico icon-time"></i> 阅读本文需 16 分钟 </span><div is="meta-read-later" pid="451986"></div>    </h4>
+    
+<div class="post-btns">
+    <div class="btns items">
+        <div class="item"><span class="btn btn-orange2 btn-fav btn-has-sub" data-count="8" data-original-count="8" data-component="fav" data-pid="451986" data-login="need">
+ <i class="ico icon-collect-1"></i> <i class="txt">收藏</i> <em class="count">8</em>
+ <i class="subtitle">
+<div class="use-vue">
+    <slide-up cls="subtitle-slide" total="2">
+    <template #item-1>
+        <div class="li-item">
+        <i class="li-txt">干货满满</i>
+        </div>
+    </template>
+    <template #item-2>
+        <div class="li-item">
+        <i class="li-txt">收藏学习</i>
+        </div>
+    </template>
+    </slide-up>
+</div>
+ </i>
+ </span></div><div class="item"><span class="btn btn-orange2 btn-zan" data-count="31" data-original-count="31" data-component="zan" data-pid="451986"> <i class="ico icon-like-1"></i> <i class="txt">点赞</i> <em class="count">31</em></span></div>    </div>
+</div>
+
+<div class="post-tags">
+        <div class="tags-content">
+        <div class="tags-items items">
+            <div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/3d-%e5%bb%ba%e6%a8%a1" target="_blank"><i class="ico icon-ht"></i> 3D 建模</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/3d-%e6%b8%b8%e6%88%8f" target="_blank"><i class="ico icon-ht"></i> 3D 游戏</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e4%ba%a7%e5%93%81%e8%ae%be%e8%ae%a1" target="_blank"><i class="ico icon-ht"></i> 产品设计</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e6%89%8b%e6%b8%b8%e8%ae%be%e8%ae%a1" target="_blank"><i class="ico icon-ht"></i> 手游设计</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e8%a7%92%e8%89%b2%e5%bb%ba%e6%a8%a1" target="_blank"><i class="ico icon-ht"></i> 角色建模</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e8%b5%9b%e9%a9%ac%e5%a8%98" target="_blank"><i class="ico icon-ht"></i> 赛马娘</a></div>        </div>
+    </div>
+</div>
+<div class="post-belonds-to-zt">
+    <div class="pt_wrap">
+        <div class="pt-title">
+            <a class="pt-title-wrap" href="https://www.uisdc.com/zt/game-design" target="_blank">
+                <h5 class="sup-title">本文收录于专题</h5>
+                <h2 class="zt-title">游戏设计</h2>
+                <h5 class="sub-title">共收录19篇</h5>
+            </a>
+        </div>
+        <div class="pt-content">
+            <div class="items">
+                <div class="item"><a class="item-wrap" href="https://www.uisdc.com/design-of-large-scale-operation-activities" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2023/03/ysbanner-202300315-1.jpg)"></i><i class="num">1</i></div><div class="item-main"><h2 class="item-title">7000字干货！如何设计大型游戏运营活动？</h2><h4 class="item-keyword">游戏运营</h4></div></a></div><div class="item"><a class="item-wrap" href="https://www.uisdc.com/harry-potter-art-design" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2021/10/uisdc-banner-202110124-5.jpg)"></i><i class="num">2</i></div><div class="item-main"><h2 class="item-title">值得学习！人气爆棚的「哈利波特」游戏美术特点分析</h2><h4 class="item-keyword">案例分析</h4></div></a></div><div class="item"><a class="item-wrap" href="https://www.uisdc.com/lol-design" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2021/10/uisdc-banner-20211009-5.jpg)"></i><i class="num">3</i></div><div class="item-main"><h2 class="item-title">人气顶流的英雄联盟手游，有哪些值得关注的设计细节？</h2><h4 class="item-keyword">案例分析</h4></div></a></div>            </div>
+        </div>
+        <div class="pt-btns">
+            <a href="https://www.uisdc.com/zt/game-design" class="btn btn-orange" target="_blank">查看本专题</a>
+        </div>
+    </div>
+</div><div class="post-crumbs"><div class="part-crumbs"><ul><li><span class="title"><a href="https://www.uisdc.com" target="_blank">首页 <i class="ico icon-right"></i> </a></span></li><li><span class="title"><a href="https://www.uisdc.com/archives" target="_blank">设计文章 <i class="ico icon-right"></i> </a></span></li><li><span class="title"><a href="https://www.uisdc.com/category/product" target="_blank">产品 <i class="ico icon-right"></i> </a></span></li><li><span class="title">详情</span></li></ul></div></div></div>
+</div><div class="post-container"><div class="post-content line-numbers">
+<div class="post-content-wrap">
+    <div class="container">
+        <div class="post-article uisdc-none">
+            <div class="article"><p>对绝大多数玩家而言，这款游戏最让人眼前一亮的，莫过于角色散发出来的魅力。而市面上，角色 3D 建模水平越攀越高，光是达到技术水准，很难直接给人以如此强烈的印象。《<a href="https://www.uisdc.com/tag/%e8%b5%9b%e9%a9%ac%e5%a8%98" class="tag_a" target="_blank">赛马娘</a>》角色 <a href="https://www.uisdc.com/tag/3d-%e5%bb%ba%e6%a8%a1" class="tag_a" target="_blank">3D 建模</a>要达成的核心目的是什么，具体又用到什么样的手法？</p>
+<p><span class="img-zoom"><img fetchpriority="high" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-451997" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-1.gif" width="517" height="308" /></span></p>
+<p>这次 Cygames 3DCG 部门角色美术组，以《赛马娘 3DCG 角色制作案例~从基本设计到赛马娘特色表现~》为题，分享了他们的团队架构、制作规格、技巧思路和实际案例。</p>
+<p>以下为角色 3D 建模篇的分享内容：</p>
+<p>众所周知，《赛马娘》是一款「继承了有名赛马的名字和灵魂的」赛马娘，所演绎的跨媒体内容。游戏中，包含了「让玩家扮演训练师、亲自安排训练项目」的硬核养成要素，以及「从比赛中胜出以后，赛马娘与粉丝分享喜悦的胜利演出」这样的偶像系要素。</p>
+<p>通过糅合实际赛马的经历与围绕游戏角色的故事内容，《赛马娘》实现了不仅限于游戏，还延伸至 TV 动画、漫画作品，乃至现实 Live 演出的多种活动，不断扩展其世界观和影响力。</p>
+<p>那么《赛马娘》根基之一的角色是如何塑造的？今天就从 3D 建模方面分享下我们的经验。主要涉及几块内容：1. 赛马娘<a href="https://www.uisdc.com/tag/%e8%a7%92%e8%89%b2%e5%bb%ba%e6%a8%a1" class="tag_a" target="_blank">角色建模</a>组的介绍；2.建模规格的说明；赛马娘独特表现的制作；以及最后的总结。</p>
+<h4><span class="auto_menu">角色建模组</span></h4>
+<p>《赛马娘》的 3DCG 部门下设角色建模、背景、动作、特效、剧情画面多个小组，角色建模组主要负责的工作，分为角色模型制作、贴图制作、蒙皮、服装（摇动物件）制作、迷你角色制作、演出道具（小道具）制作。</p>
+<p><span class="img-zoom"><img decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-451998" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-2.gif" width="476" height="341" /></span></p>
+<p>由于要制作多种物件，所以我们首先需要确定「赛马娘角色最核心的要素」是什么。其一，角色本身的可爱。其二，互相认可又互相竞争的「体育精神」。其三，足以在赛场和舞台上活跃的「临场感」。</p>
+<p>为了表现这些要素，我们重点打磨了四个关键点。即能承载情感表现的表情、能表现跃动感的头发与服装的动作、更加真实有质感的造型、呈现临场感的润湿和污渍效果。</p>
+<p><span class="img-zoom"><img decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-451999" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-3.jpg" width="1080" height="608" /></span></p>
+<p>概括来说，角色建模组的任务，就是制作又帅又可爱的高质量角色建模。可爱自不必说，呈现在赛场和舞台上的帅气身姿，以及制作最前沿的高质量 3D 角色模型，都是我们的使命。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452000" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-4.jpg" width="1080" height="608" /></span></p>
+<p>接下来我们具体聊一聊，《赛马娘》的建模规格。</p>
+<h4><span class="auto_menu">建模规格</span></h4>
+<p>首先说一下建模的基本规格。虽说基本规格听起来很简单，但由于《赛马娘》是一款在智能机和 PC 端不断更新运营的产品，所以必须考虑到能跟上项目更新节奏的效率问题。所以结合建模组的使命来看，我们必须设定一个「终点」。</p>
+<p>即在「利用有限资源高效制作」和「用丰富的表现呈现模型魅力」两者之间找到平衡点：如何找到一个能对高质量兜底的基本规格。接下来，我们将会介绍实际为了让角色能统一实装，以及在取舍之后，我们认为必要的部分基本规格。</p>
+<p>确定基本规格并不是一件简单的事。开发周期拉长以后，按照早期规划制作的角色模型，看起来就显得过时。比如下图里的角色，就是我们开发早期的样品，跟现在游戏里的角色相比，很多部分的表现力都差了一截。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452001" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-5.jpg" width="1080" height="608" /></span></p>
+<p>当时的服装摇动特效，也显得特别自然，之后我们虽然进行了一次优化，但这个水平仍然说不上自然。研发过程中，技术也在进步，为了追上业界的水准，在上架的时候充分满足玩家的期待，我们不得不边开发，边频繁更新基本规格。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452002" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-6.jpg" width="1080" height="608" /></span></p>
+<p>追寻理想的结果是，我们确实实现了在外表层面达到下面这种效果的能力，下图可以对比开发早期和现在的效果，相信能看到类似眼角附近的，各种细节表现的差异。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452003" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-7.jpg" width="1025" height="1078" /></span></p>
+<p>当然不光是正脸有了变化，3D 模型的打磨，最重要的是从各个角度看起来，都不会给人不自然的感受。此外，服装摇摆效果、服装形状、存在感等等，我们认为都比当初的效果好了两倍以上。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452004" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-8.jpg" width="1080" height="608" /></span></p>
+<p>有了这些经过，才有了现在的基本规格，具体从模型和贴图构成、着色、描边三个方面来介绍。</p>
+<p><strong>1. 模型和贴图的构成</strong></p>
+<p>模型构成上，基本情况是材质用到 6 种、三角面数不到 2 万、基本骨架约 160 个接点（不同角色有浮动）、贴图总计约 20 张、权重的影响数值（每个顶点分配的骨骼数量）调为 2。此外，贴图决定了模型的颜色和质感，大致分为颜色图和控制图两类。</p>
+<p>先介绍颜色图（Color Map）。为了表现出动画式的光影质感，《赛马娘》采用了两张颜色图，用漫反射贴图（Diffuse Texture）来指定基本颜色，又用阴影色贴图（Shadow Color Texture）来指定阴影的颜色。</p>
+<p>对比下图，阴影色贴图整体采用偏暗的颜色，这个基础上，还呈现了反射、二次阴影的效果。要注意的是，这里并非单纯让颜色变暗，而是根据模型部位不同，呈现了饱和度、色相的效果。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452005" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-9.jpg" width="1080" height="608" /></span></p>
+<p>再来看控制用图。为了确保实现光照、阴影和光泽、形状和反射等效果，我们采用两张 Map 共计 5 个通道来控制贴图效果。如下图，左侧从上到下分别为阴影遮罩（ShadowMask）、高光遮罩（SpecularMask）、截断遮罩（Cutoff Mask）；右侧下两张分别为环境遮罩和逆光遮罩（Limlight Mask）。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452006" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-10.jpg" width="1080" height="608" /></span></p>
+<p>模型头部和身体在细节上稍有不同，身体如上用到的是两张贴图的 5 个通道。具体来看每个通道的作用。</p>
+<p>阴影遮罩如字面意思可以控制阴影效果。与模型形状相符的阴影很难表现出动画里张力十足的视觉效果，此外，受骨骼数兼容度的问题，导致细节阴影的表现力也有上限，所以会用这个遮罩进行辅助表现。</p>
+<p>在这 5 个控制用 Map 里，最影响质量的一大半的调整操作都在阴影遮罩里实现。下图是调整前后的效果，右边给人的层次感、阴影表现、临场感都高出许多，动画质感也更强了。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452007" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-11.jpg" width="1080" height="608" /></span></p>
+<p>高光遮罩主要用来表现高光效果，比如头发的光泽、金属的光泽等。对于动画风格来说，基于物理的高光表现并不一定能实现最想要的效果，所以直接用高光遮罩，来绘制高光的形状。下图中，主要用在金属物件的高光上。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452008" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-12.jpg" width="1080" height="608" /></span></p>
+<p>截断遮罩主要用来表现细节处的形状。可以在一定区间内区分颜色绘制与否的范围，能用在比如蕾丝的镂空效果等，需要细节表现的地方。如下图，在金属装饰上，原先版块状的边缘被镂空，装饰的形状和立体感一下就呈现了出来。这也是在有限的骨骼数里，要追求效率的一大宝贵手段。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452009" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-13.jpg" width="1080" height="397" /></span></p>
+<p>环境图是用来呈现能反射光的素材对环境的作用效果，由于和高光遮罩的效果存在类似的地方，这两个功能常常结合起来一起调整建模的观感。下图中，金属材质的反射效果就用了环境图来追加高光效果，进一步体现出了金属的质感。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452010" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-14.jpg" width="1080" height="608" /></span></p>
+<p>最后是逆光遮罩，它用来控制逆光的适用范围。逆光可以突出呈现立体感，在《赛马娘》游戏中，基本上一直会加入逆光效果来强调角色的立体感，但如果在所有地方都用上这个效果，就会造成信息量过大，看起来让人不适，所以在效果较差、结构复杂的地方，会进行调整。</p>
+<p>下图角色脖子附近、腋下附近就属于需要调整的地方。调整前角色整体观感偏繁琐，通过限定作用整体协调感好了很多。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452011" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-15.jpg" width="1080" height="608" /></span></p>
+<p>这样一来，通过上述几类贴图调整手法，每一位赛马娘在舞台光照变化时、在赛场环境变化时，都会呈现出更自然的效果。以上就是贴图规格的概述。</p>
+<p><strong>2. 着色处理</strong></p>
+<p>接下来是着色。我们以控制起来最为复杂的角色头部为例说明。基本的调控如前文所说，是用阴影遮罩来实现的，但是为了提高着色效果，我们也下了很多功夫。这里先来说明一下细节控制图。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452012" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-16.jpg" width="1080" height="608" /></span></p>
+<p>为了实现角色头部的动画式着色效果，我们采用了细节遮罩（Detail Mask），主要用来控制脸颊、鼻子的着色效果。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452013" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-17.jpg" width="1080" height="608" /></span></p>
+<p>如下图，这种方式可以独立于常规着色处理来进行控制，与光照效果相结合，并辅助生成多种表现效果。此外，脸颊和鼻子的阴影还可以单独控制。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452014" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-18.jpg" width="1080" height="261" /></span></p>
+<p>我们可以看一下光源运动下的面部阴影表现。采用这个方法调整之前，阴影会显得歪曲和不自然，但调整后，阴影更干净，也更有动画的风味。诸如此类，在调整阴影呈现动画风格表现的时候，主要都是用上述方式来实现的。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452015" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-19.gif" width="397" height="360" /></span></p>
+<p><strong>3. 描边处理</strong></p>
+<p>最后是描边的介绍。描边在动画风格的美术表现上，有着十分重要的作用，相当于绘画里的白描。具体上，我们依次说明，与阴影的共存关系、描边的调整、颜色变化三个部分。</p>
+<p>基本来说，描边是将平面顺着法线的方向隆起，从而生成对应的模型。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452016" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-20.jpg" width="1080" height="608" /></span></p>
+<p>下图可以看到更清晰的效果。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452017" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-21.gif" width="374" height="351" /></span></p>
+<p>用实际的角色模型来看。让头发的模型隆起，改变描边的粗细，描边越粗，角色给人的感觉越粗犷，试试这类效果或许也会很有趣。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452018" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-22.gif" width="374" height="351" /></span></p>
+<p>要让描边呈现得干净利落，就需要调整法线，而法线会影响到各种各样的地方，所以如果为了描边效果而调整法线，可能会造成着色结果与预期不符。下图是分别调整了描边法线和着色法线时的情况。能看到调整着色法线后，描边会出现断断续续的现象，而调整描边法线后，描边是很清晰了，但逆光、阴影变得混乱了起来。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452019" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-23.jpg" width="1026" height="1004" /></span></p>
+<p>所以光使用一种法线，很难同时完美呈现描边和着色的高品质效果。因此，为了解决这个问题，我们在着色信息的基础上，又将另一份描边法线信息添加到了角色模型当中。具体来说，是在初始模型上搭载着色用的法线信息，然后将用来描边的角色模型里的描边法线信息，转换到初始模型的 UVset 里，从而实现两种法线信息同时成立的效果。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452020" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-24.jpg" width="1080" height="608" /></span></p>
+<p>明白了描边如何与阴影共存的原理以后，我们来说明一下具体的调整方法。</p>
+<p>描边的调整可以直接依靠法线角度的变化来实现，虽然公司内有一部分提高效率的工具，但基本上大部分都需要手动调整。尤其是在发束和平面急剧变化的地方，更需要细致的调整。比如下图里刘海的部分，调整前描边断断续续，调整后刘海的描边清晰地呈现了出来。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452021" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-25.jpg" width="1080" height="608" /></span></p>
+<p>最后聊一聊描边的颜色变化。为了呈现动画风格的效果，描边的颜色可以根据场景的不同而变换。可以先看看下面这张动图，这是角色小栗帽的技能演出效果，在她周身爆气的瞬间，能看到，描边变成偏白发光的效果。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452022" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-26.gif" width="335" height="604" /></span></p>
+<p>描边颜色是通过 Diffuse Color 和指定的颜色互相混合，从而控制颜色变化的效果，在技能 Cut in 等演出部分，可以控制合成的颜色、烘焙的程度、合成的方式等细节。如下图，描边颜色可以自由调控。在呈现动画风格的时候，描边颜色的调控也发挥了非常重要的作用。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452023" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-27.gif" width="533" height="354" /></span></p>
+<p>总体来看，建模的基本规格里，通过构建「能够平衡执着追求和实用效率」的制作体制，我们才得以实现高品质的 3D 建模。其中，建模和贴图上，制定「制作赛马娘基本外观」的流程；着色方面，利用细节图来实现高精度的阴影效果；最后在描边环节，摸索与着色共存的手法，寻找能承载「角色更具跃动感、种类更丰富的演出效果」的制作体制。</p>
+<h4><span class="auto_menu">提升品质的策略</span></h4>
+<p>在分享开篇，我们简单提到了提高品质的缘由，即在定好基本制作规格以后，我们在开发过程当中，经常遇到「看起来不自然」的情况。</p>
+<p>于是每每针对这些不自然的情形制定对策之后，我们便不断更新基本规格的水准。下面就介绍一些实际上我们遇到的，以及后来成为新规格的案例和对策。具体分为穿模、光照、服装和头发的动作三块。</p>
+<p>首先看穿模问题。如下图，右侧角色的手与裙子出现了明显穿模，与之类似，即便是相同的动作，根据服装的不同，穿模的情况常有发生。由于我们不希望刻意限制角色动作，或者限制服装的设计范畴，所以必须制定对策。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452024" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-28.jpg" width="1080" height="608" /></span></p>
+<p>最终我们通过 IK Collision 来解决这个问题。IK（Inverse Kinematics）是一种骨骼接点的计算方法，与 FK（Forward Kinematics）依靠旋转来控制骨骼的方法不同，属于依靠骨骼终点的运动来控制骨架动作的方法。Collision 则是用来判断物体之间碰撞关系的程序。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452025" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-29.gif" width="416" height="425" /></span></p>
+<p>所以能看到实际效果里，绿色球（裙子）能将穿模的红色球（手部）推到模型外沿。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452026" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-30.gif" width="445" height="506" /></span></p>
+<p>下图里，角色手部模型与衣服重叠，在使用了 IK Collision 以后，手部与衣服紧贴，并不再穿模。与此类似，通过这个手法，即便动作各不相同，但都能在维持赛马娘魅力的同时，节省调整的工序。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452027" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-31.jpg" width="1080" height="608" /></span></p>
+<p>接下来是不自然光照的处理策略。先看一段早期的演唱会片段，能看到角色受光照的影响很弱。</p>
+<p>要知道，赛马娘不仅会进行演出，还会出现在赛跑等各种各样的场景中，这些场景里，角色的演出方式、表现效果都截然不同，因此如果角色模型不能兼容丰富的场景，那么角色给人的说服力就不够强。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452028" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-32.gif" width="519" height="291" /></span></p>
+<p>随着开发的推进，游戏融入了越来越多极富戏剧性的光照效果，所以角色模型也需要跟上这些功能。为了实现这类功能，我们采用了 Flare Collision 的技术。如下图右侧，绿色球便是 Flare Collision。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452029" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-33.jpg" width="1080" height="608" /></span></p>
+<p>比如下图用到的，是配置在舞台背景里的炫光光源。镜头炫光效果在舞台效果中很常见，即光源照到镜头的时候，呈现出的炫光效果。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452030" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-34.jpg" width="1080" height="608" /></span></p>
+<p>而 Flare Collision，是可以遮蔽炫光效果的碰撞体。当角色站在炫光光源前的时候，如果不设置 Flare Collision，光线就会贯穿角色，然而，设置 Flare Collision 以后，就如下图右侧的效果，光线不会贯穿角色。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452031" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-35.gif" width="687" height="342" /></span></p>
+<p>基于这种手法，角色、光源、镜头，都可以更加自由地设置，演唱会的演出效果也能得到极大的扩展。</p>
+<p>最后是服装和头发表现不自然的对策。在开发初期，我们遇到了下图这些不自然的情况。一种是角色的服装没有表现出应有的柔软质感，另一种是角色的头发没有按照自然的方式下垂。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452032" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-36.gif" width="515" height="336" /></span></p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452033" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-37.gif" width="513" height="335" /></span></p>
+<p>为了除去这种不自然的感觉，我们和程序进行了商量，一方面重新探讨角色建模的规格问题，另一方面重新构建了摇动物件的细节设定。下面是改善了以后的演出效果。能看到，每一位赛马娘的裙子、胸前的蝴蝶结、头发，都能呈现出更加自然、柔顺的质感。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452034" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-38.gif" width="517" height="308" /></span></p>
+<p>相信各位已经能看出摇动物件更加自然的动作了。再比较一下开发早期和现在的效果，光看静态图也能发现，服装和头发，都比以前更加丝滑。与之类似，依据重力、阻力来调整素材本身的硬度和柔软度，再对每一位赛马娘进行细节的设定后，就得以重现摇动物件最自然的表现了。</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452035" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-39.jpg" width="1080" height="608" /></span></p>
+<p>总体来看，《赛马娘》的品质提升要点，就是让观众感受不到不自然的地方，再把这些技巧融入到基本制作规格里。因此，角色建模的品质才能更上一个台阶。这次聊到的穿模、光照、摇动物便是其中一部分细节。</p>
+<p>受限于篇幅，本文仅介绍了《赛马娘》角色 3D 建模中，有关建模组概要、建模规格的相关内容，在下一篇文章中，将继续分享「赛马娘独特表现力」相关的 3D 建模手法。</p>
+<p><div class="tuwen_link"><a href="https://www.uisdc.com/tencent-3d-game-design" target="_blank"><div class="item_wrap"><div class="item_thumb "><i class="thumb a_dim" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2019/02/uisdc-banner-20190211-2.jpg)"></i></div><div class="item_main"><h2>腾讯在春节上线的这款3D 游戏，是如何设计出来的？</h2><p>每到过年，在外的游子都会不远万里回家与亲人团聚，这是一种中国独有的特色，也是一种别样的年味。</p><span class="btn btn-orange-border">阅读文章 <i>&gt;</i> </span></div></div></a></div></p>
+<p>欢迎关注作者微信公众号：「游戏葡萄」</p>
+<p><span class="img-zoom"><img loading="lazy" decoding="async" alt="去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？" class="alignnone size-full wp-image-452037" src="https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-rb-20220307-41.jpg" width="180" height="180" /></span></p>
+</div><div class="article-author">
+    <a class="author-content" href="https://www.uisdc.com/a/sstt/publish/all" target="_blank">
+        <div class="author-wrap">
+            <div class="author-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2019/08/tuboshu-pic-2019.jpg)"></i></div>
+            <div class="author-main">
+                <h2 class="author-title">
+                    <i class="uname" title="">土拨鼠</i>                </h2>
+                <h4 class="author-meta">
+                    <span class="meta-item meta-count">文章 1889</span>
+                    <span class="meta-item meta-views">人气 9356.9w</span>                </h4>
+                <div class="author-info">
+                    <p><i class="uj">优秀设计师</i></p>                </div>
+            </div>
+            <div class="author-btns">
+                <span class="btn btn-orange-border follow" data-component="follow" data-count="9913" data-original-count="9913" data-login="need" data-uid="38437"><i class="txt">+关注作者</i></span>
+            </div>
+        </div>
+    </a>
+</div><div class="article-bt"><a target="_blank" href="https://pro.uisdc.com/" class="has_border bdEvent" data-label="文章内"><img  src="https://image.uisdc.com/wp-content/uploads/2026/08/20260818-uisdcbanner-aikt.webp" /></a></div>
+<div class="post-btns">
+    <div class="btns items">
+        <div class="item"><span class="btn btn-orange2 btn-fav btn-has-sub" data-count="8" data-original-count="8" data-component="fav" data-pid="451986" data-login="need">
+ <i class="ico icon-collect-1"></i> <i class="txt">收藏</i> <em class="count">8</em>
+ <i class="subtitle">
+<div class="use-vue">
+    <slide-up cls="subtitle-slide" total="2">
+    <template #item-1>
+        <div class="li-item">
+        <i class="li-txt">干货满满</i>
+        </div>
+    </template>
+    <template #item-2>
+        <div class="li-item">
+        <i class="li-txt">收藏学习</i>
+        </div>
+    </template>
+    </slide-up>
+</div>
+ </i>
+ </span></div><div class="item"><span class="btn btn-orange2 btn-zan" data-count="31" data-original-count="31" data-component="zan" data-pid="451986"> <i class="ico icon-like-1"></i> <i class="txt">点赞</i> <em class="count">31</em></span></div>    </div>
+</div>
+
+<div class="post-copy">
+    <p>
+        <a href="https://www.uisdc.com/pretty-derby-3d" class="component-copy" data-component="copy"> <i class="icon-link"></i> 复制本文链接 <input type="text" name="copy" value="https://www.uisdc.com/pretty-derby-3d" class="copy-content"> </a>
+        文章为作者独立观点不代表优设网立场，<span>未经允许不得转载。</span>
+    </p>
+</div><div class="post-tags">
+    <h2 class="tags-title"><span>继续阅读本文相关话题</span></h2>    <div class="tags-content">
+        <div class="tags-items items">
+            <div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/3d-%e5%bb%ba%e6%a8%a1" target="_blank"><i class="ico icon-ht"></i> 3D 建模</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/3d-%e6%b8%b8%e6%88%8f" target="_blank"><i class="ico icon-ht"></i> 3D 游戏</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e4%ba%a7%e5%93%81%e8%ae%be%e8%ae%a1" target="_blank"><i class="ico icon-ht"></i> 产品设计</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e6%89%8b%e6%b8%b8%e8%ae%be%e8%ae%a1" target="_blank"><i class="ico icon-ht"></i> 手游设计</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e8%a7%92%e8%89%b2%e5%bb%ba%e6%a8%a1" target="_blank"><i class="ico icon-ht"></i> 角色建模</a></div><div class="item"><a class="tag item-wrap" href="https://www.uisdc.com/tag/%e8%b5%9b%e9%a9%ac%e5%a8%98" target="_blank"><i class="ico icon-ht"></i> 赛马娘</a></div>        </div>
+    </div>
+</div>        </div>
+        <div class="post-menus">
+            <div class="wrap">
+            <div class="part-list-title"><div class="items"><div class="item "><a class="item-wrap" href="https://www.uisdc.com/archives" target="_blank"><span class="item-ico"><i class="ico icon-article-1"></i></span><strong class="item-title">全部</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/tag/aigc" target="_blank"><span class="item-ico"><i class="ico icon-i-ai"></i></span><strong class="item-title">AIGC</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/uiicon" target="_blank"><span class="item-ico"><i class="ico icon-article-3"></i></span><strong class="item-title">UI</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/element-of-web-ui" target="_blank"><span class="item-ico"><i class="ico icon-article-4"></i></span><strong class="item-title">网页</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/graphic" target="_blank"><span class="item-ico"><i class="ico icon-article-5"></i></span><strong class="item-title">平面</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/draw" target="_blank"><span class="item-ico"><i class="ico icon-article-6"></i></span><strong class="item-title">手绘</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/e-commerce" target="_blank"><span class="item-ico"><i class="ico icon-article-7"></i></span><strong class="item-title">电商</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/interaction" target="_blank"><span class="item-ico"><i class="ico icon-article-8"></i></span><strong class="item-title">交互</strong></a></div><div class="item current"><a class="item-wrap" href="https://www.uisdc.com/category/product" target="_blank"><span class="item-ico"><i class="ico icon-article-9"></i></span><strong class="item-title">产品</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/hot-download" target="_blank"><span class="item-ico"><i class="ico icon-article-10"></i></span><strong class="item-title">下载</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/tools-download" target="_blank"><span class="item-ico"><i class="ico icon-article-11"></i></span><strong class="item-title">神器</strong></a></div><div class="item "><a class="item-wrap" href="https://www.uisdc.com/category/work-blueprint" target="_blank"><span class="item-ico"><i class="ico icon-article-12"></i></span><strong class="item-title">职场</strong></a></div></div></div><div class="show-items"><div class="item"><a class="item-wrap" target="_blank" href="https://pro.uisdc.com/"><i class="item-ico"><i class="ico icon-trend"></i></i><strong class="item-title">学AI</strong></a></div><div class="item"><a class="item-wrap" target="_blank" href="https://ai.uisdc.com/"><i class="item-ico"><i class="ico icon-i-ai"></i></i><strong class="item-title">AI导航</strong></a></div></div>            </div>
+        </div>
+        
+    </div>
+    <div class="post-sidebar">
+        <div class="post-sidebar-content post-sidebar-primary">
+            <div class="wrap">
+                
+<div class="post-widget post-widget-author">
+    <div class="widget-wrap">
+        <div class="author-avatar">
+            <a href="https://www.uisdc.com/a/sstt/publish/all" target="_blank">
+                <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2019/08/tuboshu-pic-2019.jpg)"></i>            </a>
+        </div>
+        <h2 class="author-name">
+            <a href="https://www.uisdc.com/a/sstt/publish/all" target="_blank">
+                <i class="uname" title="">土拨鼠</i>            </a>
+        </h2>
+                    <h5 class="author-data items">
+                <span class="item data-item data-views"><strong>9356.9w</strong><i>人气</i></span>
+                <span class="item data-item data-count"><strong>1889</strong><i>文章</i></span>
+            </h5>
+                <div class="author-btns">
+            <div class="items">
+                <div class="item">
+                    <span class="btn btn-orange follow" data-component="follow" data-count="9913" data-original-count="9913" data-login="need" data-uid="38437"><i class="txt">+关注</i></span>
+                </div>
+                <div class="item">
+                    <a href="https://www.uisdc.com/a/sstt/publish/all" class="btn btn-orange-border" target="_blank"><i class="ico icon-home"></i> 查看主页</a>
+                </div>
+            </div>
+        </div>
+        <div class="author-posts">
+            <ul><li><a href="https://www.uisdc.com/humanities-ai-jobs" target="_blank"><i class="num">1</i> <strong>文科生也能进AI大厂？我扒了3家大厂近万条招聘信息，发现了新机会！</strong></a></li><li><a href="https://www.uisdc.com/beyond-ai-prototype" target="_blank"><i class="num">2</i> <strong>产品经理用AI做好了Demo，设计师如何重新拿回设计主动权？</strong></a></li></ul>        </div>
+    </div>
+</div><div class="post-widget post-widget-knowledge post-sidebar-group"><div class="widget-wrap"><h2 class="widget-title">本文3套知识9图</h2>
+    <div class="knowledge-content">
+        <div class="knowledge-slide knowledge-slide-run">
+            <ul class="slide-ul">
+            <li class="slide-item current"><div class="slide_item_container"><a class="knowledge-wrap" href="https://www.uisdc.com/group/688934.html" target="_blank"><div class="knowledge-post"><div class="knowledge-post-thumb group-images-pos-top"><i class="thumb a_scale" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/11/UX-20261105-00.webp)"></i><i class="num">1/8</i></div><h3 class="knowledge-post-title">UX基础知识 I 掌握12个视觉层次技巧，让UX页面更有条理</h3></div></a><div class="knowledge-btns"><a href="https://www.uisdc.com/tag/ux" class="btn btn-orange-border btn-group" target="_blank"><i class="ico icon-ht"></i> ux</a></div></div></li><li class="slide-item "><div class="slide_item_container"><a class="knowledge-wrap" href="https://www.uisdc.com/group/683832.html" target="_blank"><div class="knowledge-post"><div class="knowledge-post-thumb group-images-pos-top"><i class="thumb a_scale" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/09/UI-20260913-001.webp)"></i><i class="num">1/9</i></div><h3 class="knowledge-post-title">做完主界面！资深设计师还会继续完善的8种状态</h3></div></a><div class="knowledge-btns"><a href="https://www.uisdc.com/tag/ui%e7%95%8c%e9%9d%a2%e8%ae%be%e8%ae%a1" class="btn btn-orange-border btn-group" target="_blank"><i class="ico icon-ht"></i> UI界面设计</a></div></div></li><li class="slide-item "><div class="slide_item_container"><a class="knowledge-wrap" href="https://www.uisdc.com/group/683367.html" target="_blank"><div class="knowledge-post"><div class="knowledge-post-thumb group-images-pos-top"><i class="thumb a_scale" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/09/UI-20260908-001.webp)"></i><i class="num">1/13</i></div><h3 class="knowledge-post-title">界面好看还不够！用产品设计思维优化街猫App</h3></div></a><div class="knowledge-btns"><a href="https://www.uisdc.com/tag/app%e8%ae%be%e8%ae%a1" class="btn btn-orange-border btn-group" target="_blank"><i class="ico icon-ht"></i> App设计</a></div></div></li>            </ul>
+            <ul class="slide-count">
+            <li class="count current"><i class="dot"></i></li><li class="count "><i class="dot"></i></li><li class="count "><i class="dot"></i></li>            </ul>
+        </div>
+    </div>
+</div></div><div class="post-widget post-widget-menu picHD">
+    <div class="widget-wrap">
+        <h2 class="widget-title">文章目录</h2>
+        <div id="post_menu" class="post-menu divNeedScroll" ></div>
+    </div>
+</div>            </div>
+        </div>
+        <div class="sidebar-fixed-start"></div>
+        <div class="post-sidebar-content post-sidebar-show" data-component="autofixed" data-start=".sidebar-fixed-start" data-end=".post-article" data-need-width="no">
+    <div class="wrap">
+        <section class="post-widget post-widget-business post-widget-rm picHD">
+    <div class="widget-content">
+        <div class="spark_rm">
+            <div class="item picHD"><a href="https://pro.uisdc.com/" target="_blank" class="item-wrap"><div class="item-thumb"><img src=" " class="a_scale"></div></a></div>        </div>
+    </div>
+</section><div class="post-widget post-widget-menu picHD">
+    <div class="widget-wrap">
+        <h2 class="widget-title">文章目录</h2>
+        <div id="post_menu" class="post-menu divNeedScroll" ></div>
+    </div>
+</div>    </div>
+</div>    </div>
+</div>
+</div>
+<div class="post-next-prev post-next-prev-new">
+    <div class="container">
+        <div class="w">
+            <div class="wrap">
+                <div class="np-item np-prev"><a href="https://www.uisdc.com/desolator-font" title="免费字体下载！一款现代时尚稳重独特的英文字体—Desolator"><div class="bg" style="background-image:url(https://image.uisdc.com/wp-content/uploads/uiii/2022/03/zz-0308-des-fm.jpg);"></div><div class="np-wrap"><h4 class="np-label"><i class="ico icon-learn"></i> 你即将学会 <em>免费可商用</em> 的知识</h4><h2 class="np-title">免费字体下载！一款现代时尚稳重独特的英文字体—Desolator</h2><h3 class="np-meta">3.4w 人阅读</h3><h4 class="np-btns"><span class="btn btn-orange">上一篇</span></h4></div></a></div><div class="np-item np-next"><a href="https://www.uisdc.com/roi-for-ux-design" title="老板说设计没价值？把这篇文章给他看！"><div class="bg" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220315-2.jpg);"></div><div class="np-wrap"><h4 class="np-label"><i class="ico icon-learn"></i> 你即将学会 <em>体验度量</em> 的知识</h4><h2 class="np-title">老板说设计没价值？把这篇文章给他看！</h2><h3 class="np-meta">1.8w 人阅读</h3><h4 class="np-btns"><span class="btn btn-orange">下一篇</span></h4></div></a></div>            </div>
+        </div>
+    </div>
+</div><div class="post-comment" id="post_comment">
+    <div class="post-comment-wrap">
+        <div class="container">
+            <div class="comment-content" id="comment_content">
+        <div id="comment_header" class="comment-header">
+        <div class="comment-header-wrap">
+            <div class="comment-show">
+                <h2 class="comment-header-title">发评论！每天赢奖品</h2>
+                <h3 class="comment-header-desc user-not-logged">点击 <i data-modal-id="modal_login" class="modal-open btn btn-default">登录</i> 后，在评论区留言，系统会随机派送奖品</h3>
+                <h3 class="comment-header-desc user-logged">2012年成立至今，是国内备受欢迎的设计师平台，提供奖品赞助 <a href="https://www.uisdc.com/about" target="_blank" class="btn btn-default">联系我们</a></h3>
+                <a href="https://www.uisdc.com/comment-prize" target="_blank" class="comment-thumb"><img src="https://image.uisdc.com/wp-content/uploads/2025/08/202508-book-1.webp" class="shadow"><img src="https://image.uisdc.com/wp-content/uploads/2025/08/202508-book-1.webp"></a>
+                <div class="comment-label"><span class="btn btn-red btn-bubble">本期奖品</span></div>
+            </div>
+        </div>
+        <div class="comment-present">
+            <a href="https://www.uisdc.com/comment-prize" class="present-wrap" target="_blank">
+                <h2 class="title"><i class="highlight"><i class="txt">用户体验增长</i></i></h2>
+                <h4 class="desc">已累计诞生 <i>795</i> 位幸运星</h4>
+                <div class="btns">
+                    <div class="btn btn-orange"><i class="ico icon-smile"></i> 查看获奖名单</div>
+                </div>
+            </a>
+        </div>
+    </div>
+    <h2 class="comment-title">
+        发表评论
+        <span class="info">为下方 <em class="count">6</em> 条评论点赞，<i class="highlight"><i class="txt">解锁好运彩蛋</i></i></span>    </h2>
+    <div class="comment-main" id="comment_block">
+        <div class="comment-write-wrap" id="comment_write_wrap">
+    <comment-write v-bind:setting="write_setting" v-on:comment_post="comment_post"></comment-write>
+</div><div class="comment-list" id="comment_list">
+    <comment-item v-for="comment in prepend_comments" v-bind:comment="comment"></comment-item>
+    <template v-for="comment in comments">
+        <comment-item v-bind:reply_id="reply_id" v-bind:comment="comment" v-on:reply_click="comment_reply_click" v-on:comment_post="comment_post"></comment-item>
+        <template v-for="sub_comment in comment.children">
+            <comment-item v-bind:reply_id="reply_id" v-bind:comment="sub_comment" v-on:reply_click="comment_reply_click" v-on:comment_post="comment_post"></comment-item>
+        </template>
+    </template>
+        </template>
+    <div is="loading" v-if="loading==true"></div>
+</div><div class="comment-list-btns picHD" v-if="showMoreBtn === true">
+    <span class="btn btn-orange" v-on:click="load_more">{{ moreBtnTxt }}</span>
+</div><template v-if="comments.length<3 && loading==false">
+<div class="comments-less-recommend">
+    <h2 class="c-title"><i class="btn btn-orange-light">↓  下方为您推荐了一些精彩有趣的文章热评  ↓</i></h2>
+    <div class="c-content comment-list">
+        <div class="c-content-wrap">
+            <comment-item v-for="comment in recommend_comments" v-bind:key="comment.comment_ID" v-bind:reply_id="reply_id" v-bind:comment="comment" v-on:reply_click="comment_reply_click" v-on:comment_post="comment_post" v-bind:show_post="show_recommend_post"></comment-item>
+        </div>
+    </div>
+</div>
+</template><div class="comment-footer">
+    <div class="comment-footer-main">
+        <div class="item item-r">
+        以上留言仅代表用户个人观点，不代表优设立场
+        </div>
+        <div class="item">
+        <span class="hide_sm">评论就这些咯，让大家也知道你的独特见解</span>
+        <a href="#comment_block" class="btn btn-orange-border">立即评论</a>
+        </div>
+    </div>
+    <i class="ji2-icon" data-bubble="yes"></i>
+</div>    </div>
+</div>        </div>
+        <div class="comment-sidebar">
+            <div class="sidebar-wrap">
+                            </div>
+        </div>
+    </div>
+</div><div class="post-related-new"><div class="b-wrap"><div class="container">
+    <div class="post-related-new-content">
+        <div class="part-title">
+            <strong>阅读相关文章</strong>
+        </div>
+        <div class="post-related-new-wrap">
+            <div class="part-content">
+                <div class="part-content-wrap">
+                    <div class="items use-vue"><div class="item-f-article">
+    <div class="item-wrap">
+        <div class="item-cont">
+            <div class="item-top">
+                <a class="top-author" href="https://www.uisdc.com/team/516156/publish/all" target="_blank">
+                    <div class="top-item author-avatar"><i class="thumb avatar" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2021/12/isux-1220.jpg)"></i></div>
+                    <h3 class="top-item author-name">ISUX</h3>
+                </a>
+                <div class="top-item top-time">2020/08/06</div><div class="top-item top-views">阅读 9.0w</div>            </div>
+            <div class="item-main">
+                <div class="item-thumb">
+                    <a href="https://www.uisdc.com/art-toys-trend" target="_blank"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2020/08/uisdc-isux-20200806banner.png)"></i></a>
+                        <h4 class="item-top-extra">
+                            <span class="extra-item extra-term">
+                                <a href="https://www.uisdc.com/category/view" target="_blank">新视野</a>
+                            </span>
+                        </h4>                </div>
+                <h2 class="item-title"><a title="腾讯万字干货！2020-2021 设计趋势报告：潮玩篇" href="https://www.uisdc.com/art-toys-trend" target="_blank">腾讯万字干货！2020-2021 设计趋势报告：潮玩篇</a></h2>
+                <div class="item-entry">
+                    <a href="https://www.uisdc.com/art-toys-trend" target="_blank">由腾讯顶尖团队ISUX重磅打造的2020-2021设计趋势终于来了。这两年超火的潮流玩具有哪些设计风格，背后藏着哪些不为人知的优秀设计师，本文一一为你揭秘。</a>                </div>
+                <div class="item-meta">
+                    <div is="meta-read-later" pid="383105"></div><div class="meta-item meta-tag"><a href="https://www.uisdc.com/tag/2021%e8%ae%be%e8%ae%a1%e8%b6%8b%e5%8a%bf" class="btn btn-gray" target="_blank">2021设计趋势</a><a href="https://www.uisdc.com/tag/%e6%bd%ae%e6%b5%81%e7%8e%a9%e5%85%b7" class="btn btn-gray" target="_blank">潮流玩具</a></div><div class="meta-item meta-readtime"><i class="ico icon-time"></i> 47分钟阅读</div>                </div>
+            </div>
+        </div>
+    </div>
+</div><div class="item-f-article">
+    <div class="item-wrap">
+        <div class="item-cont">
+            <div class="item-top">
+                <a class="top-author" href="https://www.uisdc.com/a/cyrotel/publish/all" target="_blank">
+                    <div class="top-item author-avatar"><i class="thumb avatar" style="background-image:url(https://image.uisdc.com/wp-content/uploads/avatar/ef0079e3313079f7257cc30b89e3add8.jpg)"></i></div>
+                    <h3 class="top-item author-name">程远</h3>
+                </a>
+                <div class="top-item top-time">2016/11/07</div><div class="top-item top-views">阅读 9.0w</div>            </div>
+            <div class="item-main">
+                <div class="item-thumb">
+                    <a href="https://www.uisdc.com/most-simple-3d-project-felix" target="_blank"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2016/11/most-simple-3d-project-felix.jpg)"></i></a>
+                        <h4 class="item-top-extra">
+                            <span class="extra-item extra-term">
+                                <a href="https://www.uisdc.com/category/tools-download" target="_blank">神器推荐</a>
+                            </span>
+                        </h4>                </div>
+                <h2 class="item-title"><a title="神器丨可能是最简单的3D建模软件Project Felix" href="https://www.uisdc.com/most-simple-3d-project-felix" target="_blank">神器丨可能是最简单的3D建模软件Project Felix</a></h2>
+                <div class="item-entry">
+                    <a href="https://www.uisdc.com/most-simple-3d-project-felix" target="_blank">编者按：今年微软和Adobe 都在3D 建模创作上发力，很可能是明年的趋势，不过C4D 太难学，渲染速度慢，不妨关注Adobe 即将推出的这款 Project Felix ，...</a>                </div>
+                <div class="item-meta">
+                    <div is="meta-read-later" pid="207354"></div><div class="meta-item meta-tag"><a href="https://www.uisdc.com/tag/adobe" class="btn btn-gray" target="_blank">adobe</a><a href="https://www.uisdc.com/tag/project-felix" class="btn btn-gray" target="_blank">Project Felix</a></div><div class="meta-item meta-readtime"><i class="ico icon-time"></i> 5分钟阅读</div>                </div>
+            </div>
+        </div>
+    </div>
+</div><div class="item-f-article">
+    <div class="item-wrap">
+        <div class="item-cont">
+            <div class="item-top">
+                <a class="top-author" href="https://www.uisdc.com/a/cyrotel/publish/all" target="_blank">
+                    <div class="top-item author-avatar"><i class="thumb avatar" style="background-image:url(https://image.uisdc.com/wp-content/uploads/avatar/ef0079e3313079f7257cc30b89e3add8.jpg)"></i></div>
+                    <h3 class="top-item author-name">程远</h3>
+                </a>
+                <div class="top-item top-time">2016/11/15</div><div class="top-item top-views">阅读 8.1w</div>            </div>
+            <div class="item-main">
+                <div class="item-thumb">
+                    <a href="https://www.uisdc.com/useful-vr-3d-modeling-tools" target="_blank"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2016/11/useful-vr-3d-modeling-tools.jpg)"></i></a>
+                        <h4 class="item-top-extra">
+                            <span class="extra-item extra-term">
+                                <a href="https://www.uisdc.com/category/tools-download" target="_blank">神器推荐</a>
+                            </span>
+                        </h4>                </div>
+                <h2 class="item-title"><a title="VR丨有哪些靠谱的VR开发工具 —— 3D建模篇" href="https://www.uisdc.com/useful-vr-3d-modeling-tools" target="_blank">VR丨有哪些靠谱的VR开发工具 —— 3D建模篇</a></h2>
+                <div class="item-entry">
+                    <a href="https://www.uisdc.com/useful-vr-3d-modeling-tools" target="_blank">@C7210 ：在不同的学习阶段又该怎样进行合理的软件选择？本文将按照“起步”、“进阶”和“高级”的次序进行排列，希望能帮助你在VR学习的道路上更加聚焦而少些迷茫。今天是3D...</a>                </div>
+                <div class="item-meta">
+                    <div is="meta-read-later" pid="208382"></div><div class="meta-item meta-tag"><a href="https://www.uisdc.com/tag/3d%e5%bb%ba%e6%a8%a1" class="btn btn-gray" target="_blank">3D建模</a><a href="https://www.uisdc.com/tag/vr" class="btn btn-gray" target="_blank">VR</a></div><div class="meta-item meta-readtime"><i class="ico icon-time"></i> 8分钟阅读</div>                </div>
+            </div>
+        </div>
+    </div>
+</div><div class="item-f-article">
+    <div class="item-wrap">
+        <div class="item-cont">
+            <div class="item-top">
+                <a class="top-author" href="https://www.uisdc.com/u/35733/publish/all" target="_blank">
+                    <div class="top-item author-avatar"><i class="thumb avatar" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2018/06/avatar-uisdc-chat.png)"></i></div>
+                    <h3 class="top-item author-name">山楂</h3>
+                </a>
+                <div class="top-item top-time">2019/09/08</div><div class="top-item top-views">阅读 6.8w</div>            </div>
+            <div class="item-main">
+                <div class="item-thumb">
+                    <a href="https://www.uisdc.com/magicavoxel" target="_blank"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/covers/201909/magicavoxel-b.jpg)"></i></a>
+                        <h4 class="item-top-extra">
+                            <span class="extra-item extra-term">
+                                <a href="https://www.uisdc.com/category/tools-download" target="_blank">神器推荐</a>
+                            </span>
+                        </h4>                </div>
+                <h2 class="item-title"><a title="想学最好上手的3D建模软件MagicaVoxel？这里有超多教程！" href="https://www.uisdc.com/magicavoxel" target="_blank">想学最好上手的3D建模软件MagicaVoxel？这里有超多教程！</a></h2>
+                <div class="item-entry">
+                    <a href="https://www.uisdc.com/magicavoxel" target="_blank">之前介绍了一个3D建模神器MagicaVoxel，虽然这个软件特别简单，操作堪比搭积木，不过想玩得好也得有人教。本文搜集了一波实用干货教程，免费送给你！</a>                </div>
+                <div class="item-meta">
+                    <div is="meta-read-later" pid="334418"></div><div class="meta-item meta-tag"><a href="https://www.uisdc.com/tag/3d%e5%bb%ba%e6%a8%a1" class="btn btn-gray" target="_blank">3D建模</a><a href="https://www.uisdc.com/tag/magicavoxel" class="btn btn-gray" target="_blank">MagicaVoxel</a></div><div class="meta-item meta-readtime"><i class="ico icon-time"></i> 5分钟阅读</div>                </div>
+            </div>
+        </div>
+    </div>
+</div><div class="item-f-article">
+    <div class="item-wrap">
+        <div class="item-cont">
+            <div class="item-top">
+                <a class="top-author" href="https://www.uisdc.com/u/216750/publish/all" target="_blank">
+                    <div class="top-item author-avatar"><i class="thumb avatar" style="background-image:url(https://image.uisdc.com/wp-content/uploads/avatar/029e98758e7f096e0651b34b6bf8bda4.jpg)"></i></div>
+                    <h3 class="top-item author-name">风筝KK</h3>
+                </a>
+                <div class="top-item top-time">2026/04/01</div><div class="top-item top-views">阅读 4.5w</div>            </div>
+            <div class="item-main">
+                <div class="item-thumb">
+                    <a href="https://www.uisdc.com/design-beyond-ai" target="_blank"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/03/ysbanner-20260401-2.webp)"></i></a>
+                        <h4 class="item-top-extra">
+                            <span class="extra-item extra-term">
+                                <a href="https://www.uisdc.com/category/ai" target="_blank">AI创作</a>
+                            </span>
+                        </h4>                </div>
+                <h2 class="item-title"><a title="从执行到架构！2026 年设计师的价值重心变了" href="https://www.uisdc.com/design-beyond-ai" target="_blank">从执行到架构！2026 年设计师的价值重心变了</a></h2>
+                <div class="item-entry">
+                    <a href="https://www.uisdc.com/design-beyond-ai" target="_blank">AI接管执行，设计流程已死？错！淘汰的只是纯工具人。</a>                </div>
+                <div class="item-meta">
+                    <div is="meta-read-later" pid="664985"></div><div class="meta-item meta-tag"><a href="https://www.uisdc.com/tag/aigc" class="btn btn-gray" target="_blank">AIGC</a><a href="https://www.uisdc.com/tag/ui%e8%ae%be%e8%ae%a1" class="btn btn-gray" target="_blank">UI设计</a></div><div class="meta-item meta-readtime"><i class="ico icon-time"></i> 12分钟阅读</div>                </div>
+            </div>
+        </div>
+    </div>
+</div></div><div class="post-uisdc-recommend"><div class="b-wrap"><h2 class="b-title"><i class="title-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2018/06/avatar-uisdc-chat.png)"></i></i> <i class="title-item">优设推荐官</i><i class="title-item">精选热门话题</i></h2><div class="b-content"><div class="items"><div class="item"><a class="item-wrap" href="https://www.uisdc.com/tag/%e5%b9%b3%e9%9d%a2%e8%ae%be%e8%ae%a1" target="_blank"><div class="item-thumb"><i class="ico icon-channel-4"></i></div><div class="item-main"><h3 class="item-title">平面设计</h3><h4 class="item-desc"><span class="desc-count">文章 931</span></h4></div></a></div><div class="item"><a class="item-wrap" href="https://www.uisdc.com/tag/%e4%ba%a4%e4%ba%92%e8%ae%be%e8%ae%a1" target="_blank"><div class="item-thumb"><i class="ico icon-channel-4"></i></div><div class="item-main"><h3 class="item-title">交互设计</h3><h4 class="item-desc"><span class="desc-count">文章 1199</span></h4></div></a></div><div class="item"><a class="item-wrap" href="https://www.uisdc.com/tag/prompt" target="_blank"><div class="item-thumb"><i class="ico icon-channel-4"></i></div><div class="item-main"><h3 class="item-title">prompt</h3><h4 class="item-desc"><span class="desc-count">文章 374</span></h4></div></a></div><div class="item"><a class="item-wrap" href="https://www.uisdc.com/tag/%e8%ae%be%e8%ae%a1%e8%a7%84%e8%8c%83" target="_blank"><div class="item-thumb"><i class="ico icon-channel-4"></i></div><div class="item-main"><h3 class="item-title">设计规范</h3><h4 class="item-desc"><span class="desc-count">文章 314</span></h4></div></a></div></div></div></div></div>                    <div class="post-recent-hot" id="post_recent_hot">
+                        <div class="recent-hots" :class="posts.length>0 ? 'has-posts' : 'no-posts'">
+                            <template v-for="post in posts">
+                                <item-f-article :post="post" />
+                            </template>
+                        </div>
+                        <div class="recent-hot-btns">
+                            <i class="btn btn-orange" @click="getPosts">
+                                <i class="title">{{comTitle}}</i>
+                                <i class="subtitle">{{comSubtitle}}</i>
+                            </i>
+                        </div>
+                        <div class="recent-hot-loading" v-if="loading===true">
+                            <div class="loading" is="loading"></div>
+                                                    </div>
+                    </div>
+                </div>
+            </div>
+            <div class="post-related-new-sidebar" data-component="autofixed" data-start=".post-related-new-wrap" data-end=".post-related-new-wrap" data-need-width=".post-related-new-sidebar">
+                <div class="show-items">
+                    <div class="item"><a class="item-wrap" target="_blank" href="https://pro.uisdc.com/"><i class="item-ico"><i class="ico icon-trend"></i></i><strong class="item-title">学AI</strong></a></div><div class="item"><a class="item-wrap" target="_blank" href="https://ai.uisdc.com/"><i class="item-ico"><i class="ico icon-i-ai"></i></i><strong class="item-title">AI导航</strong></a></div>                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</div></div><div class="post-toolkit-wrap">
+<div class="post-toolkit" data-component="autofixed" data-start=".post-article" data-end=".post-related-new" data-need-width="no" data-align="bottom">
+    <div class="items">
+        <div class="item">
+            <a href="#post_comment" class="item-wrap">
+                <i class="ico icon-comment"></i><h5>评论</h5>            </a>
+        </div>
+        <div class="item">
+            <span class="item-wrap item-fav" data-count="8" data-original-count="8" data-component="fav" data-pid="451986" data-login="need">
+                <i class="ico icon-collect-1"></i><h5 class="txt">收藏</h5>            </span>
+        </div>
+                <div class="item">
+            <span class="item-wrap item-share">
+                <i class="ico icon-share-1"></i><h5>分享</h5>            </span>
+            <div class="item-hover-show item-share-show">
+                <div class="share-div">
+  <h3 class="share-h3"> </h3>  <ul class="share-ul">
+    <li class="title-li"> </li>    <li class="wechat-li"><a href="#" class="share wechat_qr modal-open" data-modal-id="qr" data-url="https://www.uisdc.com/pretty-derby-3d" target="_blank" title="分享到微信"><i class="icon-wechat-1"></i></a></li>
+    <li class="sina-li"><a href="http://service.weibo.com/share/share.php?appkey=1934882415&url=https%3A%2F%2Fwww.uisdc.com%2Fpretty-derby-3d&title=%E5%8E%BB%E5%B9%B4%E6%97%A5%E6%9C%AC%E6%9C%80%E5%A4%A7%E6%89%8B%E6%B8%B8%E7%88%86%E6%AC%BE%E3%80%8A%E8%B5%9B%E9%A9%AC%E5%A8%98%E3%80%8B%EF%BC%8C%E6%98%AF%E6%80%8E%E4%B9%88%E5%81%9A3D%E6%A8%A1%E5%9E%8B%E7%9A%84%EF%BC%9F+%E5%89%8D%E5%BE%80%40%E4%BC%98%E8%AE%BEAIGC+%E7%9C%8B%E5%85%A8%E6%96%87+%E2%86%92&content=utf-8&pic=" class="share" target="_blank" title="分享到微博"><i class="icon-sina-1"></i></a></li>
+    <li class="qq-li"><a href="http://connect.qq.com/widget/shareqq/index.html?url=https%3A%2F%2Fwww.uisdc.com%2Fpretty-derby-3d&title=%E5%8E%BB%E5%B9%B4%E6%97%A5%E6%9C%AC%E6%9C%80%E5%A4%A7%E6%89%8B%E6%B8%B8%E7%88%86%E6%AC%BE%E3%80%8A%E8%B5%9B%E9%A9%AC%E5%A8%98%E3%80%8B%EF%BC%8C%E6%98%AF%E6%80%8E%E4%B9%88%E5%81%9A3D%E6%A8%A1%E5%9E%8B%E7%9A%84%EF%BC%9F+%E5%89%8D%E5%BE%80%40%E4%BC%98%E8%AE%BEAIGC+%E7%9C%8B%E5%85%A8%E6%96%87+%E2%86%92&summary=&site=baidu&pics=" class="share" target="_blank" title="分享到QQ"><i class="icon-QQ"></i></a></li>
+        <li class="huaban-li"><a href="http://huaban.com/bookmarklet/?url=https%3A%2F%2Fwww.uisdc.com%2Fpretty-derby-3d&title=%E5%8E%BB%E5%B9%B4%E6%97%A5%E6%9C%AC%E6%9C%80%E5%A4%A7%E6%89%8B%E6%B8%B8%E7%88%86%E6%AC%BE%E3%80%8A%E8%B5%9B%E9%A9%AC%E5%A8%98%E3%80%8B%EF%BC%8C%E6%98%AF%E6%80%8E%E4%B9%88%E5%81%9A3D%E6%A8%A1%E5%9E%8B%E7%9A%84%EF%BC%9F+%E5%89%8D%E5%BE%80%40%E4%BC%98%E8%AE%BEAIGC+%E7%9C%8B%E5%85%A8%E6%96%87+%E2%86%92&media=" class="share" target="_blank" title="分享到花瓣"><i class="icon-huaban"></i></a></li>
+    <li class="close-li"><span class="close"><i class="icon-close"></i><em class="txt picHD">取消</em></span></li>
+  </ul>
+</div>            </div>
+        </div>
+            </div>
+    <div class="items">
+        <div class="item">
+            <span class="item-wrap to-top" data-component="go_top">
+                <i class="ico icon-top2"></i>            </span>
+        </div>
+    </div>
+</div>
+</div></div><div class="archivepart-list-home-recommend"><div class="container"><div class="part-jingangqu"><div class="p-wrap"><div class="recommends flex md:f-5"><div class="f-item r-item 0 current"><a class="f-box" href="https://www.uisdc.com/news" target="_blank"><h2 class="item-title"><i class="ico icon-trend"></i><strong class="title">AI趋势</strong></h2></a></div><div class="f-item r-item 1 "><a class="f-box" href="https://www.uisdc.com/group" target="_blank"><h2 class="item-title"><i class="ico icon-channel-2"></i><strong class="title">入站必看</strong></h2></a></div><div class="f-item r-item 2 "><a class="f-box" href="https://www.uisdc.com/zt" target="_blank"><h2 class="item-title"><i class="ico icon-experience-1"></i><strong class="title">设计入门</strong></h2></a></div><div class="f-item r-item 3 "><a class="f-box" href="https://pro.uisdc.com/" target="_blank"><h2 class="item-title"><i class="ico icon-promote"></i><strong class="title">进阶提升</strong></h2></a></div><div class="f-item r-item 4 "><a class="f-box" href="https://www.uisdc.com/category/tools-download" target="_blank"><h2 class="item-title"><i class="ico icon-article-10"></i><strong class="title">热门资源</strong></h2></a></div></div><div class="p-content"><div class="hr-submenu submenu-0 show"><div class="s-wrap"><div class="s-items flex lg:f-7"><div class="f-item s-item"><a class="f-box s-box" href="https://hao.uisdc.com/ai/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-hot"></i></div><h3 class="item-title">最新AI工具</h3><h4 class="item-desc">300+实用AI工具全收录</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=GPT+Images+2" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-search"></i></div><h3 class="item-title">GPT Images2</h3><h4 class="item-desc">AI生图王者归来</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=OpenClaw" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-nav-post-11"></i></div><h3 class="item-title">OpenClaw</h3><h4 class="item-desc">快来一起养龙虾</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/ai绘画" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-ai"></i></div><h3 class="item-title">AI智能绘画</h3><h4 class="item-desc">让AI助你一臂之力</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/blender" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">Blender</h3><h4 class="item-desc">称心如意的3D设计法宝</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=Figma" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-interactive"></i></div><h3 class="item-title">Figma</h3><h4 class="item-desc">令设计师爱不释手</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/zt/hmi-design" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">HMI设计指南</h3><h4 class="item-desc">车载设计教科书</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/直播间设计" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-live"></i></div><h3 class="item-title">直播间设计</h3><h4 class="item-desc">生意都在直播间啦</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/zt/opc" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-application"></i></div><h3 class="item-title">OPC一人公司</h3><h4 class="item-desc">2026创业新风口</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://hot.uisdc.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-new"></i></div><h3 class="item-title">优设热榜</h3><h4 class="item-desc">每日必读的行业消息</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/glyphs" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-font"></i></div><h3 class="item-title">教你做字库</h3><h4 class="item-desc">每个公司都可有字库</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uicreater.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-new"></i></div><h3 class="item-title">设计服务</h3><h4 class="item-desc">一站式数字创意服务平台</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/求职面试" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-emoji"></i></div><h3 class="item-title">求职面试</h3><h4 class="item-desc">为你用心整理的技巧</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/3d设计" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-c4d"></i></div><h3 class="item-title">3D设计</h3><h4 class="item-desc">技巧与工具全揭秘</h4></div></a></div></div></div></div><div class="hr-submenu submenu-1 "><div class="s-wrap"><div class="s-items flex lg:f-7"><div class="f-item s-item"><a class="f-box s-box" href="https://hao.uisdc.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">520个必看设计网站</h3><h4 class="item-desc">精选全球设计站点</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/group" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vision"></i></div><h3 class="item-title">9图！入站必刷</h3><h4 class="item-desc">优设重磅设计知识频道</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://aixzd.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-ai"></i></div><h3 class="item-title">AI自学网</h3><h4 class="item-desc">专业全面的AI平台</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/hunter" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-see"></i></div><h3 class="item-title">热门产品揭秘</h3><h4 class="item-desc">60秒学1个热门产品亮点</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/zt/free-photo" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-img"></i></div><h3 class="item-title">免费图库</h3><h4 class="item-desc">高质量的免费可商用图片</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=私单&type=post" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-interactive"></i></div><h3 class="item-title">私单报价</h3><h4 class="item-desc">谢绝帮个忙</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://event.uisdc.com/activity/2023-ranking" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-event"></i></div><h3 class="item-title">优设年度榜单</h3><h4 class="item-desc">全年好内容一网打尽</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://aixzd.com/robots" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-humanoid"></i></div><h3 class="item-title">机器人之家</h3><h4 class="item-desc">全球机器人等你检阅</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/aigc365" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-hot"></i></div><h3 class="item-title">AI头条</h3><h4 class="item-desc">最新热门AI工具测评</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/u/857854/publish/all" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-new"></i></div><h3 class="item-title">数字生命卡兹克</h3><h4 class="item-desc">AI风向标</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://hao.uisdc.com/book/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-trend"></i></div><h3 class="item-title">设计师书单</h3><h4 class="item-desc">设计书籍推荐</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://hao.uisdc.com/font/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-font"></i></div><h3 class="item-title">最新免费字体</h3><h4 class="item-desc">最值得收藏的频道</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://event.uisdc.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-event"></i></div><h3 class="item-title">活动大赛</h3><h4 class="item-desc">这个奖杯等你来拿</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/zt" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-hot"></i></div><h3 class="item-title">推荐！设计专题</h3><h4 class="item-desc">相见恨晚的宝藏专题</h4></div></a></div></div></div></div><div class="hr-submenu submenu-2 "><div class="s-wrap"><div class="s-items flex lg:f-7"><div class="f-item s-item"><a class="f-box s-box" href="https://uiiiuiii.com/knowledge" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-uu-2"></i></div><h3 class="item-title">设计软件自学</h3><h4 class="item-desc">免费自学就上优优网</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=自学&type=post" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-book"></i></div><h3 class="item-title">200篇自学文章</h3><h4 class="item-desc">设计自学有关的一切经验</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=版权" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-interactive"></i></div><h3 class="item-title">设计师禁忌</h3><h4 class="item-desc">不可抄袭！注重版权</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/category/graphic" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-hot"></i></div><h3 class="item-title">平面设计</h3><h4 class="item-desc">入门指南和经验技巧</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=配色&type=post" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-color"></i></div><h3 class="item-title">配色技巧</h3><h4 class="item-desc">看完这里成高手</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=Behance" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">Behance</h3><h4 class="item-desc">学设计离不开的网站</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/category/tools-download" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-link"></i></div><h3 class="item-title">设计神器</h3><h4 class="item-desc">推荐！超人气分类</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=作品集&type=post" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-svg-8"></i></div><h3 class="item-title">作品集包装</h3><h4 class="item-desc">请重视你的敲门砖</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/ip设计" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-ip"></i></div><h3 class="item-title">IP设计</h3><h4 class="item-desc">人人都想做IP</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/设计方法" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-hot"></i></div><h3 class="item-title">设计方法论</h3><h4 class="item-desc">开始加速成长吧</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/设计心理学" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-ai"></i></div><h3 class="item-title">设计心理学</h3><h4 class="item-desc">助你做更好的设计</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=灵感" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-nav-uiii-2"></i></div><h3 class="item-title">灵感及审美提升</h3><h4 class="item-desc">让创意如万斛泉源</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=设计模型" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">设计模型</h3><h4 class="item-desc">你离总监又近了一步</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/zt/design-workflow" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-animation"></i></div><h3 class="item-title">掌握设计流程</h3><h4 class="item-desc">重要的事情说3遍</h4></div></a></div></div></div></div><div class="hr-submenu submenu-3 "><div class="s-wrap"><div class="s-items flex lg:f-7"><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=设计规范" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-website-2"></i></div><h3 class="item-title">设计规范</h3><h4 class="item-desc">条条框框的大学问</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=改版" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-like"></i></div><h3 class="item-title">改版设计</h3><h4 class="item-desc">实战案例和方法大揭秘</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/设计趋势" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-progress"></i></div><h3 class="item-title">设计趋势</h3><h4 class="item-desc">不落窠臼之法</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/设计评审" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-emoji"></i></div><h3 class="item-title">设计评审</h3><h4 class="item-desc">教你应对设计评审</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=述职报告&type=post" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-book"></i></div><h3 class="item-title">述职报告</h3><h4 class="item-desc">工作总结是一门学问</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/设计思维" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-link"></i></div><h3 class="item-title">设计思维</h3><h4 class="item-desc">成长从转变思维开始</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=晋升&type=post" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-link"></i></div><h3 class="item-title">职业晋升方法</h3><h4 class="item-desc">加薪晋级看这里</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_2qplAvMiDHUtPIlUF9FLpUPcvra" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">品牌设计实战课</h3><h4 class="item-desc">进阶热门好课</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_2vXOuVPLiNoQU9rFTkoL7I4hWI7" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">剪映专业必修课</h3><h4 class="item-desc">零基础到剪辑高手</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_2r78OQgPmpapN8YLshEWhkuw2u9" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">自媒体运营实战</h3><h4 class="item-desc">最佳入门教材</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">优设课堂</h3><h4 class="item-desc">火什么看这里</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_36YjFO0cT6vvJ7gSvr6CHmNYY0n" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">提升百倍表现力</h3><h4 class="item-desc">优设爆款课程</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_3ACJB6TLbpS5nFFsIGWxy7z9wZ5" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">Seedance 2.0</h3><h4 class="item-desc">从入门到精通</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_2qdv2TMC32m5bEBMRvP6WDw9KJD" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-course-1"></i></div><h3 class="item-title">AI视频系统入门课</h3><h4 class="item-desc">全面讲解主流AI视频制作</h4></div></a></div></div></div></div><div class="hr-submenu submenu-4 "><div class="s-wrap"><div class="s-items flex lg:f-7"><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/aigc" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-ai"></i></div><h3 class="item-title">AIGC干货</h3><h4 class="item-desc">AI的热门资源都在这</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/uisdc-first-free-font" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-font"></i></div><h3 class="item-title">优设标题黑</h3><h4 class="item-desc">全网下载高达590W次</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/配色神器" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-color"></i></div><h3 class="item-title">配色神器</h3><h4 class="item-desc">不用为配色发愁</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://uiiiuiii.com/software/587490.html" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">9G素材大礼包</h3><h4 class="item-desc">优优教程网倾情整理</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://color.uisdc.com/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-color"></i></div><h3 class="item-title">配色导航</h3><h4 class="item-desc">人气很高的配色导航</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/175-tide-of-the-brush" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-illustration"></i></div><h3 class="item-title">175款国潮插画笔刷</h3><h4 class="item-desc">PS与iPad都能使用</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/cover-design-of-the-collection" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-like"></i></div><h3 class="item-title">作品集封面</h3><h4 class="item-desc">帮你掌握作品集封面设计</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://hao.uisdc.com/font/" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-font"></i></div><h3 class="item-title">免费字体导航</h3><h4 class="item-desc">全是可商用的字体</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/category/hot-download" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-article-10"></i></div><h3 class="item-title">设计师下载频道</h3><h4 class="item-desc">今年这里会好好运营</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/样机素材" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-vip"></i></div><h3 class="item-title">样机素材</h3><h4 class="item-desc">高品质样机素材</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/similarsites" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-hot"></i></div><h3 class="item-title">Similarsites</h3><h4 class="item-desc">大名鼎鼎的找相似网站</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/?s=短视频" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-uu-1"></i></div><h3 class="item-title">短视频</h3><h4 class="item-desc">短视频资源神器</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://www.uisdc.com/tag/设计插件" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-i-application"></i></div><h3 class="item-title">设计插件</h3><h4 class="item-desc">设计师必备法宝</h4></div></a></div><div class="f-item s-item"><a class="f-box s-box" href="https://aixzd.com/rank/week" target="_blank"><div class="s-item-content"><div class="item-ico"><i class="ico icon-svg-15"></i></div><h3 class="item-title">AI工具月度榜单</h3><h4 class="item-desc">超级创作者觉醒</h4></div></a></div></div></div></div></div></div></div></div></div><div class="post-related-fixed"><div class="b-wrap use-vue"><h3 class="b-title"><strong class="title">继续阅读</strong></h3>
+<div class="main">
+    <div class="items">
+                    <div class="item">
+                <div class="item-wrap">
+                    <div class="item-thumb">
+                        <a href="https://www.uisdc.com/art-toys-trend" target="_blank">
+                            <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2020/08/uisdc-isux-20200806banner.png)"></i>                        </a>
+                    </div>
+                    <div class="item-main">
+                        <a href="https://www.uisdc.com/art-toys-trend" target="_blank">
+                            <h2 class="item-title">腾讯万字干货！2020-2021 设计趋势报告：潮玩篇</h2>
+                        </a>
+                        <h4 class="item-meta">
+                            <div is="meta-read-later" pid="383105"></div><i class="meta-item meta-views">9.0w人气</i>                        </h4>
+                    </div>
+                </div>
+            </div>
+                    <div class="item">
+                <div class="item-wrap">
+                    <div class="item-thumb">
+                        <a href="https://www.uisdc.com/most-simple-3d-project-felix" target="_blank">
+                            <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2016/11/most-simple-3d-project-felix.jpg)"></i>                        </a>
+                    </div>
+                    <div class="item-main">
+                        <a href="https://www.uisdc.com/most-simple-3d-project-felix" target="_blank">
+                            <h2 class="item-title">神器丨可能是最简单的3D建模软件Project Felix</h2>
+                        </a>
+                        <h4 class="item-meta">
+                            <div is="meta-read-later" pid="207354"></div><i class="meta-item meta-views">9.0w人气</i>                        </h4>
+                    </div>
+                </div>
+            </div>
+                    <div class="item">
+                <div class="item-wrap">
+                    <div class="item-thumb">
+                        <a href="https://www.uisdc.com/useful-vr-3d-modeling-tools" target="_blank">
+                            <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2016/11/useful-vr-3d-modeling-tools.jpg)"></i>                        </a>
+                    </div>
+                    <div class="item-main">
+                        <a href="https://www.uisdc.com/useful-vr-3d-modeling-tools" target="_blank">
+                            <h2 class="item-title">VR丨有哪些靠谱的VR开发工具 —— 3D建模篇</h2>
+                        </a>
+                        <h4 class="item-meta">
+                            <div is="meta-read-later" pid="208382"></div><i class="meta-item meta-views">8.1w人气</i>                        </h4>
+                    </div>
+                </div>
+            </div>
+                    <div class="item">
+                <div class="item-wrap">
+                    <div class="item-thumb">
+                        <a href="https://www.uisdc.com/magicavoxel" target="_blank">
+                            <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/covers/201909/magicavoxel-b.jpg)"></i>                        </a>
+                    </div>
+                    <div class="item-main">
+                        <a href="https://www.uisdc.com/magicavoxel" target="_blank">
+                            <h2 class="item-title">想学最好上手的3D建模软件MagicaVoxel？这里有超多教程！</h2>
+                        </a>
+                        <h4 class="item-meta">
+                            <div is="meta-read-later" pid="334418"></div><i class="meta-item meta-views">6.8w人气</i>                        </h4>
+                    </div>
+                </div>
+            </div>
+            </div>
+</div>
+</div></div><div class="footer-fav">
+  <div class="container clearfix">
+    <div class="fl site-info">
+      <h2> <a href="/about" target="_blank"> 优设网 uisdc.com </a> </h2>
+      <div class="site-p">
+        <a href="/about" target="_blank">
+          <p>2012年成立至今，是国内极具人气的设计师交流学习平台</p>
+          <p>看设计文章，学软件教程，找灵感素材，尽在优设网</p>
+        </a>
+      </div>
+    </div>
+    <div class="fr site-fav">
+      <span class="btn-group"><a href="#" class="btn btn-fav btn-orange btn-orange-little hide_sm"> <i class="icon-1-heart-border"></i> 按Ctrl+D收藏本站 </a><a href="https://www.uisdc.com" class="btn btn-orange"> <i class="icon-return"></i> 返回首页 </a></span>    </div>
+    <div class="site-girl">
+            <div class="girl fl">
+        <div class="girl-in">
+          <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2025/01/uisdc-dp-2x.png)"></i>        </div>
+        <div class="girl-hi girl-hi-ewm">
+          <i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2025/01/uisdc-ewm-hi-2x.png)"></i>        </div>
+      </div>
+      <div class="girl-info hide_md">
+        <h4> 优设官方周边 </h4>
+        <h4> 小黄鸡 </h4>
+      </div>
+          </div>
+  </div>
+</div><div class="footer-navi">
+  <div class="container clearfix">
+    <div class="about widget fl">
+      <h2 class="title">关于我们</h2>
+      <p>优设是国内专业设计师平台，2012年创办至今，作为行业风向标，我们14年来专注于设计师创作者的学习成长交流。 通过优设网、AIXZD、优创网分别沉淀优质内容。是一家集齐媒体、内容、服务的多元化平台。MCN矩阵@优设AIGC 在微博、微信、小红书、抖音、B站布局，全网粉丝过千万。</p>
+    </div>
+    <div class="navis fl hide_sm">
+  <div class="navi">
+    <h2 class="title">热门频道</h2>
+    <ul>
+            <li> <a href="https://www.uisdc.com/tag/aigc" target="_blank">AIGC专题</a> </li>
+      <li> <a href="https://aixzd.com/" target="_blank">AI星踪岛</a> </li>
+      <li> <a href="https://hao.uisdc.com/" target="_blank">设计导航</a> </li>
+      <li> <a href="https://pro.uisdc.com/" target="_blank">设计课程</a> </li>
+      <li> <a href="https://www.uisdc.com/group" target="_blank">优设9图</a> </li>
+      <li> <a href="https://www.uisdc.com/hunter" target="_blank">细节猎人</a> </li>
+    </ul>
+  </div>
+  <div class="navi">
+    <h2 class="title">AI频道</h2>
+    <ul>
+            <li> <a href="https://aixzd.com/tools" target="_blank">AI工具</a> </li>
+      <li> <a href="https://aixzd.com/robots" target="_blank">AI机器人</a> </li>
+      <li> <a href="https://aixzd.com/rank/week" target="_blank">AI排行榜</a> </li>
+      <li> <a href="https://xue.uisdc.com/" target="_blank">AI课程</a> </li>
+      <li> <a href="https://aixzd.com/category/video" target="_blank">AI视频</a> </li>
+      <li> <a href="https://aixzd.com/category/draw" target="_blank">AI生图</a> </li>
+    </ul>
+  </div>
+  <div class="navi">
+    <h2 class="title">支持与服务</h2>
+    <ul>
+            <li> <a href="https://www.uisdc.com/about" target="_blank">广告投放</a> </li>
+      <li> <a href="https://www.uisdc.com/about" target="_blank">联系我们</a> </li>
+      <li> <a href="https://www.uisdc.com/contribution" target="_blank">作者投稿</a> </li>
+      <li> <a href="https://www.uisdc.com/friendlink" target="_blank">友链申请</a> </li>
+      <li> <a href="https://www.uisdc.com/about" target="_blank">意见反馈</a> </li>
+      <li> <a href="https://www.uisdc.com/font-empower" target="_blank">字体授权</a> </li>
+    </ul>
+  </div>
+</div><div class="ewms widget fr hide_sm">
+  <ul class="clearfix">
+    <li class="li-shequn">
+      <div class="ico">
+        <i class="icon-qun"></i>
+        <h4>官方社群</h4>
+      </div>
+      <div class="ewm-content hide ewm-qun">
+        <div class="ewm-main clearfix">
+          <div class="ewm-qun-1">
+            <h2><i class="ico icon-wechat-2"></i> 优设官方微信群</h2>
+            <div class="ewm-qun-ul">
+              <ul>
+                <li><i class="num">01</i>优设AIGC自学交流群</li><li><i class="num">02</i>优设小红书个人IP交流群</li><li><i class="num">03</i>优设设计师交流群</li><li><i class="num">04</i>优设UI设计师交流群</li><li><i class="num">05</i>优设交互设计师交流群</li><li><i class="num">06</i>优设电商交流群</li><li><i class="num">07</i>优设私单群</li>              </ul>
+              <ul>
+                <li><i class="num">08</i>优设硬件种草交流群</li><li><i class="num">09</i>优设同城搭子群</li><li><i class="num">10</i>优设大学生交流群</li><li><i class="num">11</i>优设插画师交流群</li><li><i class="num">12</i>优设平面品牌设计师交流群</li><li><i class="num">13</i>优设3D设计师交流群</li><li><i class="num">14</i>优设摄影剪辑爱好者交流群</li>              </ul>
+
+            </div>
+          </div>
+          <div class="ewm-qun-2">
+            <div class="thumb-div"> <i class="thumb" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/08/ewm-uisdc411.webp);"></i> </div>
+            <h3>微信扫码 添加管理员 招财</h3>
+            <h5>微信号： 扫码添加</h5>
+            <h5>严格审核打造高质量交流群</h5>
+            <h5>进群会有面试题谢绝打广告</h5>
+          </div>
+        </div>
+      </div>
+    </li>
+    <li>
+      <div class="ico">
+        <i class="icon-sina-1"></i>
+        <h4>优设微博</h4>
+      </div>
+      <div class="ewm-content hide ewm-weibo">
+        <div class="ewm-main clearfix">
+          <div class="items">
+            <div class="item"><a href="https://weibo.com/uidesign" target="_blank"><span class="item-ico">@</span><h2>优设AIGC</h2><h4>400W粉丝！每日更新设计干货</h4></a></div><div class="item"><a href="https://weibo.com/uisdc2012" target="_blank"><span class="item-ico">@</span><h2>优设</h2><h4>强烈推荐！优设官方品牌微博</h4></a></div><div class="item"><a href="https://weibo.com/uiiiuiii" target="_blank"><span class="item-ico">@</span><h2>优优教程网 </h2><h4>官方微博，海量教程看不完</h4></a></div><div class="item"><a href="https://weibo.com/uisdcjichuying" target="_blank"><span class="item-ico">@</span><h2>优设基础训练营</h2><h4>零基础入门，带你成为软件高手</h4></a></div>          </div>
+                  </div>
+    </li>
+    <li>
+      <div class="ico">
+        <i class="icon-wechat-1"></i>
+        <h4>优设微信</h4>
+      </div>
+      <div class="ewm-content hide ewm-wechat">
+        <div class="ewm-main clearfix">
+          <div class="thumb-div fl"> <i class="thumb" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/06/wechat-2026.webp);"></i> </div>
+          <h4>每天官微五分钟</h4>
+          <h4>一年萌新变大神</h4>
+          <h4> <span> <i class="icon-wechat-1"></i> 扫码关注 </span> </h4>
+        </div>
+      </div>
+    </li>
+  </ul>
+  <div class="like">
+    <strong>1000W</strong>
+    <h3>优设新媒体矩阵等你来关注</h3>
+  </div>
+</div>  </div>
+  <div class="container container-bq">
+    <div class="bands">
+    <div class="items">
+        <div class="item"> <a href="https://www.uisdc.com" target="_blank"><i class="band band-icon"><i class="ico icon-logo-1"></i></i> <span class="picHD">优设</span> </a> </div><div class="item"> <a href="https://aixzd.com" target="_blank"><i class="band band-icon"><i class="ico icon-aixzd-logo"></i></i> <span class="picHD">AI星踪岛</span> </a> </div><div class="item"> <a href="https://ai.uisdc.com/" target="_blank"><i class="band band-icon"><i class="ico icon-icon-logo-7"></i></i> <span class="picHD">AI自学平台</span> </a> </div><div class="item"> <a href="https://pro.uisdc.com" target="_blank"><i class="band band-icon"><i class="ico icon-logo-8"></i></i> <span class="picHD">优设大课堂</span> </a> </div><div class="item"> <a href="https://hao.uisdc.com" target="_blank"><i class="band band-icon"><i class="ico icon-logo-4"></i></i> <span class="picHD">设计师导航</span> </a> </div><div class="item"> <a href="https://www.uisdc.com/hunters" target="_blank"><i class="band band-icon"><i class="ico icon-logo-5"></i></i> <span class="picHD">细节猎人</span> </a> </div>    </div>
+</div>  </div>
+</div>  <div class="footer">
+    <div class="footer-colors"></div>
+    <div class="footer-colors colors-shadow"></div>
+    <div class="container">
+      <div class="footer-honour"><div class="honour"><div class="a-item"><div class="item-wrap"><div class="lb bdiv"><i class="icon-ds-left"></i></div><div class="rb bdiv"><i class="icon-ds-right"></i></div><h3>湖北省文化创意产业</h3><h4>协会副会长单位</h4></div></div><div class="a-item"><div class="item-wrap"><div class="lb bdiv"><i class="icon-ds-left"></i></div><div class="rb bdiv"><i class="icon-ds-right"></i></div><h3>湖北工业大学</h3><h4>数字艺术产业学院理事单位</h4></div></div><div class="a-item"><div class="item-wrap"><div class="lb bdiv"><i class="icon-ds-left"></i></div><div class="rb bdiv"><i class="icon-ds-right"></i></div><h3>东方设计奖</h3><h4>全国高校创新设计大赛运营单位</h4></div></div><div class="a-item"><div class="item-wrap"><div class="lb bdiv"><i class="icon-ds-left"></i></div><div class="rb bdiv"><i class="icon-ds-right"></i></div><h3>工信国际</h3><h4>数智设计创新应用伙伴</h4></div></div><div class="a-item"><div class="item-wrap"><div class="lb bdiv"><i class="icon-ds-left"></i></div><div class="rb bdiv"><i class="icon-ds-right"></i></div><h3>微博十大影响力</h3><h4>设计美学机构</h4></div></div></div></div><div class="friendlinks hide_xs_sm"><h6>优设推荐：</h6><ul class="friendlinks-ul"><li><a href="https://ai.uisdc.com/" title="AIGC导航" target="_blank">AIGC导航</a></li>
+<li><a href="https://www.uisdc.com/tag/midjourney" title="Midjourney" target="_blank">Midjourney</a></li>
+<li><a href="https://www.uisdc.com/tag/stable-diffusion" title="Stable Diffusion" target="_blank">Stable Diffusion</a></li>
+<li><a href="https://www.uisdc.com/tag/ai%E7%BB%98%E7%94%BB" title="AI绘画" target="_blank">AI绘画</a></li>
+<li><a href="https://www.uisdc.com/archives" title="热门设计文章" target="_blank">热门设计文章</a></li>
+<li><a href="https://www.uisdc.com/tag/%E7%BD%91%E9%A1%B5%E8%AE%BE%E8%AE%A1" title="网页设计" target="_blank">网页设计</a></li>
+<li><a href="https://www.uisdc.com/tag/IP%E8%AE%BE%E8%AE%A1" title="IP设计" target="_blank">IP设计</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%85%83%E5%AE%87%E5%AE%99" title="元宇宙" target="_blank">元宇宙</a></li>
+<li><a href="https://www.uisdc.com/tag/%E7%9B%B4%E6%92%AD%E8%AE%BE%E8%AE%A1" title="直播设计" target="_blank">直播设计</a></li>
+<li><a href="https://www.uisdc.com/tag/B%E7%AB%AF%E8%AE%BE%E8%AE%A1" title="B端设计" target="_blank">B端设计</a></li>
+<li><a href="https://www.uisdc.com/tag/figma" title="Figma" target="_blank">Figma</a></li>
+<li><a href="https://www.uisdc.com/tag/C4D" title="C4D" target="_blank">C4D</a></li>
+<li><a href="https://www.uisdc.com/tag/ai%e7%bb%98%e7%94%bb" title="AI绘画" target="_blank">AI绘画</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%8C%85%E8%A3%85%E8%AE%BE%E8%AE%A1" title="包装设计" target="_blank">包装设计</a></li>
+<li><a href="https://www.uisdc.com/tag/%E7%94%A8%E6%88%B7%E4%BD%93%E9%AA%8C" title="用户体验" target="_blank">用户体验</a></li>
+<li><a href="https://www.uisdc.com/tag/%E8%AE%BE%E8%AE%A1%E5%A4%A7%E8%B5%9B" title="设计大赛" target="_blank">设计大赛</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%85%8D%E8%B4%B9%E5%AD%97%E4%BD%93" title="免费字体" target="_blank">免费字体</a></li>
+<li><a href="https://www.uisdc.com/uisdc-first-free-font" title="优设标题黑" target="_blank">优设标题黑</a></li>
+<li><a href="https://www.uisdc.com/tag/%e8%ae%be%e8%ae%a1%e5%b8%88%e4%bd%9c%e5%93%81%e9%9b%86" title="作品集" target="_blank">作品集</a></li>
+<li><a href="https://www.uisdc.com/category/site-recommend" title="酷站" target="_blank">酷站</a></li>
+<li><a href="https://www.uisdc.com/tag/%E8%8B%B9%E6%9E%9C" title="苹果" target="_blank">苹果</a></li>
+<li><a href="https://www.uisdc.com/zt/design-guideline" title="设计规范" target="_blank">设计规范</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%9B%BE%E5%BA%93" title="高清图片素材网站" target="_blank">高清图片素材网站</a></li>
+<li><a href="https://www.uisdc.com/tag/%E7%B4%A0%E6%9D%90%E4%B8%8B%E8%BD%BD" title="素材下载" target="_blank">素材下载</a></li>
+<li><a href="https://www.uisdc.com/photoshop-matting-techniques" title="PS抠图" target="_blank">PS抠图</a></li>
+<li><a href="https://www.uisdc.com/tag/ppt%E6%A8%A1%E6%9D%BF" title="PPT模版" target="_blank">PPT模版</a></li>
+<li><a href="https://www.uisdc.com/category/hot-download/texture-and-background" title="纹理下载" target="_blank">纹理下载</a></li>
+<li><a href="https://www.uisdc.com/category/hot-download/fonts-download" title="字体下载" target="_blank">字体下载</a></li>
+<li><a href="https://www.uisdc.com/tgideas-wechat-app-development" title="微信小程序开发" target="_blank">微信小程序开发</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%B0%8F%E7%A8%8B%E5%BA%8F%E8%AE%BE%E8%AE%A1" title="小程序设计" target="_blank">小程序设计</a></li>
+<li><a href="https://www.uisdc.com/category/special/interview" title="设计师专访" target="_blank">设计师专访</a></li>
+<li><a href="https://www.uisdc.com/tag/%E9%85%8D%E8%89%B2" title="配色" target="_blank">配色</a></li>
+<li><a href="https://www.uisdc.com/zt/redesign" title="如何改版" target="_blank">如何改版</a></li>
+<li><a href="https://www.uisdc.com/category/hot-download/tools-download" title="设计软件" target="_blank">设计软件</a></li>
+<li><a href="https://www.uisdc.com/tag/mockups" title="样机素材" target="_blank">样机素材</a></li>
+<li><a href="https://www.uisdc.com/tag/sketch" title="Sketch" target="_blank">Sketch</a></li>
+<li><a href="https://event.uisdc.com/" title="设计大赛" target="_blank">设计大赛</a></li>
+<li><a href="https://hao.uisdc.com/book/" title="设计书籍" target="_blank">设计书籍</a></li>
+<li><a href="https://hao.uisdc.com/" title="设计导航" target="_blank">设计师必备网站</a></li>
+<li><a href="https://www.uisdc.com/category/lecture-of-design" title="设计公开课" target="_blank">设计公开课</a></li>
+<li><a href="https://xue.uisdc.com/" title="设计师培训" target="_blank">设计师培训</a></li>
+<li><a href="https://www.uisdc.com/ppt-learn-guide" title="ppt学习教程" target="_blank">ppt学习教程</a></li>
+<li><a href="https://www.uisdc.com/tag/ios-%e8%ae%be%e8%ae%a1" title="iOS设计指南" target="_blank">iOS设计指南</a></li>
+<li><a href="https://www.uisdc.com/tag/ps%E6%8A%80%E5%B7%A7" title="PS技巧" target="_blank">PS技巧</a></li>
+<li><a href="https://www.uisdc.com/category/uiicon/logos" title="Logo设计" target="_blank">Logo设计</a></li>
+<li><a href="https://www.uisdc.com/talk_topic/%e8%ae%be%e8%ae%a1%e7%a7%81%e5%8d%95" title="设计私单" target="_blank">设计私单</a></li>
+<li><a href="https://www.uisdc.com/different-city-designer-salary" title="设计师薪水" target="_blank">设计师薪水</a></li>
+<li><a href="https://www.uisdc.com/designer-self-study-2" title="设计自学" target="_blank">设计自学</a></li>
+<li><a href="https://www.uisdc.com/" title="优设网" target="_blank">优设网</a></li>
+<li><a href="https://uiiiuiii.com/" title="优优网" target="_blank">优优网</a></li>
+<li><a href="https://www.uisdc.com/" title="设计师联盟" target="_blank">设计师联盟</a></li>
+<li><a href="https://www.uisdc.com/" title="设计网站" target="_blank">设计网站</a></li>
+<li><a href="https://www.uisdc.com/" title="网页设计联盟" target="_blank">网页设计联盟</a></li>
+<li><a href="https://www.uisdc.com/" title="优秀设计" target="_blank">优秀设计</a></li>
+<li><a href="https://www.uisdc.com/tag/%E4%BA%A4%E4%BA%92%E8%AE%BE%E8%AE%A1" title="交互设计" target="_blank">交互设计</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%B9%B3%E9%9D%A2%E8%AE%BE%E8%AE%A1%E5%B8%88" title="平面设计师" target="_blank">平面设计师</a></li>
+<li><a href="https://www.uisdc.com/tag/%E8%AE%BE%E8%AE%A1%E5%B8%88%E8%87%AA%E5%AD%A6" title="自学网" target="_blank">自学网</a></li>
+<li><a href="https://www.uisdc.com/tag/%E6%8A%A0%E5%9B%BE%E5%B7%A5%E5%85%B7" title="在线抠图" target="_blank">在线抠图</a></li>
+<li><a href="https://www.uisdc.com/how-to-learn-ps" title="ps新手入门教程" target="_blank">ps新手入门教程</a></li>
+<li><a href="https://www.uisdc.com/tag/%E5%9B%BE%E6%A0%87%E4%B8%8B%E8%BD%BD" title="图标下载" target="_blank">图标下载</a></li>
+<li><a href="https://www.uisdc.com/tag/%E6%B1%82%E8%81%8C%E7%AE%80%E5%8E%86" title="设计求职简历" target="_blank">设计求职简历</a></li>
+<li><a href="https://www.uisdc.com/tag/%E8%81%8C%E5%9C%BA%E8%A7%84%E5%88%92" title="设计师职场规划" target="_blank">设计师职场规划</a></li>
+<li><a href="https://www.uisdc.com/tag/%E7%AE%80%E5%8E%86%E6%A8%A1%E6%9D%BF" title="设计简历模版" target="_blank">设计简历模版</a></li>
+<li><a href="https://www.uisdc.com/zt/films-poster-design" title="电影海报设计" target="_blank">电影海报设计</a></li>
+<li><a href="https://www.uisdc.com/zt/banner-design" title="Banner设计" target="_blank">Banner设计</a></li>
+<li><a href="https://www.uisdc.com/tag/app%E8%AE%BE%E8%AE%A1" title="App设计" target="_blank">App设计</a></li>
+<li><a href="https://www.uisdc.com/tag/%E8%AE%BE%E8%AE%A1%E8%B6%8B%E5%8A%BF" title="设计趋势" target="_blank">设计趋势</a></li>
+<li><a href="https://www.uisdc.com/tag/%E8%AE%BE%E8%AE%A1%E5%B8%88%E8%A1%A8%E6%83%85%E5%8C%85" title="设计师表情包" target="_blank">设计师表情包</a></li>
+<li><a href="https://www.uisdc.com/category/ai" title="AI创作" target="_blank">AI创作</a></li>
+<li><a href="https://hao.uisdc.com/ai/" title="AI工具导航" target="_blank">AI工具导航</a></li>
+<li><a href="https://www.uisdc.com/tag/%e8%ae%be%e8%ae%a1%e9%a3%8e%e6%a0%bc" title="设计风格" target="_blank">设计风格</a></li>
+<li><a href="https://www.uisdc.com/tag/%e8%ae%be%e8%ae%a1%e6%96%b9%e6%b3%95" title="设计方法" target="_blank">设计方法</a></li></ul></div><div class="copyright">
+  <p>
+    <i class="asline line1">
+      本网站所有数据及文档均受《著作权法》及相关法律法规保护，任何组织及个人不得侵权，违者我司将依法追究侵权责任，情节严重者将报警处理，特此声明。 优设网法律顾问：刘杰律师
+    </i><br>
+    <i class="asline"> Copyright &copy; 2026 <strong> <a class="site-link" href="https://www.uisdc.com" title="优设-UISDC" rel="home"><span>优设-UISDC</span></a></strong> </i>
+    <i class="asline hide_xs">- 优设网官方微信号：youshege</i>
+    <i class="asline hide_xs_sm">
+      - <a target="_blank" href="https://beian.miit.gov.cn">鄂ICP备16005435号-1 </a>
+      <a href="http://www.beian.gov.cn/portal/registerSystemInfo?recordcode=42018502001134"> 鄂公网安备 42018502001134号 </a>
+    </i>
+  </p>
+</div>    </div>
+  </div>
+<div class="fixed-right hide">
+  <div class="menus">
+        <span class="item ewm hide_sm"> <i class="icon-ewm"></i>
+      <div class="code-div">
+        <div class="ewmDiv">
+          <div class="ewm-item ewm-wechat">
+            <div class="code-wrap">
+              <div class="code" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/06/wechat-2026.webp);"></div>
+            </div>
+            <div class="ewm-main">
+              <p>每天官微五分钟<br>一年萌新变大神</p>
+              <h5> <i class="icon-wechat"></i> 扫码关注 </h5>
+            </div>
+          </div>
+          <div class="ewm-item ewm-weibo">
+            <a href="https://weibo.com/uidesign" target="_blank">
+              <div class="code-wrap">
+                <div class="code" style="background-image:url(https://image.uisdc.com/wp-content/uploads/2019/01/weibo.png);"></div>
+              </div>
+              <div class="ewm-main">
+                <p>每天10篇设计干货<br>300万设计师关注！</p>
+                <h5> <i class="icon-sina"></i> 访问官方微博 </h5>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </span>
+  </div>
+  <div class="gotop">
+    <a href="#" class="go_top item"> <i class="icon-top2"></i> </a>
+  </div>
+</div><div class="part-dropdown" id="allposts_dropdown">
+  <div class="container">
+    <div class="dropdown-content">
+      <div class="main">
+        <section class="dropdown-section dropdown-allposts">
+          <div class="section-content">
+            <div class="item"><a href="https://www.uisdc.com/archives" target="_blank"><i class="icon-nav-post-1"></i><h3>全部文章</h3><h4>每日更新专业及时</h4></a></div><div class="item"><a href="https://www.uisdc.com/tag/aigc" target="_blank"><i class="icon-i-ai"></i><h3>AIGC</h3><h4>进站必看的热门频道</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/uiicon" target="_blank"><i class="icon-ui"></i><h3>UI设计</h3><h4>入门到进阶的优质频道</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/element-of-web-ui" target="_blank"><i class="icon-web"></i><h3>网页设计</h3><h4>Get前沿趋势专业内容</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/graphic" target="_blank"><i class="icon-graphic"></i><h3>平面设计</h3><h4>创意灵感的源泉</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/draw" target="_blank"><i class="icon-painting"></i><h3>手绘</h3><h4>实用的基础教程</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/tools-download" target="_blank"><i class="icon-nav-post-11"></i><h3>神器推荐</h3><h4>必备的行业百宝箱</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/product" target="_blank"><i class="icon-pm"></i><h3>产品</h3><h4>不容错过大厂设计案列</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/e-commerce" target="_blank"><i class="icon-e-commerce"></i><h3>电商</h3><h4>能卖货的电商设计秘籍</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/hot-download" target="_blank"><i class="icon-article-10"></i><h3>下载资源</h3><h4>琳琅满目的资源已打包</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/interaction" target="_blank"><i class="icon-interactive"></i><h3>交互设计</h3><h4>提升用户的每一次体验</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/work-blueprint" target="_blank"><i class="icon-nav-post-12"></i><h3>职场经验</h3><h4>职场规划升职加薪</h4></a></div>          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div><div class="part-dropdown" id="hotcats_dropdown">
+  <div class="container">
+    <div class="dropdown-content">
+      <div class="main">
+        <section class="dropdown-section dropdown-hotcats dropdown-5">          <div class="section-content">
+            <div class="item"><a href="https://www.uisdc.com/group" target="_blank"><i class="icon-photo9"></i><h3>优设9图</h3><h4>优设爆火的干货频道</h4></a></div><div class="item"><a href="https://aixzd.com/" target="_blank"><i class="icon-icon-aixzd"></i><h3>AI星踪岛</h3><h4>国内专业AI内容平台</h4></a></div><div class="item"><a href="https://www.uisdc.com/zt" target="_blank"><i class="icon-nav-hot-1"></i><h3>干货专题</h3><h4>学习成长地图干货满满</h4></a></div><div class="item"><a href="https://www.uisdc.com/hunters" target="_blank"><i class="icon-nav-hot-2"></i><h3>细节猎人</h3><h4>60秒学1个热门产品亮点</h4></a></div><div class="item"><a href="https://event.uisdc.com/" target="_blank"><i class="icon-nav-hot-8"></i><h3>活动大赛</h3><h4>精彩纷呈的设计活动及赛事</h4></a></div><div class="item"><a href="https://nova.aixzd.com" target="_blank"><i class="icon-icon-prompt"></i><h3>AI提示词</h3><h4>一键复用高级审美提示词</h4></a></div><div class="item"><a href="https://www.uisdc.com/category/hangye" target="_blank"><i class="icon-nav-hot-7"></i><h3>行业新闻</h3><h4>行业大事小事全知道</h4></a></div><div class="item"><a href="https://www.uisdc.com/aigc365" target="_blank"><i class="icon-record-study"></i><h3>AI头条</h3><h4>热门测评一网打尽</h4></a></div><div class="item"><a href="https://www.uisdc.com/news" target="_blank"><i class="icon-nav-hot-3"></i><h3>优设AI情报</h3><h4>行业资讯一站知晓</h4></a></div><div class="item"><a href="https://www.uicreater.com/" target="_blank"><i class="icon-article-11"></i><h3>设计服务</h3><h4>一站式数字创意服务平台</h4></a></div>          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div><div class="part-dropdown" id="hao_dropdown">
+  <div class="container">
+    <div class="dropdown-content">
+      <div class="main">
+        <section class="dropdown-section dropdown-hotcats dropdown-5">
+          <div class="section-content">
+            <div class="item"><a href="https://hao.uisdc.com/" target="_blank"><i class="icon-nav-hao-1"></i><h3>设计导航</h3><h4>精选520个设计师网站</h4></a></div><div class="item"><a href="https://hao.uisdc.com/ai" target="_blank"><i class="icon-nav-ai"></i><h3>优设AI导航</h3><h4>全面实用的AI工具</h4></a></div><div class="item"><a href="https://hao.uisdc.com/book" target="_blank"><i class="icon-nav-hao-2"></i><h3>图书导航</h3><h4>高分必读设计书籍大全</h4></a></div><div class="item"><a href="https://hao.uisdc.com/font" target="_blank"><i class="icon-nav-icon-10"></i><h3>字体导航</h3><h4>优质好用的字体合集</h4></a></div><div class="item"><a href="https://color.uisdc.com/" target="_blank"><i class="icon-nav-hao-4"></i><h3>色彩导航</h3><h4>中日传统色彩一网打尽</h4></a></div>          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="part-dropdown" id="xue_dropdown">
+  <div class="container">
+    <div class="dropdown-content">
+      <div class="main">
+        <div class="part-xue-recommend b"><div class="x-items"><div class="x-item x-style-2"><a class="x-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_3GXTQWAxqjmcxyPii7Exhp6pVMp" target="_blank"><div class="item-thumb"><i class="thumb thumb-img thumb-pos-top"><img alt="(零基础→高薪岗) AI 智能体电商设计工作流特训营（第10期）" src="https://wechatapppro-1252524126.cdn.xiaoeknow.com/app93lq5ohp1421/image/b_u_5cc56b3466a6a_Z1rTwx7g/40fuetmvlzp696.jpg"></i><h5 class="item-tag"><i class="txt">好评如潮</i></h5></div><h2 class="item-title"><strong class="title">(零基础→高薪岗) AI 智能体电商设计工作流特训营（第10期）</strong></h2><h4 class="item-xiyinli"><i class="tag-xyl xyl-2"><i class="txt">提高3倍电商工作效率</i></i></h4></a></div><div class="x-item x-style-3"><a class="x-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_3J8M1O24UE9mOfUNz7rRzTfVBhi" target="_blank"><div class="item-thumb"><i class="thumb thumb-img thumb-pos-top"><img alt="🔥 零基础玩转 AI 设计搭子：Workbuddy 高能实战课！" src="https://wechatapppro-1252524126.cdn.xiaoeknow.com/app93lq5ohp1421/image/b_u_5cc56b3466a6a_Z1rTwx7g/jp88oemtvfx9is.jpg"></i><h5 class="item-tag"><i class="txt">名师亲授</i></h5></div><h2 class="item-title"><strong class="title">🔥 零基础玩转 AI 设计搭子：Workbuddy 高能实战课！</strong></h2><h4 class="item-xiyinli"><i class="tag-xyl xyl-3"><i class="txt">零基础也能拥有AI设计搭子</i></i></h4></a></div><div class="x-item x-style-4"><a class="x-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_3JUp6jJVglFv9NgIxOdBLIrNZGy" target="_blank"><div class="item-thumb"><i class="thumb thumb-img thumb-pos-top"><img alt="🔥零基础用秒悟 AI 做网站、小程序与 APP 实战必修课" src="https://wechatapppro-1252524126.cdn.xiaoeknow.com/app93lq5ohp1421/image/b_u_5cc56b3466a6a_Z1rTwx7g/ojf8txmu6svukf.jpg"></i><h5 class="item-tag"><i class="txt">爆款热卖</i></h5></div><h2 class="item-title"><strong class="title">🔥零基础用秒悟 AI 做网站、小程序与 APP 实战必修课</strong></h2><h4 class="item-xiyinli"><i class="tag-xyl xyl-4"><i class="txt">不会编程也能独立开发APP</i></i></h4></a></div><div class="x-item x-style-1"><a class="x-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_3KgAanQcm46iWpwFDEk1RsOo5y3" target="_blank"><div class="item-thumb"><i class="thumb thumb-img thumb-pos-top"><img alt="用 Codex 搞定日常工作/内容创作/Skill/自动化的实战必修课" src="https://wechatapppro-1252524126.cdn.xiaoeknow.com/app93lq5ohp1421/image/b_u_5cc56b3466a6a_Z1rTwx7g/uv011cmv7tf2lg.jpg"></i><h5 class="item-tag"><i class="txt">人气好课</i></h5></div><h2 class="item-title"><strong class="title">用 Codex 搞定日常工作/内容创作/Skill/自动化的实战必修课</strong></h2><h4 class="item-xiyinli"><i class="tag-xyl xyl-1"><i class="txt">让Codex帮你搞定重复工作</i></i></h4></a></div><div class="x-item x-style-2"><a class="x-box" href="https://pro.uisdc.com/p/t_pc/goods_pc_detail/goods_detail/course_3IUovJIa7LxldZDhsdhIMQK5jHN" target="_blank"><div class="item-thumb"><i class="thumb thumb-img thumb-pos-top"><img alt="「零基础」设计师必学 Codex × Figma AI 实战课" src="https://wechatapppro-1252524126.cdn.xiaoeknow.com/app93lq5ohp1421/image/b_u_5cc56b3466a6a_Z1rTwx7g/us7cqamtbfd6b5.jpg"></i><h5 class="item-tag"><i class="txt">名师亲授</i></h5></div><h2 class="item-title"><strong class="title">「零基础」设计师必学 Codex × Figma AI 实战课</strong></h2><h4 class="item-xiyinli"><i class="tag-xyl xyl-2"><i class="txt">让AI按你的设计规范持续出图</i></i></h4></a></div></div><div class="x-btns"><a href="https://pro.uisdc.com" target="_blank" class="btn btn-orange"><i class="btn-txt">查看全部课程</i></a></div></div>      </div>
+    </div>
+  </div>
+</div><div class="part-dropdown dropdown-search" id="search_dropdown">
+  <div class="mark"> </div>
+  <div class="container">
+    <div class="dropdown-content">
+      <div class="search-content">
+        <h2>搜索</h2>
+        <div class="form">
+          <form class="" action="https://www.uisdc.com" method="get" autocomplete="off">
+            <input type="text" autocomplete="off" class="txt" name="s" data-placeholder="请输入搜索关键词" value="">
+            <a class="hotsearch" href="https://hot.uisdc.com/" target="_blank"><i class="ico icon-icon-group-hot"></i> 热搜榜</a>
+            <button type="submit" class="btn"> <i class="icon-search"></i> <span class="word">搜索</span></button>
+            <i class="ji2-icon"></i>
+          </form>
+        </div>
+        <div class="search-keywords">
+          <a href="https://www.uisdc.com/?s=ChatGPT">ChatGPT</a><a href="https://www.uisdc.com/?s=Codex">Codex</a><a href="https://www.uisdc.com/?s=Opus">Opus</a><a href="https://www.uisdc.com/?s=Prompt">Prompt</a><a href="https://www.uisdc.com/?s=Astra">Astra</a><a href="https://www.uisdc.com/?s=Figma">Figma</a><a href="https://www.uisdc.com/?s=%E4%BC%98%E8%AE%BE%E6%A0%87%E9%A2%98%E9%BB%91">优设标题黑</a><a href="https://www.uisdc.com/?s=%E5%8D%B3%E6%A2%A6">即梦</a><a href="https://www.uisdc.com/?s=Vibe+Coding">Vibe Coding</a><a href="https://www.uisdc.com/?s=Gemini">Gemini</a><a href="https://www.uisdc.com/?s=AIGC">AIGC</a><a href="https://www.uisdc.com/?s=Nano+Banana">Nano Banana</a><a href="https://www.uisdc.com/?s=%E5%8F%AF%E5%95%86%E7%94%A8%E5%AD%97%E4%BD%93">可商用字体</a><a href="https://www.uisdc.com/?s=%E7%A7%81%E5%8D%95">私单</a><a href="https://www.uisdc.com/?s=opc%E4%B8%80%E4%BA%BA%E5%85%AC%E5%8F%B8">opc一人公司</a><a href="https://www.uisdc.com/?s=%E4%BD%9C%E5%93%81%E9%9B%86">作品集</a><a href="https://www.uisdc.com/?s=%E7%89%88%E6%9D%83">版权</a><a href="https://www.uisdc.com/?s=GPT">GPT</a><a href="https://www.uisdc.com/?s=%E8%AE%BE%E8%AE%A1%E8%A7%84%E8%8C%83">设计规范</a><a href="https://www.uisdc.com/?s=Logo%E8%AE%BE%E8%AE%A1">Logo设计</a><a href="https://nova.aixzd.com/" class="red-light" target="_blank"><i class="ico icon-fire"></i> 热门！超好用的AI提示词</a><a href="https://hao.uisdc.com/font/" class="red-light" target="_blank"><i class="ico icon-like-1"></i> 找免费字体？看这里</a><a href="https://hao.uisdc.com/ai/" class="red-light" target="_blank"><i class="ico icon-i-ai"></i> 热门！实用的300+AI工具</a><a href="https://pro.uisdc.com/" class="red-light" target="_blank"><i class="ico icon-i-event"></i> 2026最新AI好课</a><a href="https://aixzd.com/" class="red-light" target="_blank"><i class="ico icon-fire"></i> 全新体验！AI机器人之家</a>        </div>
+        <div class="recent">
+          <h3>近期热门 <a class="sub-link" href="https://hot.uisdc.com/posts" target="_blank"><i class="ico icon-btn-bang"></i></a></h3>
+          <div class="recent-content">
+            <div class="items">
+              <div class="item"><div class="post-item"><a href="https://www.uisdc.com/design-review-skill" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/07/ysbanner-20260728-3.webp)"></i></div><div class="item-main"><h4>我养了一个设计评审专家Skill，帮你一键提升设计质量！</h4><h5>11.2w 设计师在看</h5></div></a></div></div><div class="item"><div class="post-item"><a href="https://www.uisdc.com/vibe-coding-full-stack-portfolio" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/08/ysbanner-20260822-5.webp)"></i></div><div class="item-main"><h4>Vibe Coding保姆级教程！教你用Codex做一个作品集网站</h4><h5>4.1w 设计师在看</h5></div></a></div></div><div class="item"><div class="post-item"><a href="https://www.uisdc.com/character-sheet-prompts" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/10/ysbanner-20261025-1.webp)"></i></div><div class="item-main"><h4>我整理了58组AI角色设定图提示词！从三视图到表情动作，直接复制使用</h4><h5>3.6w 设计师在看</h5></div></a></div></div><div class="item"><div class="post-item"><a href="https://www.uisdc.com/vibe-coding-15" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/07/ysbanner-20260721-3.webp)"></i></div><div class="item-main"><h4>不会代码也能做产品！从零开始的Vibe Coding保姆级教程</h4><h5>8.6w 设计师在看</h5></div></a></div></div><div class="item"><div class="post-item"><a href="https://www.uisdc.com/image-to-video" target="_blank"><div class="item-thumb"><i class="thumb " style="background-image:url(https://image.uisdc.com/wp-content/uploads/2026/08/ysbanner-20260827-1.webp)"></i></div><div class="item-main"><h4>超多案例实测！教你掌握GPT Image 2+即梦进阶视频玩法</h4><h5>3.5w 设计师在看</h5></div></a></div></div>            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <span class="dropdown-close" data-modal-id="search_dropdown"> <i class="icon-close"></i> </span>
+  </div>
+</div><div class="modal-menu" id="modal_menu"><div class="modal-content"></div></div><div class="drop-popups b" id="drop_popups">
+  <div class="popup-container">
+    <div is="drop-popup" v-for="popup in popups" :key="popup.id" :popupid="popup.id">
+      <div is="drop-popup-postfav" v-if="popup.id=== 'drop_popup_postfav'"></div>
+      <div is="drop-popup-termfav" v-if="popup.id=== 'drop_popup_termfav'"></div>
+      <div is="drop-popup-postzan" v-if="popup.id=== 'drop_popup_postzan'"></div>
+      <div is="drop-popup-readlater" v-if="popup.id=== 'drop_popup_readlater'"></div>
+      <div is="drop-popup-fav-full" v-if="popup.id=== 'drop_popup_fav_full'"></div>
+          </div>
+  </div>
+</div>
+<div class="vue-modals" id="vue_modal">
+  <div is="vue-modal" :modal_id="'modal-user-fav-pro-intro'" v-if="this.modal=='user_fav_pro_intro'"><div is="user-fav-pro-intro-modal"></div></div><div is="vue-modal" :modal_id="'modal-user-fav-pro-purchase-success'" v-if="this.modal=='user_fav_pro_purchase_success'"><div is="user-fav-pro-purchase-success"></div></div>  <div is="zanemoji-modal"></div>
+  <div is="comment-image-modal"></div>
+</div>
+<div class="use-vue">
+  <div is="contact-uisdc-modal"></div>
+  <div is="uisdc-survey"></div>
+  </div>
+<script type="text/javascript">
+  (function() {
+    var uisdc = {};
+    uisdc.ajax="https://www.uisdc.com/ajax.php";uisdc.loginEWM="https://open.weixin.qq.com/connect/qrconnect?appid=wxb45da3659fa239c0&scope=snsapi_login&redirect_uri=https%3A%2F%2Fwww.uisdc.com%2Fajax.php%3Faction%3Dwechat_web_login%26bind%3D%26redirect%3Dhttps%253A%252F%252Fwww.uisdc.com%252Fpretty-derby-3d&state=08a617a41fbdc757746998f116aa54d4&login_type=jssdk&self_redirect=false&style=black&href=https%3A%2F%2Fwww.uisdc.com%2Fwp-content%2Fthemes%2FU%2Fvendor%2Flizus%2Fwp-continue%2Fstatic%2Fcss%2Fwxlogin.css";uisdc.loginWechatEWM="https://open.weixin.qq.com/connect/oauth2/authorize?appid=wxf2e43f74fc6a84c7&redirect_uri=https%3A%2F%2Fwww.uisdc.com%2Fajax.php%3Faction%3Dwechat_login%26bind%3D%26redirect%3Dhttps%253A%252F%252Fwww.uisdc.com%252Fpretty-derby-3d&state=db6c4cade573fef1ca8123646522199f&response_type=code&scope=snsapi_userinfo#wechat_redirect";uisdc.loginEWMOffi="https://www.uisdc.com/wp-content/themes/U/wechat/qrcode.php";uisdc.checkLoginEWMOffi="https://www.uisdc.com/wp-content/themes/U/wechat/check_login.php";uisdc.wechatOffi="https://www.uisdc.com/ajax.php?action=wechatoffi_login";uisdc.username="可不填昵称，会随机生成...";uisdc.default_avatar="https://image.uisdc.com/wp-content/uploads/2018/06/avatar-uisdc-chat.png";uisdc.is="singular";uisdc.pid=451986;uisdc.post_type="post";uisdc.wechat_share_info={title:'去年日本最大手游爆款《赛马娘》，是怎么做3D模型的？',desc:'本文分享了《赛马娘》角色 3D 建模中，有关建模组概要、建模规格的相关内容。',thumb:'https://www.uisdc.com/wp-content/uploads/2022/03/uisdc-banner-20220320-9.jpg'};
+    window.uisdc = uisdc;
+  })();
+</script>
+<script type="text/javascript">
+  (function() {
+    if (typeof Promise != 'function') {
+      document.write('<script src="https://www.uisdc.com/wp-content/themes/U/ui/2021/js/browser-polyfill.min.js" charset="utf-8"><\/script>');
+    }
+  })();
+</script>
+<!--[if IE]>
+  <script src="https://www.uisdc.com/wp-content/themes/U/ui/2021/js/browser.min.js" charset="utf-8"></script>
+  <![endif]-->
+<script>var uisdc_live="{\"default\":{\"title\":\"\\u7cbe\\u6311\\u7ec6\\u9009\\uff01\\u5e26\\u4f60\\u89e3\\u9501AI\\u65f6\\u4ee3\\u4e0b\\u7684\\u6700\\u65b0\\u6280\\u80fd\",\"subtitle\":\"\\u706b\\u4ec0\\u4e48\\u770b\\u8fd9\\u91cc\\uff0c\\u884c\\u4e1a\\u98ce\\u5411\\u6807\",\"author\":\"\\u4f18\\u8bbe\\u7c89\\u4e1d\\u798f\\u5229\\u5b98\",\"author_avatar\":\"https:\\/\\/image.uisdc.com\\/wp-content\\/uploads\\/2026\\/08\\/uisdc411-tx.webp\",\"author_info\":\"AI\\u65f6\\u4ee3\\u4e0b\\uff0c\\u521b\\u4f5c\\u73af\\u5883\\u5de8\\u53d8\\uff0c\\u521b\\u9020\\u8005\\u89c9\\u9192\\uff0c\\u4e3a\\u4f60\\u7cbe\\u5fc3\\u51c6\\u5907\\u884c\\u4e1a\\u798f\\u5229\\uff0c\\u6253\\u9020\\u5c5e\\u4e8e\\u4f60\\u7684\\u8d85\\u7ea7\\u4e2a\\u4f53\\u3002\",\"ewm\":\"https:\\/\\/image.uisdc.com\\/wp-content\\/uploads\\/2026\\/08\\/ewm-uisdc411.webp\",\"desc_list\":[{\"txt\":\"\\u70ed\\u95e8\\u6d41\\u884c\\u7684AIGC\\u5de5\\u5177\\u53ca\\u7d20\\u6750\\u8d44\\u6599\\u5305 \"},{\"txt\":\"\\u6bcf\\u5929\\u83b7\\u5f97\\u6700\\u65b0AI\\u60c5\\u62a5\\u53ca\\u884c\\u4e1a\\u70ed\\u95e8\\u6559\\u7a0b\"},{\"txt\":\"\\u89e3\\u9501\\u6700\\u65b0\\u7684AI\\u5de5\\u5177\\u53ca\\u5de5\\u4f5c\\u6d41\\uff0c\\u4e0a\\u624b\\u5373\\u7528\"}]},\"live\":false}";</script><script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/jquery.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/pica.min.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/vue.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/vue2-touch-events.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/touchEvent.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/qrcode.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/prism.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/jquery.qrcode.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/jquery.crop.js" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/vue-component.js?v=4.6.33" charset="utf-8"></script>
+<script src="https://assets.uisdc.com/assets/2021/js/web.js?v=4.6.33" charset="utf-8"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            document.querySelectorAll('.code-container').forEach(function(container) {
+                // 创建复制按钮
+                const copyBtn = document.createElement('button');
+                copyBtn.className = 'copy-btn';
+                copyBtn.innerHTML = '<i class="icon icon-copy"></i> 复制内容';
+
+                // 获取代码内容
+                const pre = container.querySelector('pre');
+                const codeText = pre.textContent;
+
+                // 添加点击事件
+                copyBtn.addEventListener('click', function() {
+                    navigator.clipboard.writeText(codeText).then(function() {
+                        // 显示成功提示
+                        const successMsg = document.createElement('span');
+                        successMsg.className = 'copy-success';
+                        successMsg.innerHTML = '<i class="icon icon-checked-1"></i>';
+
+                        // 移除已存在的提示
+                        const existingMsg = container.querySelector('.copy-success');
+                        if (existingMsg) existingMsg.remove();
+
+                        container.appendChild(successMsg);
+
+                        // 2秒后移除提示
+                        setTimeout(function() {
+                            successMsg.remove();
+                        }, 2000);
+                    }).catch(function(err) {
+                        console.error('复制失败: ', err);
+                    });
+                });
+
+                container.appendChild(copyBtn);
+            });
+        });
+    </script>
+<div class="modal-award modal-award-new modal-part" id="modal_award"><div class="modal-wrap"><div class="modal-content"><h3 class="modal-toptitle"><i class="ico icon-wechatpay"></i> 微信赞赏</h3><h2 class="modal-title">好内容值得被赞赏</h2><h4 class="modal-desc">学到了，来请作者喝杯咖啡吧</h4><div class="modal-qrcode"><img src="" class="qrcode"><strong>土拨鼠</strong></div><h4 class="modal-meta">优设提醒：您的赞赏金额将直接打赏给作者</h4></div><i class="close modal-close" data-modal-id="modal_award" v-on:click="closeClick"><i class="icon-close"></i></i></div></div><div class="modal-award modal-award-new modal-part" id="modal_award"><div class="modal-wrap"><div class="modal-content"><h3 class="modal-toptitle"><i class="ico icon-wechatpay"></i> 微信赞赏</h3><h2 class="modal-title">好内容值得被赞赏</h2><h4 class="modal-desc">学到了，来请作者喝杯咖啡吧</h4><div class="modal-qrcode"><img src="" class="qrcode"><strong>土拨鼠</strong></div><h4 class="modal-meta">优设提醒：您的赞赏金额将直接打赏给作者</h4></div><i class="close modal-close" data-modal-id="modal_award" v-on:click="closeClick"><i class="icon-close"></i></i></div></div><script src="//ip.uisdc.com" charset="utf-8" defer></script>
+</body>
+
+</html>
+<!-- Dynamic page generated in 0.170 seconds. -->
+<!-- Cached page generated by WP-Super-Cache on 2026-11-19 01:59:20 -->
+
+<!-- super cache -->

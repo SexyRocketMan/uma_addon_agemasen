@@ -1,0 +1,392 @@
+TEXT OBTAINED THROUGH A READER PROXY, NOT FROM AN ORDINARY FETCH.
+Direct GET of https://zhuanlan.zhihu.com/p/658955827 returned HTTP 403 (650-byte body,
+archived beside this file as *.http403.html). The text below was retrieved through
+https://r.jina.ai/ , a third-party readability proxy, on 2026-11-18. It is therefore
+second-hand twice over: a proxy's rendering of a page we could not fetch ourselves.
+Links in the body carry zhihu search-token URLs added by the proxy's markup pass.
+
+Title: 【02】赛马娘角色渲染还原--头发和身体
+
+URL Source: https://zhuanlan.zhihu.com/p/658955827
+
+Markdown Content:
+​
+
+目录
+
+2023.10.16修正viewDirOffset的计算
+
+2023.10.07新增了身体部分
+
+## 总目录
+
+未完待续
+
+## 完整效果
+
+![Image 1](https://picx.zhimg.com/v2-f46f3960e09cef8b2f81ad7ae2a12bbd_1440w.jpg)
+
+![Image 2: 动图封面](https://pic4.zhimg.com/v2-14dd784ab5af8d67f1d66a0b8d68d67b_b.jpg)
+
+## 头发部分
+
+### 先上效果
+
+![Image 3](https://pic2.zhimg.com/v2-96a9d87c1d382f97951f440fdadd2ecb_1440w.jpg)
+
+原始效果（左）和还原效果（右）
+
+### 模型
+
+需要uv、顶点色、法线、[切线](https://zhida.zhihu.com/search?content_id=234563223&content_type=Article&match_order=1&q=%E5%88%87%E7%BA%BF&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MTIsInEiOiLliIfnur8iLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ1NjMyMjMsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.XseY1z91b04IqzKTm_QsbMDZRg2EwUxBIY4fziq8ig4&zhida_source=entity)（用来描边）
+
+tips：描边用到的修改后的法线存在切线信息中，而不是分享中说的第二套uv
+
+![Image 4](https://pic4.zhimg.com/v2-3556e322a370e9f7838c310ece2fb901_1440w.jpg)
+
+### 顶点色
+
+![Image 5](https://pic1.zhimg.com/v2-19e4a1c4a9568c42bbb0034963de4966_1440w.jpg)
+
+顶点色r通道 控制描边
+
+![Image 6](https://pica.zhimg.com/v2-3e662d9b2d999f503f27b7cd423aad46_1440w.jpg)
+
+顶点色g通道 控制描边
+
+![Image 7](https://pic1.zhimg.com/v2-3c4a52da0ff98a48aac5d275ad444046_1440w.jpg)
+
+顶点色b通道 控制法线偏移
+
+### 贴图
+
+![Image 8](https://picx.zhimg.com/v2-9d109c6881cc507a19d7afbace6c88a3_1440w.jpg)
+
+共六张贴图，其中DirtTex_EmissiveTex是4*4纯黑色贴图，其余贴图介绍如下：
+
+![Image 9](https://pic1.zhimg.com/v2-b135893291860bdd0c829f6ca1719806_1440w.jpg)
+
+MainTex.rgb
+
+![Image 10](https://pic4.zhimg.com/v2-f61a06ce647aa06c9411469548a5345d_1440w.jpg)
+
+ToonMap.rgb 暗面
+
+![Image 11](https://pic1.zhimg.com/v2-fe7a510890225ebd7cbd92a783b7c050_1440w.jpg)
+
+TripleMaskMap.r 阴影 在明暗二分渲染中使用
+
+![Image 12](https://pica.zhimg.com/v2-8ca748e5451c590c25b059ae64329c74_1440w.jpg)
+
+TripleMaskMap.g 控制高光范围
+
+![Image 13](https://pica.zhimg.com/v2-4198258cdb22f2a4b0bd8936fc87c678_1440w.jpg)
+
+TripleMaskMap.b 剔除
+
+![Image 14](https://picx.zhimg.com/v2-e1fb383e9b418af0c82497684d592d0b_1440w.jpg)
+
+OptionMaskMap.g 环境反射
+
+![Image 15](https://pic4.zhimg.com/v2-90599ad7d10237c275f23ce79a4f318f_1440w.jpg)
+
+OptionMaskMap.b 用作边缘光Mask
+
+![Image 16](https://pic1.zhimg.com/v2-0eb1df7aaf35e4beb82845a6c8169b5e_1440w.jpg)
+
+EnvMap.r 灰度图 环境
+
+### 顶点着色器
+
+本文省略了对于主界面渲染没有影响的雾效、dirt、[自发光](https://zhida.zhihu.com/search?content_id=234563223&content_type=Article&match_order=1&q=%E8%87%AA%E5%8F%91%E5%85%89&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MTIsInEiOiLoh6rlj5HlhYkiLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ1NjMyMjMsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.svx_Z9JV-T6pSanBO5BsOjAZ0CNgg1l3ei2h7fiCRLs&zhida_source=entity)等计算
+
+[顶点着色器](https://zhida.zhihu.com/search?content_id=234563223&content_type=Article&match_order=2&q=%E9%A1%B6%E7%82%B9%E7%9D%80%E8%89%B2%E5%99%A8&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MTIsInEiOiLpobbngrnnnYDoibLlmagiLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ1NjMyMjMsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MiwiemRfdG9rZW4iOm51bGx9.1zm4eTwcNr0YY3FRgBanZlrl2pkh7as0zq5Q8yu4DVg&zhida_source=entity)使用了面部中心点和顶点色b通道进行法线偏移
+
+计算了positionWS（用作计算viewDir和雾效）、positionCS、normalWS、normalVS
+
+```
+v2f vert(appdata v)
+{
+	v2f o;
+	float3 positionWS = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1));
+	float4 positionCS = mul(UNITY_MATRIX_VP, float4(positionWS, 1));
+	o.vertex = positionCS;
+	o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+
+        //_HairNormalBlend ("_HairNormalBlend", Range(0, 1)) = 1
+	float normalOffset = lerp(1, v.color.b, _HairNormalBlend);
+
+	float3 normalWS = UnityObjectToWorldNormal(v.normalOS);
+	float3 faceCenterToObjectDir = normalize(positionWS - _FaceCenterPos);
+	faceCenterToObjectDir *= dot(normalWS, faceCenterToObjectDir) >= 0 ? 1.0 : -1.0;
+
+	o.normalWSOffset = lerp(normalWS, faceCenterToObjectDir,
+							normalOffset * abs(dot(normalWS, faceCenterToObjectDir)));
+
+	o.normalWS = normalWS;
+	o.color = v.color;
+	o.positionWS = positionWS;
+	o.normalVS = normalize(mul((float3x3)UNITY_MATRIX_MV, v.normalOS));
+
+	return o;
+}
+```
+
+![Image 17](https://pic3.zhimg.com/v2-984b0763945a954c7584476747ad03c4_1440w.jpg)
+
+法线偏移前（左）偏移后（右）
+
+### 剔除
+
+使用TripleMaskMap的b通道剔除，用来表现一些细小的形状，可以减少建模时需要的[面数](https://zhida.zhihu.com/search?content_id=234563223&content_type=Article&match_order=1&q=%E9%9D%A2%E6%95%B0&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MTIsInEiOiLpnaLmlbAiLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ1NjMyMjMsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.ryfmpqgt53ABy7nWuso5EjrMFhywJz_iQg8hIgW5lgU&zhida_source=entity)，这里用分享的图做例子，比较明显
+
+```
+half3 tripleMaskMap = tex2D(_TripleMaskMap, i.uv);
+if (tripleMaskMap.b < _Cutoff)
+{
+	discard;
+}
+```
+
+![Image 18](https://pic1.zhimg.com/v2-024d4669ffac8457fa2372fe68eff60c_1440w.jpg)
+
+剔除前
+
+![Image 19](https://pic1.zhimg.com/v2-c67e3e48d7f237baf580732e3a3a5bee_1440w.jpg)
+
+剔除后
+
+### 半兰伯特光照
+
+使用自定义光源方向和偏移后的法线计算半兰伯特光照
+
+```
+float useOriginalDirectionalLight = float(_UseOriginalDirectionalLight) >= 1.0 ? 1.0 : 0.0;
+float3 directionalLightDir = lerp(normalize(_WorldSpaceLightPos0),
+								  normalize(_OriginalDirectionalLightDir),
+								  useOriginalDirectionalLight);
+float halfLambert = dot(i.normalWSOffset, directionalLightDir) * 0.5 + 0.5;
+```
+
+![Image 20](https://pic4.zhimg.com/v2-973f5d2b93c0ee6492743a3164616839_1440w.jpg)
+
+半兰伯特光照
+
+### 明暗二分渲染
+
+单独设置明暗区域的颜色，通过a通道控制混合方式
+
+_ToonStep控制暗部范围
+
+_ToonFeather控制羽化程度
+
+```
+// _ToonBrightColor = (1,1,1,0)
+float3 diffuseColor = tex2D(_MainTex, i.uv) * _LightColor0.rgb;
+if(0.5 >= _ToonBrightColor.a)
+{
+	diffuseColor *= _ToonBrightColor;
+}
+else
+{
+	diffuseColor += _ToonBrightColor;
+}
+
+// _ToonDarkColor = (0.85,0.85,0.85,0)
+float3 toonColor = tex2D(_ToonMap, i.uv) * _LightColor0 * _GlobalToonColor.rgb;
+if(0.5 >= _ToonDarkColor.a)
+{
+	toonColor *= _ToonDarkColor;
+}
+else
+{
+	toonColor += _ToonDarkColor;
+}
+
+float t = saturate(
+	(_ToonStep - _ToonFeather - tripleMaskMap.r * halfLambert) / _ToonFeather + 1.0);
+t = 0.0 >= _ToonFeather ? 0.0 : t;
+
+diffuseColor = lerp(diffuseColor, toonColor, t);
+```
+
+![Image 21](https://pica.zhimg.com/v2-fa34cd03678284236f692b6604db1808_1440w.jpg)
+
+明暗二分
+
+### 高光
+
+使用了前面提到的[高光贴图](https://zhida.zhihu.com/search?content_id=234563223&content_type=Article&match_order=1&q=%E9%AB%98%E5%85%89%E8%B4%B4%E5%9B%BE&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MTIsInEiOiLpq5jlhYnotLTlm74iLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ1NjMyMjMsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.TYoxD6W1FX_Jbk5ZXSvO4XbJOl_T63LkGEuYeUr-Kfo&zhida_source=entity)控制高光范围
+
+使用n·v做trick计算高光
+
+```
+float3 viewDir = normalize(_WorldSpaceCameraPos - i.positionWS);
+
+//_RimHorizonOffset = 0
+//_RimVerticalOffset = 0
+bool2 isRimOffset = step(float2(_RimHorizonOffset, _RimVerticalOffset), float2(0.0, 0.0));
+half2 rimOffset;
+rimOffset.x = isRimOffset.x ? 1.0 : -1.0;
+rimOffset.y = isRimOffset.y ? 1.0 : -1.0;
+
+//rimOffset.xy = (1,1)
+half3 viewDirOffset = lerp(viewDir, mul(float3(rimOffset.x, 0, 0), UNITY_MATRIX_V), abs(_RimHorizonOffset));
+viewDirOffset = lerp(viewDirOffset, mul(float3(0, rimOffset.y, 0), UNITY_MATRIX_V), abs(_RimVerticalOffset));
+
+float nv = dot(viewDirOffset, i.normalWS);
+
+half specularPower = max(_SpecularPower * 10.0 + 1.0, 0.0);
+half3 specularColor = tripleMaskMap.g * min(pow(max(nv, 0.0), specularPower), 1.0);
+specularColor = specularColor * _LightColor0.rgb * _SpecularColor.rgb;
+specularColor = max(specularColor, float3(0.0, 0.0, 0.0));
+
+float3 color = diffuseColor + specularColor;
+```
+
+![Image 22](https://picx.zhimg.com/v2-67e34965b7715ecbcededd5662230893_1440w.jpg)
+
+高光（左）和加上高光后（右）
+
+### 环境反射
+
+主要影响皇冠部分，提升金属质感
+
+```
+//UnUsed、Enviroment、Rim
+half2 optionMaskMap = tex2D(_OptionMaskMap, i.uv).gb;
+
+//_UseOptionMaskMap = 1;
+optionMaskMap = lerp(float2(0, 0.5), optionMaskMap, float(_UseOptionMaskMap));
+
+half3 envMap = tex2D(_EnvMap, (i.normalVS.xy + 1.0) * 0.5);
+
+//_EnvRate = 0.400000006
+//_EnvBias = 5
+//optionMaskMap.x 环境反射贴图
+color = lerp(color, color * envMap * _EnvBias, optionMaskMap.x * _EnvRate);
+```
+
+![Image 23](https://pic3.zhimg.com/v2-83cbcf46e17132526817650bd40d4d26_1440w.jpg)
+
+加上环境反射后
+
+### 边缘光
+
+卡渲常见的边缘光计算方式
+
+使用n·l和power处理边缘光bloom
+
+使用边缘光Mask贴图控制边缘光范围
+
+```
+float3 dirtTex = tex2D(_DirtTex, i.uv) * _DirtScale;
+
+half2 rimColor;
+rimColor.x = saturate((_RimStep - _RimFeather - nv) / _RimFeather + 1.0);
+// _RimColor = (1,1,1,0.117684677)
+rimColor.x = pow(rimColor.x, 3) * _RimColor.a;
+
+// _RimHorizonOffset2 = 0
+// _RimVerticalOffset2 = 0
+bool2 isRimOffset2 = step(float2(_RimHorizonOffset2, _RimVerticalOffset2), float2(0.0, 0.0));
+half2 rimOffset2;
+rimOffset2.x = isRimOffset2.x ? 1.0 : -1.0;
+rimOffset2.y = isRimOffset2.y ? 1.0 : -1.0;
+
+half3 viewDirOffset2 = lerp(viewDir, mul(float3(rimOffset2.x, 0, 0), UNITY_MATRIX_V), abs(_RimHorizonOffset2));
+viewDirOffset2 = lerp(viewDirOffset2, mul(float3(0, rimOffset2.y, 0), UNITY_MATRIX_V), abs(_RimVerticalOffset2));
+
+float nv2 = dot(viewDirOffset2, i.normalWS);
+
+rimColor.y = saturate((_RimStep2 - _RimFeather2 - nv2) / _RimFeather2 + 1.0);
+rimColor.y = pow(rimColor.y, 3) * _RimColor.a;
+
+//边缘光Mask
+rimColor.xy = optionMaskMap.y * rimColor.xy;
+
+//_RimSpecRate = 0
+//_SpecularColor = (0.921568632,0.737254918,0.474509805)
+//_RimColor = (1,1,1,0.117684677)
+half3 rimSpecularColor = lerp(_SpecularColor, _RimColor, _RimSpecRate);
+
+float nl = dot(directionalLightDir, i.normalWS);
+nl = max(nl, 0.0);
+
+//_RimShadow = 2
+//_RimShadowRate = 0
+rimSpecularColor = (nl + _RimShadow + _RimShadowRate) * rimSpecularColor * rimColor.x;
+
+color += rimSpecularColor * _GlobalRimColor.rgb;
+
+// _RimColor2 = (1, 1, 1, 1)
+// _RimSpecRate2 = 0.5
+half3 rimSpecularColor2 = lerp(_SpecularColor, _RimColor2, _RimSpecRate2);
+
+//_RimShadowRate2 = 0
+rimSpecularColor2 = (nl + _RimShadowRate2) * rimSpecularColor2 * rimColor.y;
+
+color += rimSpecularColor2 * _GlobalRimColor.rgb;
+```
+
+![Image 24](https://pica.zhimg.com/v2-3bad6c3df74adc08ec04c72e288d782a_1440w.jpg)
+
+rimSpecularColor（左）和rimSpecularColor2（中）和加上环境光后（右）
+
+到这里已经和开头效果一样了，描边和其余部分之后再写
+
+## 身体部分
+
+由于身体部分和头发很像，这里就写在一起了。
+
+### 先上效果
+
+![Image 25](https://pica.zhimg.com/v2-9028abf7dad712ea52c775727dba0594_1440w.jpg)
+
+原始效果（左）和还原效果（右）
+
+### 模型
+
+需要uv、顶点色、法线、切线（用来描边）
+
+tips：描边用到的修改后的法线存在切线信息中，而不是分享中的第二套uv
+
+![Image 26](https://pic4.zhimg.com/v2-5e3365a1f891a756123715a01da70c89_1440w.jpg)
+
+### 顶点色
+
+由于不需要法线偏移，b通道没有信息，其余和头发相同
+
+![Image 27](https://pica.zhimg.com/v2-ec89650f9c818dee7d8721cb60be101c_1440w.jpg)
+
+顶点色
+
+### 贴图
+
+和头发一样六张贴图
+
+![Image 28](https://pic3.zhimg.com/v2-e501e0ccd5472da0c4468768ce76a5fe_1440w.jpg)
+
+### Shader
+
+区别在于一些参数的值不同：
+
+高光颜色不同，_SpecularColor不同
+
+高光强度不同，身体部分高光效果更弱，_SpecularPower头发为0.15，身体为1
+
+暗部范围略大，_ToonStep头发为0.3，身体为0.4
+
+以及顶点着色器没有进行法线偏移，[像素着色器](https://zhida.zhihu.com/search?content_id=234563223&content_type=Article&match_order=1&q=%E5%83%8F%E7%B4%A0%E7%9D%80%E8%89%B2%E5%99%A8&zd_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ6aGlkYV9zZXJ2ZXIiLCJleHAiOjE3OTUxOTc3MTIsInEiOiLlg4_ntKDnnYDoibLlmagiLCJ6aGlkYV9zb3VyY2UiOiJlbnRpdHkiLCJjb250ZW50X2lkIjoyMzQ1NjMyMjMsImNvbnRlbnRfdHlwZSI6IkFydGljbGUiLCJtYXRjaF9vcmRlciI6MSwiemRfdG9rZW4iOm51bGx9.x1a742NN3zodHKLVpEa294bncQHvz8Y2Yjpx6whXOL0&zhida_source=entity)计算半兰伯特光照时直接使用了未偏移的normalWS。
+
+`float halfLambert = dot(i.normalWS, directionalLightDir) * 0.5 + 0.5;`
+
+其余部分和头发一样。
+
+## 上一篇
+
+## 下一篇
+
+## References:
+
+[卫宫理：「细节到眼泪、眼睛、汗水，赛马娘3D角色模型技术分享」——Cygames21年11月技术分享（上篇）](https://zhuanlan.zhihu.com/p/441159789)
