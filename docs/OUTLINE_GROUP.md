@@ -177,3 +177,18 @@ blender --background --factory-startup --python Tools/probe_outline_offset_field
 
 `Tools/probe_outline_group.py` also walks the branch upstream of `Set Position`, which is how "the offset sits on the
 shell copy, not on the model" was established before anything was spliced into it.
+
+## Looking at it
+
+Two renderers in the viewer checkout answer the visual half, because the numbers only convince someone who already
+believes them:
+
+* `Tools/render_shell_compare.py <model.pmx> <dir>` paints the shell flat green, makes every other material
+  see-through, and renders it with the switch off and on. **Before**, the green hull is the model's own silhouette
+  with the eye showing through it - the hull sits *on* the surface, because a view-ray translation of 0.0027 units
+  does not expand anything. **After**, the silhouette is uniformly larger, the eye is covered, and `Thickness` 4.0
+  inflates it further - something the shipped path cannot do at all, `Thickness` being inert;
+* `Tools/render_export_normal_maps.py <model.pmx> <dir>` puts the two normal sets side by side as `n * 0.5 + 0.5`
+  RGB plus an angular-difference strip: measured on 1030, 12,103 vertices, the set is usable on **99.4%**, the
+  median angle between the two normals is **19.0°**, 48.9% are within 18° and **27.3%** beyond 45° - concentrated
+  where the game adjusts a silhouette (hair tips, hands, skirt edges, shoes).
