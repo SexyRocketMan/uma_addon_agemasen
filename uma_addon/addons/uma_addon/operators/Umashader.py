@@ -478,6 +478,14 @@ OUTLINE_MARK = "UMA_OutlineNormals"
 #: and 0 restores exactly what the shipped group did - so a model can be handed on with either half disabled.
 OUTLINE_SWITCH = "Use Exported Outline Normals"
 CUTOUT_SWITCH = "Cut Shell At Material Cutouts"
+#: How far the shell moves per unit of width: `offset = width x Thickness x this`. The width is the game's own
+#: (`_OutlineWidth` x `COLOR0.x`, written into `UMA_OutlineWidth`'s green by `contain_outline`, mean 0.266 on 1030),
+#: and `Thickness` is the library's own dial - **inert until this existed**: measured, 0.35, 2.0 and 6.0 all left the
+#: shell's displacement identical to five decimals because nothing reached the offset through it. At this constant a
+#: brow (width 1.0) moves 0.0105 units on a 1.65-unit model and the body (0.325) 0.0034 - the same order as the
+#: translation the shipped group produced (mean 0.0027), so this changes the *direction* of the shell's movement
+#: without changing how thick the line looks.
+OUTLINE_OFFSET_SCALE = 0.03
 
 
 def cutout_note(tree, nodes, what):
@@ -547,11 +555,20 @@ def outline_width_coverage(mesh_obj, attribute_name):
 
 
 def point_outline_group_at(group, attribute_name, depth=0, limit=4):
-    """Point the attribute-reading nodes inside the outline group at ``attribute_name``."""
+    """Point the attribute-reading nodes inside the outline group at ``attribute_name``.
+
+    Ours are left alone, and that is the whole point of the name test: `contain_outline` runs **after**
+    `point_outline_at_normals` in the shading operator, so without skipping `OUTLINE_MARK` this function retargets
+    the *direction* nodes from `UV4` to the width attribute on every run. The result was measured, not guessed: the
+    shell's offset came out `(+0.00, +0.00, +1.00)` for 5016 of 5433 displaced vertices - because
+    `UMA_OutlineWidth` holds `(0, width, 0)` and the add-on's mapping `(-x, -z, y)` of that is exactly `+Z` - while
+    its magnitude was right (|d| / width = 0.01027 against the constant 0.01050). A direction silently replaced by a
+    width is the most expensive shape of defect there is.
+    """
     changed = 0
     for node in group.nodes:
-        if node.name.startswith(CUTOUT_MARK):
-            continue                      # the cutout's own attribute is not an outline width
+        if node.name.startswith(CUTOUT_MARK) or node.name.startswith(OUTLINE_MARK):
+            continue                      # ours: the cutout's own attribute, and the exported normal set
         if node.type == "INPUT_ATTRIBUTE":
             name_socket = node.inputs.get("Name")
             if name_socket is not None and name_socket.default_value != attribute_name:
@@ -1009,7 +1026,7 @@ def outline_direction_absence(mesh_obj):
             "UV - see docs/OUTLINES.md" % (mesh_obj.name, OUTLINE_NORMAL_LAYER))
 
 
-def point_outline_at_normals(group, mesh_obj):
+def point_outline_at_normals(group, mesh_obj, width_attribute=""):
     """Feed the exported outline normal set into the group's *normal* term. Returns a one-line report, or None.
 
     The shell's displacement in the shipped group is
@@ -1123,8 +1140,144 @@ def point_outline_at_normals(group, mesh_obj):
     below_tree(group, wired)
     cutout_note(group, wired, OUTLINE_NOTE)
     note_datablock(group, note_text(OUTLINE_NOTE, "the shell is pushed along the exported set, not the mesh normal"))
-    return ("outline direction now %s (%0.0f%% unit, %0.0f%% signed of %d corners), width unchanged"
-            % (OUTLINE_NORMAL_LAYER, 100.0 * found["unit"], 100.0 * found["signed"], found["sample"]))
+    report = ("outline direction now %s (%0.0f%% unit, %0.0f%% signed of %d corners), width unchanged"
+              % (OUTLINE_NORMAL_LAYER, 100.0 * found["unit"], 100.0 * found["signed"], found["sample"]))
+    offset_report = replace_outline_offset(group, switch_socket, normalised.outputs["Vector"], width_attribute)
+    if offset_report:
+        print(f"[uma_addon] {offset_report}")
+        report = report + "; " + offset_report
+    return report
+
+
+def replace_outline_offset(group, switch_socket, direction, width_attribute):
+    """Make the shell's offset `direction x width x Thickness`, instead of the shipped sum of two terms.
+
+    Measured, and this is the whole reason the function exists: with the exported set already wired into the
+    direction term, the shell still moved as **one translation along the view ray** - direction coherence 0.917,
+    mean cosine to the view ray +0.901, to the vertex normal **-0.003**, mean 0.0027 units. Cutting the links into
+    the `Set Position` sum attributed it: the view-ray term was **78%** of the shell's movement and the direction
+    term 22% (0.0006 units), and setting every input the modifier exposes changed nothing at all (`Thickness` 0.35,
+    2.0 and 6.0 identical to five decimals; `Depth Offset` 0 and 1 likewise). So the library's arithmetic is a
+    workaround for *not having* a direction - it slides the hull along the view ray and reads its scale from an
+    attribute - and it cannot be dialled into an outline. This replaces it, behind the switch that already exists.
+
+    Two consequences worth naming:
+
+    * the view-ray term is gone, so the shell no longer depends on a camera: measured on the fixture, moving the
+      camera 30x further away changed **88.4%** of the shell's displacements by more than 10% before this and
+      changes nothing after it. That is what lets the viewport agree with a render;
+    * faces whose every corner has zero width are **dropped** from the shell. The game does not need that - its
+      outline is the same mesh with `zTest Equal`, so a zero-width vertex is simply hidden - but a real hull keeps
+      those faces on the surface, where they draw dark and stretch towards their moved neighbours. Measured on
+      1030: 17.9% of corners carry width 0 (cheeks, emoji eyes, tears) and 14.8% of shell vertices did not move.
+
+    With the switch off nothing here has any effect: the sum keeps its shipped inputs and the delete evaluates to
+    false, so the group is what it was.
+    """
+    set_position = None
+    shipped_offset = None
+    for link in group.links:
+        if link.to_node.type == 'SET_POSITION' and link.to_socket.name == "Offset":
+            set_position = link.to_node
+            shipped_offset = link.from_socket
+            break
+    if set_position is None or shipped_offset is None:
+        print("[uma_addon] the outline group has no Set Position to point, so the shell keeps the library's offset")
+        return None
+    if group.nodes.get(OUTLINE_MARK + " Offset Switch") is not None:
+        return ("the shell's offset is already the exported set x width (a second Shading run finds it wired)")
+
+    # the width the game itself uses, per corner, from the attribute `contain_outline` writes
+    if width_attribute:
+        attribute = group.nodes.new("GeometryNodeInputNamedAttribute")
+        attribute.name, attribute.label = OUTLINE_MARK + " Width", "%s: green holds the width" % width_attribute
+        attribute.data_type = 'FLOAT_VECTOR'
+        attribute.inputs["Name"].default_value = width_attribute
+        separate_width = group.nodes.new("ShaderNodeSeparateXYZ")
+        separate_width.name = OUTLINE_MARK + " Width Separate"
+        group.links.new(attribute.outputs["Attribute"], separate_width.inputs["Vector"])
+        width_socket = separate_width.outputs["Y"]
+    else:
+        # no width attribute on this model: a line of the neutral width is what it used to get, so keep that
+        constant_width = group.nodes.new("ShaderNodeValue")
+        constant_width.name, constant_width.label = OUTLINE_MARK + " Width", "no width attribute: a neutral 1.0"
+        constant_width.outputs[0].default_value = 1.0
+        width_socket = constant_width.outputs[0]
+
+    # `Thickness` is the library's own dial and has been inert all along: give it the job it looks like it has
+    thickness_input = group.nodes.new("NodeGroupInput")
+    thickness_input.name = OUTLINE_MARK + " Thickness"
+    thickness = thickness_input.outputs.get("Thickness")
+    if thickness is None:
+        print("[uma_addon] the group has no 'Thickness' input, so the shell's width is the width attribute alone")
+        thickness_socket = None
+    else:
+        thickness_socket = thickness
+
+    scale = group.nodes.new("ShaderNodeMath")
+    scale.name = OUTLINE_MARK + " Offset Scale"
+    scale.operation = 'MULTIPLY'
+    if thickness_socket is not None:
+        group.links.new(width_socket, scale.inputs[0])
+        group.links.new(thickness_socket, scale.inputs[1])
+    else:
+        group.links.new(width_socket, scale.inputs[0])
+        scale.inputs[1].default_value = 1.0
+    distance = group.nodes.new("ShaderNodeMath")
+    distance.name, distance.label = OUTLINE_MARK + " Offset Distance", "width x Thickness x %g" % OUTLINE_OFFSET_SCALE
+    distance.operation = 'MULTIPLY'
+    group.links.new(scale.outputs[0], distance.inputs[0])
+    distance.inputs[1].default_value = OUTLINE_OFFSET_SCALE
+
+    offset = group.nodes.new("ShaderNodeVectorMath")
+    offset.name, offset.label = OUTLINE_MARK + " Offset", "the exported set, scaled by the game's width"
+    offset.operation = 'MULTIPLY'
+    group.links.new(direction, offset.inputs[0])
+    group.links.new(distance.outputs[0], offset.inputs[1])
+
+    switch = group.nodes.new("GeometryNodeSwitch")
+    switch.name, switch.label = OUTLINE_MARK + " Offset Switch", "the whole offset: ours, or the library's sum"
+    switch.input_type = 'VECTOR'
+    group.links.new(switch_socket, switch.inputs["Switch"])
+    group.links.new(shipped_offset, switch.inputs["False"])
+    group.links.new(offset.outputs["Vector"], switch.inputs["True"])
+    for link in list(set_position.inputs["Offset"].links):
+        group.links.remove(link)
+    group.links.new(switch.outputs[0], set_position.inputs["Offset"])
+
+    # zero-width faces out of the shell: they belong on the surface, and on a hull they show there
+    dropped = 0
+    geometry_links = list(set_position.inputs["Geometry"].links)
+    if geometry_links:
+        source = geometry_links[0].from_socket
+        for link in geometry_links:
+            group.links.remove(link)
+        delete = group.nodes.new("GeometryNodeDeleteGeometry")
+        delete.name, delete.label = OUTLINE_MARK + " Drop Empty", "faces with no width are not part of a shell"
+        delete.domain = 'FACE'
+        delete.mode = 'ALL'
+        group.links.new(source, delete.inputs["Geometry"])
+        compare = group.nodes.new("ShaderNodeMath")
+        compare.name = OUTLINE_MARK + " No Width"
+        compare.operation = 'LESS_THAN'
+        group.links.new(width_socket, compare.inputs[0])
+        compare.inputs[1].default_value = 1e-6
+        both = group.nodes.new("FunctionNodeBooleanMath")
+        both.name, both.label = OUTLINE_MARK + " Drop Gate", "only while the exported set is in use"
+        both.operation = 'AND'
+        group.links.new(compare.outputs[0], both.inputs[0])
+        group.links.new(switch_socket, both.inputs[1])
+        group.links.new(both.outputs[0], delete.inputs["Selection"])
+        group.links.new(delete.outputs[0], set_position.inputs["Geometry"])
+        dropped = 1
+
+    wired = [thickness_input, scale, distance, offset, switch]
+    if dropped:
+        wired += [compare, both, delete]
+    below_tree(group, wired)
+    cutout_note(group, wired, OUTLINE_NOTE)
+    return ("shell offset = exported set x width x thickness (%.2g), the library's view-ray term dropped%s"
+            % (OUTLINE_OFFSET_SCALE, "; zero-width faces are cut out of the shell" if dropped else ""))
 
 
 def shell_slot(mesh_obj, material):
@@ -1187,7 +1340,7 @@ def point_shell_at_slot(group, material_index):
     return None
 
 
-def bind_cutout(modifier, template, mask, material_index, manifest_id, mesh_obj=None):
+def bind_cutout(modifier, template, mask, material_index, manifest_id, mesh_obj=None, width_attribute=""):
     """Point ``modifier`` at a copy of ``template`` whose shell wears the object's slot ``material_index``.
 
     One copy per mask **and** slot: the shell's material is reached through the object's slot list, and two
@@ -1214,7 +1367,7 @@ def bind_cutout(modifier, template, mask, material_index, manifest_id, mesh_obj=
         return None
     # the exported outline normal set, if this mesh carries one: a one-link change on the copy, nothing on the
     # library, and nothing at all when the layer is absent or does not measure as a direction set
-    direction = point_outline_at_normals(copy, mesh_obj)
+    direction = point_outline_at_normals(copy, mesh_obj, width_attribute)
     if direction:
         print(f"[uma_addon] {direction}")
         note_datablock(copy, note_text(OUTLINE_NOTE, direction))
@@ -1268,6 +1421,8 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     if template is None:
         return None
     mask, images = cutout_mask_for(mesh_obj, shader_group_name(manifest))
+    # the attribute the shell's width is read from, as the manifest names it (the add-on writes it there itself)
+    width_attribute = (manifest.get("outline") or {}).get("width_attribute") or ""
     if mask is None:
         print(f"[uma_addon] {mesh_obj.name} has no shaded material with a base map, so nothing says where its "
               f"surface is cut; the outline shell is left uncut")
@@ -1292,7 +1447,7 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     if cutout is None:
         return None
     index = shell_slot(mesh_obj, cutout)
-    if bind_cutout(modifier, template, mask, index, manifest["id"], mesh_obj) is None:
+    if bind_cutout(modifier, template, mask, index, manifest["id"], mesh_obj, width_attribute) is None:
         return None
     return ("shell drawn where %s is opaque: %d face(s) marked on the corner domain, channel %d below %.2f "
             "(slot %d, %s)"

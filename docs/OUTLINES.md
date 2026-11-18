@@ -11,6 +11,15 @@ The modifier itself was never the problem.
 
 ## What the node group actually does
 
+> **Corrected, and worth reading before this section:** the chain below is one *term* of the group, not the group.
+> The tree the modifier runs has **82 nodes and 98 links**, it **adds two offset terms** together, and every input it
+> exposes is inert - measured, `Thickness` 0.35 / 2.0 / 6.0 and `Depth Offset` 0 / 1 all leave the shell's
+> displacement identical to five decimals. The term below is 22% of the shell's movement; the other 78% is a
+> translation along the view ray, which is why the outline looked like a shadow and only worked from one camera.
+> `docs/OUTLINE_GROUP.md` is the node-by-node census, the attribution that came out of cutting its links, and the
+> replacement the add-on now wires in. What follows here is still accurate about the term it describes, and about
+> why the export had nothing better to give it.
+
 Read out of the shipped `Umashaders.blend` (71 nodes):
 
 ```
@@ -637,12 +646,22 @@ measured rather than assumed:
 * the importer flips the V of **every** spare UV it reads - the first export came back with `UV4.y` in 0..2, i.e.
   `1 - y` - so the direction is written pre-flipped, `(x, 1 - y, z, 0)`, and arrives as itself.
 
-**The add-on** changes **one link**. The shipped group displaces the shell by
+**The add-on** now replaces **the whole offset**, not one link. The shipped group displaces the shell by
 
-    Offset = (Normal * width, gated by `Only Depth Offset`) + (normalize(Position - Camera) * width)
+    Offset = (direction * width, gated by `Only Depth Offset`) + (normalize(Position - Camera) * width)
 
-and `point_outline_at_normals()` repoints the first term's direction input at the exported set; the width, the
-view-ray term and the library's own group are untouched. Three things keep it safe:
+and `point_outline_at_normals()` first repoints the first term's direction input at the exported set - which is what
+this section used to describe, and was not enough. Measured on the character, that left the shell moving as **one
+translation along the view ray** (coherence 0.917, cosine to the view ray +0.901, to the vertex normal -0.003): the
+view-ray term is 78% of the movement and the direction term 22%, and every input the modifier exposes is inert
+(`Thickness` 0.35 / 2 / 6 identical to five decimals). So `replace_outline_offset()` points `Set Position` at
+
+    Offset = exported set (normalised) * (width * Thickness * 0.03)
+
+with `width` read from `UMA_OutlineWidth` (the game's `edge weight x COLOR0.x`), `Thickness` - inert until now - as
+the dial, and the zero-width faces cut out of the shell so it stops hugging the surface where the game draws no
+line. `docs/OUTLINE_GROUP.md` has the census, the attribution and the before/after numbers. Three things keep it
+safe:
 
 * it only ever acts on a **copy** of the group (the one the cutout already makes), and refuses outright if handed
   the library's own group;
@@ -659,10 +678,21 @@ Round trip, character 1030, `--outline-normals` on: `UV4`/`_UV4` arrive with **9
 and against the imported mesh's own normals they sit at that 7.4° median - which is the game's own spread (0.0° body,
 15.5° hair, 32.1° face) once the parts are merged into one pmx mesh.
 
-`Tools/verify_outline_direction.py` is the gate: five checks, run in Blender. With the set, the shell's displacement
-matches `width * (exported - normal)` at a mean cosine of **1.000** per vertex; a colour-shaped layer is refused;
-without the layer nothing moves and the library group keeps its own normal input; the `Use Exported Outline Normals`
-switch hands the library's own displacement back exactly; and the fifth asserts the wording of the line below.
+`Tools/verify_outline_direction.py` is the gate: **eight** checks, run in Blender. With the set the shell's offset
+points along the exported set (mean cosine **1.000**) and is *not* one translation (coherence 0.408, and its length
+is exactly `width * Thickness * 0.03`); a colour-shaped layer is refused; without the layer nothing moves and the
+library group keeps its own normal input; the `Use Exported Outline Normals` switch hands the library's own
+displacement back exactly; **moving the camera 30× away changes the displacement by nothing** (was 88.4% of
+vertices); a face with no width is cut out of the shell; a model without the set makes the run say so; and the
+containment step is asserted to leave the direction nodes alone - the defect described below.
+
+**The one that got away, and its gate.** Between 2.37.0 and this version the direction chain was being rewired
+behind the add-on's back on every run: `contain_outline()` runs after `point_outline_at_normals()` and
+`point_outline_group_at()` pointed *every* attribute node at the width attribute, including the direction nodes that
+had just been pointed at `UV4`. Measured, the shell then moved `(+0.00, +0.00, +1.00)` for 5016 of 5433 displaced
+vertices with its magnitude still exactly right - `UMA_OutlineWidth` holds `(0, width, 0)` and the mapping
+`(-x, -z, y)` of that is `+Z`. It raised nothing and still looked like an outline. The name test and the eighth gate
+check exist for it; `docs/OUTLINE_GROUP.md` § *The silent defect this census found* has the numbers.
 
 **A model without the set says so.** The fallback is invisible by design - the shell keeps the mesh's own normals and
 looks entirely plausible - so a run prints one line, once, before anything else can fail:
