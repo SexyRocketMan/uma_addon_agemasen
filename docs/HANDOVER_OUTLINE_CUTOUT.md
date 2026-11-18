@@ -119,7 +119,11 @@ Viewer (`~/Documents/dev/UmaViewer-PMX-Export-Patch`), branch `shading/remove-we
   index) - the lookup is already per-face via `uma_cutout`, so it has somewhere to hang.
 * **Blended parts** (Ikuno's glasses): the shell is seen *through* the lens rather than cut away. Either the
   shell inherits the same alpha or it is left out for that material - a different decision from this one.
-* **The outline normal set does not exist in the shipped data** - settled after this page was written: every
+* **The outline normal set DOES exist - in the `tangent` channel** (corrected after this page was written; the
+  earlier "not in the shipped data" reading was about UV channels and was wrong). The `Outline` pass reads `TANGENT0`
+  where the `Toon` pass reads `NORMAL0`, and that channel measures as a normal set (`dot(normal, tangent)` median
+  1.000 on the body), not a tangent. PMX has no tangent channel and the exporter never writes it, which is the actual
+  gap. `docs/OUTLINES.md` has the evidence and the sources; the earlier bullet follows for the history: every
   character shader's vertex stage reads `POSITION0`, `TEXCOORD0`, `NORMAL0`, `COLOR0` and no spare UV, and no mesh
   has one (`Tools/census_outline_data.py`). The game's outline pushes along the mesh normal with width from the
   vertex colour, and both are already in every export, so the remaining work is `Uma Outlines`' own maths - view

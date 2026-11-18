@@ -61,18 +61,27 @@ over 1,041 character bundles (4,104 meshes, 0 failures):
 |---|---|
 | what are the passes of `Gallop/3D/Chara/Toon/TSER`? | eight: `Toon`, **`Outline`**, `ShadowCaster`, `SimpleMirrorCaster`, and four projector passes. `Outline` is `cull = 1` (**front** - an inverted hull), `zTest = Equal` with a `(1, -1)` depth offset, which is the game's own version of what `Uma Outlines` fakes with geometry |
 | do any shaders read a spare UV in a vertex stage? | **yes - 115 of 499 (23%), and none of them is an outline.** 74 reach `TEXCOORD1`, 41 `TEXCOORD2`, 6 `TEXCOORD3`, none further; no vertex stage anywhere declares `COLOR1`/`NORMAL1`/`TANGENT1`. The readers are effects, backgrounds, live-stage, UI, TMP, URP - and, among characters, the **eye** shaders (`ToonEye` family reads `TEXCOORD1`/`2`) and the `NolineToon`/`DitherNolineToon` `…B`/`…AB` variants (which by name are the *no line* ones) |
-| what do the shaders that **have** an `Outline` pass read? | **42 shaders have one** (`Outline`, or `MiniCharaBodyOutline`), covering every Toon family: `Toon`, `DitherToon`, `DitherToonColor`, `DitherToonFace`, `DitherToonHair`, `ScreenMappingToon`, … Every one declares `POSITION0`, `TEXCOORD0`, `NORMAL0`, `COLOR0` (+ `TANGENT0`) and **not one declares a spare UV**. Scoped this way the claim is exact rather than sweeping: the outline cannot read a normal set, whatever else in the engine does |
-| what does a character mesh carry? | position `float32x3`, normal `float32x3`, tangent `float32x4`, colour `unorm8x4`, `uv0`/`uv1`/`uv2` `float32x2` (in 9 layouts: `M_Face` has all three, `M_Body` usually `uv0`+`uv2`, heads usually `uv0` only). **No UV channel is ever wider than two floats and nothing above `uv2` holds data**: the only channel above it anywhere in 4,104 meshes is `uv3` on 7 `*_Billboard` meshes, and it is the constant `(1.0, 1.0)` on every vertex (byte-verified) while that same mesh's `uv0..uv2` vary. So not even a packed direction set is hiding there |
-| does the material carry an outline map? | no. `mtl_bdy1030_00` binds `_MainTex`, `_ToonMap`, `_TripleMaskMap`, `_EnvMap`, `_OptionMaskMap` and leaves `_DirtTex`/`_EmissiveTex`/`_MaskColorTex` empty; its outline settings are floats - **`_OutlineWidth = 0.325`**, `_Cutoff = 0.5`, `_CutoffType = 3` - and there is no outline-direction or outline-mask texture among them |
+| what do the shaders that **have** an `Outline` pass read? | **42 shaders have one** (`Outline`, or `MiniCharaBodyOutline`), covering every Toon family. Every one declares `POSITION0`, `TEXCOORD0`, `COLOR0` and - the finding - **`TANGENT0`**, where the `Toon` pass beside them declares `NORMAL0`. **Not one declares a spare UV** |
+| is that `TANGENT0` a tangent? | **no - it is the second normal set.** Measured per vertex from the game's own vertex buffer: `dot(normal, tangent)` has a median of **1.000** on `M_Body` (68.7% within 18° of the normal), **0.964** on `M_Hair`, **0.848** on `M_Face`, with `|xyz| = 1.000` and `w = 1.0`. A tangent basis is *perpendicular*; this is a direction that mostly agrees with the normal and is adjusted where the silhouette needs it. The `Outline` stage reads it, binds **no texture and no sampler** (three constant buffers only), and takes its width from `_OutlineWidth` / `_GlobalOutlineWidth` |
+| what does a character mesh carry? | position `float32x3`, normal `float32x3`, **tangent `float32x4` (the outline normal set)**, colour `unorm8x4`, `uv0`/`uv1`/`uv2` `float32x2` (9 layouts over 4,104 meshes; `M_Face` has all three, `M_Body` usually `uv0`+`uv2`, heads usually `uv0` only). Nothing above `uv2` holds data: the only such channel anywhere is `uv3` on 7 `*_Billboard` meshes, constant `(1.0, 1.0)` on every vertex, byte-verified |
+| does the material carry an outline map? | no. `mtl_bdy1030_00` binds `_MainTex`, `_ToonMap`, `_TripleMaskMap`, `_EnvMap`, `_OptionMaskMap` and leaves `_DirtTex`/`_EmissiveTex`/`_MaskColorTex` empty; its outline settings are floats - **`_OutlineWidth = 0.325`**, `_Cutoff = 0.5`, `_CutoffType = 3` - and no outline-direction texture among them |
 
-So the game's outline has exactly two inputs from the mesh - the **normal** (direction) and the **vertex colour** -
-plus a **per-material float** for width (`_OutlineWidth`, 0.325 on the dress), and all three are already in every
-export this project writes. The spare-UV machinery is real and in use (the eye shaders consume `uv1`/`uv2`, which
-carry data on 46 of `M_Face`'s 1,554 vertices) - it simply has nothing to do with the outline. The "adjusted normals
-in a spare UV" from the Cygames note is a *pipeline* step whose result is not part of what ships: whatever was
-adjusted is in the mesh's normal channel by the time it reaches the runtime. That closes the question this document
-used to leave open, and moves the work: the outline is not missing data, it is reading the things it has through the
-wrong maths (see "What is still the exporter's job" below).
+**So the outline normal set does exist in the shipped data - in the `tangent` stream - and this export throws it away.**
+PMX has no tangent channel, and `ModelExporter` writes three spare UVs (`mesh.uv2`, `mesh.uv3`, the vertex colour) and
+never reads `mesh.tangents`; `UMA_MESH_PROBE` only ever *counted* them (`tangents n=...`), which is why years of
+probing the UV channels came back empty. Every layer of the stack confirms the same slot from a different side:
+
+* the shader: the `Outline` pass reads `TANGENT0` where the `Toon` pass reads `NORMAL0`;
+* the mesh: that channel is a normal set, not a tangent (the dot products above);
+* Cygames: the 2021 talk says the base model keeps the shading normals and the outline model's *adjusted* normals are
+  transferred into the base model's UV set - and Cygames' own Unite Tokyo 2018 deck explains why the UV set is only the
+  authoring carrier: **UVs are not skinned**, so the second set is moved into `tangent` at FBX import;
+* the rendering stack: PMX predates tangents, so a pipeline that has to hand a character to Blender needs somewhere to
+  put them - a spare UV channel is the only place a pmx has.
+
+That is the reverse of what this page said before, so it is worth stating plainly: **the fix is the exporter's after
+all, and the payload is the tangent.** The group needs a direction it can push along; the body's `uv2`/`uv3` are
+essentially empty, so there is room to carry one.
 
 **What the data does say, and it is enough to do the outline properly**: every material carries its own outline
 width, in the pmx edge (`MMDMaterial.edge_weight`) and again in the material comment (`outline_width=`):
@@ -302,7 +311,7 @@ channel-driven types.
 ### What follows for the outline
 
 The outline has to be drawn by the character's **own material** - a back-face shell that keeps the material
-and therefore its clip and its blend, offset along the mesh normal, width from the vertex colour's red
+and therefore its clip and its blend, offset along the *outline normal set* the game keeps in the `tangent` channel, width from the material's `_OutlineWidth`
 (`v.color.r`, the packing `vertex_colour_blue()` documents) times the part's `edge_weight`. Then a hole in the
 material is a hole in the outline by construction, and no width setting has to be guessed per part. The
 exporter's share of that is the clip data itself (`_Cutoff`, `_CutoffType`, and which map and channel), which
@@ -494,30 +503,36 @@ that ask whether the shell is actually bound, cut and labelled; the instrument c
 because the wrapper does respond on a plane, and saying otherwise would be a gate that lies. `--selftest` proves
 the instrument on its own with synthetic masks.
 
-## What is still the exporter's job: nothing, it turns out - it is the group's job
+## What is still the exporter's job: the tangent, into a spare UV
 
-This section used to say the fix was to write an outline normal set into a spare UV channel at export, on the
-strength of Cygames' account of their pipeline. **That is measured shut** (two probes, above and below): the vertex
-stage of every character shader in the shipped Windows build reads `POSITION0`, `TEXCOORD0`, `NORMAL0` and `COLOR0`
-and no spare UV, and no character mesh carries a UV channel above `uv2` or a UV channel wider than two floats. There
-is no channel to write to and no reader for it.
+This page has said three things about this and the last one is the measured one. **The outline normal set exists, in
+the mesh's `tangent` stream, and this export drops it.** PMX has no tangent channel; `ModelExporter` fills three spare
+UVs (`mesh.uv2`, `mesh.uv3`, the vertex colour) and never touches `mesh.tangents`. So the fix is the one this page
+first guessed and then talked itself out of, with one correction: the payload is not a set somebody forgot to export,
+it is a set already there under a name that does not say "outline".
 
-What the game does instead is what the compiled pass says it does: an `Outline` pass with `cull = 1`, pushing along
-the **mesh normal** and taking its width from the **vertex colour** - both of which every export already contains
-(the colour is the `additional_uv` packing in `vertex_colour_blue()`, the width also sits in the pmx edge as
-`edge_weight`). So the work that is actually left is in the graph, and it is the graph we ship:
+What that means concretely, and what is left to decide:
 
-| what `Uma Outlines` does now | what the game's pass does |
-|---|---|
-| offsets along `normalize(Position - Camera.Location)` - the view ray - so the shell's shape changes as you orbit | offsets along the **mesh normal**, which does not |
-| scales that offset by the green of an attribute it is pointed at (`UV3`'s green, or the neutral 0.25 the add-on writes) | scales by the material's own **`_OutlineWidth`** - 0.325 on the dress, 1.0 on eyebrows, **0.0** on cheeks/decals/tears - which the pmx edge carries as `edge_weight` and the comment as `outline_width=` |
-| draws a *separate* shell with `Uma Outline Material` and has to be told (by mask) what the surface discards | *is* the same material's second pass, so the `discard` is inherited |
+1. **Carry it.** Write `mesh.tangents.xyz` into a spare pmx UV channel - `uv2`/`uv3` are the natural candidates on the
+   body, where both are essentially empty zeros today, so nothing that reads them now loses anything. `w` is `1.0`
+   on every vertex measured, so three components are enough; pmx carries four floats per additional UV if a fourth is
+   ever wanted.
+2. **Point the group at it.** `Uma Outlines` currently offsets along `normalize(Position - Camera.Location)` scaled by
+   an attribute's green. It should offset along that channel, normalised, scaled by the material's `_OutlineWidth`
+   (which the pmx edge already holds as `edge_weight`: 0.325 body, 1.0 eyebrows, 0.0 for the transparent parts).
+3. **Keep the view term as a refinement, not the mechanism.** The game's outline vertex stage also reads
+   `_GlobalCameraFov`, `unity_MatrixInvV` and `_GlobalOutlineOffset`, so there is a screen-space width term on top of
+   the direction. That is where a constant apparent line width comes from - build it after the direction is right,
+   not instead of it.
 
-That table is the honest remaining gap, and none of its three rows needs data the project does not already have. It
-does need `Uma Outlines` itself to change - the group this project has deliberately kept as upstream's 64 nodes -
-which is a decision about what ships, not a measurement. `Tools/census_outline_data.py` in the viewer checkout
-re-runs every number on this page against a game install, so a future build can be re-checked rather than re-argued.
-
+The authority for all of this, since this page used to cite a superseded note: Cygames Tech Conference 2021,
+「ウマ娘 プリティーダービー 3DCGキャラクター事例」 (Cygames' programme: https://techcon.cygames.jp/2021/; the fullest
+published text is GAME Watch's report, https://game.watch.impress.co.jp/docs/kikaku/1366154.html - 「面を反転し、法線の
+方向に膨らませたモデルを生成することで実現している」, and the two-normal-sets passage translated in the notes above),
+plus Cygames' own Unite Tokyo 2018 deck for *why the second set rides in `tangent` and not in a UV at runtime*
+(https://files.speakerdeck.com/presentations/8877976575cc44059765b24d471aac6e/UniteTokyo2018_Cygames.pdf, p30-32: UVs
+are not skinned, so the set is authored in UV2/UV3 and moved into `tangent` at FBX import). That deck is about an
+earlier title, not Uma Musume - cite it for the technique, not the game.
 ## Checking it
 
 1. Shading a model adds the `Uma Outlines` modifier and writes `Depth Offset` 0.1 into it - through
