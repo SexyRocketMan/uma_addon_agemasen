@@ -446,6 +446,46 @@ the same misread that makes the outline width wrong (above). So the shipped shel
 | `Material.copy()` alone, wiring the nodes into the **shared** `Umaviewer Outline material` | every other material in the library would read the mask too; the group is copied with the material |
 | reading the shell's material off the template's `Set Material` **node** | its `Material` socket is linked to the group's interface, so its own default is empty - `apply_cutout` falls back to the interface default, which is where the library keeps `Uma Outline Material` |
 
+## What the shipped binary proves - and where a Blender shell cannot follow
+
+The claim used to end at "the outline reads the tangent channel". It is now settled from the compiled program, all 43
+`Outline` passes in the `shader` bundle disassembled (pass → program resolved through each pass's own
+`m_PlayerSubPrograms[].m_BlobIndex`, 45/45 entries yielding exactly one DXBC):
+
+* **Direction: the tangent, and nothing else.** Every one of the 43 Outline passes declares `POSITION0`, `TEXCOORD0`,
+  **`TANGENT0`**, `COLOR0` and **never `NORMAL0`** - the normal is not merely unused, it is not in the input signature,
+  so the vertex shader has no normal to displace along. A dataflow pass over the 45 programs finds `SV_Position`
+  dependent on the tangent in **45/45** and on the normal in **0/45**. In `Toon/TSER`'s own Outline program that is
+  three `dp3` instructions against `v2` (`dp3 r0.y, r0.xyzx, v2.xyzx` and its two siblings) - and no `rsqrt`, so the
+  set's stored length is used as-is.
+  *(An earlier reading of ours said the Outline vertex stage declared `NORMAL0` **and** `TANGENT0`. That was a union
+  taken across a shader's passes; per pass it is tangent only. The `Toon` pass of the same shader binds `NORMAL0` to
+  `v2` - the very register the Outline pass binds `TANGENT0` to - which is how the two got confused.)*
+* **Width**, measured off the instructions: `_GlobalOutlineWidth × _OutlineWidth × COLOR0.x × 0.0028`, times a
+  projection factor and a camera term `0.5 · _GlobalCameraFov + 0.75`.
+* **The cutout is inherited, literally.** The Outline pixel stage runs the same four instructions as the surface's:
+  `sample_b` on `_TripleMaskMap` (t1), `lt mask.z, _Cutoff`, `discard_nz`, `sample_b` on `_MainTex` (t0) - same slots,
+  same channel, same cutoff, same mip-bias operand. Where a material gives the surface no mask map, the outline pass has
+  no discard either: the inheritance is "the same maps the surface got", not an unconditional cut.
+* **Corrected: the displacement is in clip space, after the MVP.** `mad o0.xy, r0.xyxx, r0.zzzz, r2.xyxx` adds it to
+  the already-projected position, with clip `w` untouched, and a **separate constant** clip-space depth bias
+  `(1 - COLOR0.y) · _GlobalCameraFov · _GlobalOutlineOffset · 0.01875` on `o0.z`. (Two `_IN_WATER` keyword variants are
+  the exception: they add the offset to the *world* position before the MVP.) So the game's line is thrust along the
+  authored normal set and then injected screen-wards, which is why it keeps a screen-ish thickness as the fov changes.
+
+**What that means for this project.** The group we ship offsets in *object* space - `Set Position` on the mesh - so it
+can match the game's **direction** and not its screen-space width: geometry nodes have no access to the projection
+matrix, so the `0.5 · fov + 0.75` factor and the clip-space injection are out of reach. The direction is the part that
+was wrong before (a view ray scaled by an attribute), and it is the part we now get from the exported set. Worth saying
+plainly rather than chasing parity: a faithful clone of the last two terms needs a vertex shader, not a node group.
+
+**What is still inference, and what would overturn it.** That the tangent channel is the outline normal set *by design*
+- the shader proves it is the displacement direction, and the mesh measurement (median dot 1.000 against the vertex
+normal) shows what it holds; neither is a Cygames statement about the slot. Which compiled variant actually runs needs
+a material and a keyword state. And the single most productive check left is a runtime one: whether the vertex layout
+bound at the actual draw call feeds `TANGENT0` from the tangent stream the mesh asset declares. A frame capture
+showing the silhouette following the normal instead would mean the shader is reading a different stream than we think -
+three `dp3` instructions and an input signature would have to be wrong, so the draw call is the place to look.
 ## Where the cut lands on the real character
 
 Measured on the imported PMX (`rice_shower_ローゼスドリーム`, 24,110 faces, 27 material slots) by sampling
