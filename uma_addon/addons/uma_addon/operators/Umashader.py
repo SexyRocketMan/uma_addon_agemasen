@@ -715,12 +715,33 @@ def contain_outline(operator, modifier, mesh_obj, blend_file, manifest, masters=
 # with the same mask. What this section does is give the group its mask and say which faces may use it.
 #
 #: The face attribute `UMA Outline Cutout`'s partner test reads; the group is inert without it.
-def shader_group_name(manifest):
-    """The node group a shaded material wears, from the manifest's part recipes (all of them name the same one)."""
+def shader_group_names(manifest):
+    """The node-group names a shaded material can wear, for this manifest: its **`group_hints`**, exactly.
+
+    Neither shipped manifest puts a `group` on a *part* recipe - every part is `{id, match, material}` - so the old
+    function here, which looked for `part["group"]`, always fell through to the literal `"Uma Shader"`. That was
+    invisible with the 0.2.6 library, whose group happens to be `Uma Shader`, and silently wrong with Spork's, whose
+    group is `Simple Diff + Shaded`: `part_base_image` matched nothing, `cutout_mask_for` returned no mask, and
+    `apply_cutout` returned **before** `bind_cutout` - so the cutout *and the whole exported-normal offset* did not
+    apply at all, while the one console line complained about a missing base map and said nothing about normals.
+
+    `group_hints` is the manifest's own declaration of which names count, which is also what the shading control
+    drives (`UmaShaderControl.shader_nodes`). The match itself stays exact with a `.NNN` allowance, for the reason
+    recorded there: Spork ships both `Simple Diff + Shaded` and `Simple Diff + Shaded FACE`, and a substring test
+    made one match the other.
+    """
+    hints = [hint for hint in ((manifest or {}).get("group_hints") or []) if hint]
+    if hints:
+        return tuple(hints)
     for part in (manifest or {}).get("parts") or []:
         if part.get("group"):
-            return part["group"]
-    return "Uma Shader"
+            return (part["group"],)
+    return ("Uma Shader",)
+
+
+def shader_group_name(manifest):
+    """The first of `shader_group_names` - kept for callers that want one name, such as a log line."""
+    return shader_group_names(manifest)[0]
 
 
 def _image_behind(socket, hops=4):
@@ -737,21 +758,64 @@ def _image_behind(socket, hops=4):
     return None
 
 
-def part_base_image(material, group_name):
-    """The `*_base` map a shaded material samples - `_TripleMaskMap`, whose blue channel is the cutoff."""
+#: The socket names the shipped shader groups use for the `*_base` (triple mask) map, for a material whose manifest
+#: does not say. The recipes name a *material node* instead (see `base_map_node_name`), which is the primary route;
+#: these are the fallback for a file shaded before those nodes were named.
+BASE_SOCKET_CANDIDATES = ("Base Texture", "Base", "Base Map")
+
+
+def base_map_node_name(manifest):
+    """The material node holding the game's `*_base` map, from the manifest's own texture recipe.
+
+    Both shipped manifests describe it the same way - `{"node": "Base Map", "replace": ["diff", "base"]}` under the
+    `default` role - so the base map is a **node on the shaded material**, not an input of the shader group. That
+    distinction is the second half of this fix: `part_base_image` used to ask the *group* for a socket called
+    `Base Texture`, which the uma group has and Spork's does not (its inputs are `Diffuse`, `Shaded`, `Base`, …). With
+    the wrong socket, every slot resolved to no image, `cutout_mask_for` returned no mask, and `apply_cutout` returned
+    before `bind_cutout` - so the cutout *and the whole exported-normal offset* did not apply.
+    """
+    for recipes in ((manifest or {}).get("textures") or {}).values():
+        for recipe in recipes or []:
+            node = recipe.get("node")
+            if node and "base" in (recipe.get("replace") or []):
+                return node
+    return "Base Map"
+
+
+def part_base_image(material, group_names, base_node="Base Map"):
+    """The `*_base` map a shaded material carries - `_TripleMaskMap`, whose blue channel is the cutoff.
+
+    Two routes, in order: the material node the manifest names (both libraries create one by that name), then the shader
+    group's own input by any of `BASE_SOCKET_CANDIDATES`. `group_names` is a name or a collection of them
+    (`shader_group_names`), because one shader can wear more than one group - Spork's file has `Simple Diff + Shaded`
+    for the body and `Simple Diff + Shaded FACE` for the face.
+    """
     tree = getattr(material, "node_tree", None)
     if tree is None:
         return None
+    direct = tree.nodes.get(base_node) if base_node else None
+    if direct is not None and direct.type == 'TEX_IMAGE' and direct.image is not None:
+        return direct.image
+    names = (group_names,) if isinstance(group_names, str) else tuple(group_names or ())
+    if not names:
+        return None
+    # the matching rule is shared with the shading control rather than restated: exact, with Blender's `.001` suffix
+    # allowed, because a substring test cannot keep Spork's FACE variant apart from its plain group
+    from .UmaShaderControl import _hint_matches
     for node in tree.nodes:
-        if node.type != 'GROUP' or node.node_tree is None or node.node_tree.name != group_name:
+        if node.type != 'GROUP' or node.node_tree is None or not _hint_matches(node.node_tree.name, names):
             continue
-        socket = node.inputs.get("Base Texture")
-        if socket is not None:
-            return _image_behind(socket)
+        for socket_name in BASE_SOCKET_CANDIDATES:
+            socket = node.inputs.get(socket_name)
+            if socket is None:
+                continue
+            image = _image_behind(socket)
+            if image is not None:
+                return image
     return None
 
 
-def cutout_mask_for(mesh_obj, group_name):
+def cutout_mask_for(mesh_obj, manifest):
     """(the mask, {material index: uses it}) - the base map most of the mesh is, or None.
 
     The character is **one mesh** at shading time - body, face, hair and tail share it - so it has one shell
@@ -763,9 +827,13 @@ def cutout_mask_for(mesh_obj, group_name):
     if mesh_obj is None or mesh_obj.type != 'MESH':
         return None, {}
     slots = mesh_obj.material_slots
+    # both of these come from the manifest now: which group the shader wears (Spork's is not `Uma Shader`) and which
+    # material node holds the base map (`Base Map`, not a group input called `Base Texture`)
+    group_names = shader_group_names(manifest)
+    base_node = base_map_node_name(manifest)
     images = {}
     for index, slot in enumerate(slots):
-        images[index] = part_base_image(slot.material, group_name) if slot.material is not None else None
+        images[index] = part_base_image(slot.material, group_names, base_node) if slot.material is not None else None
     faces = {}
     for polygon in mesh_obj.data.polygons:
         faces[polygon.material_index] = faces.get(polygon.material_index, 0) + 1
@@ -1556,7 +1624,7 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     template = outline_template(manifest, group_name, modifier)
     if template is None:
         return None
-    mask, images = cutout_mask_for(mesh_obj, shader_group_name(manifest))
+    mask, images = cutout_mask_for(mesh_obj, manifest)
     # The attribute the shell's width is read from, as the manifest names it - written by `contain_outline`, which only
     # runs when the scene's containment switch is on. Wiring the offset to an attribute nobody writes makes it read
     # (0,0,0): zero displacement *and*, because the drop gate deletes faces below 1e-6, no shell at all - silently,
