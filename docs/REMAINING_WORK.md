@@ -1,4 +1,4 @@
-﻿<!-- superseded -->
+<!-- superseded -->
 > **Note.** Superseded in places. This file is the session log of an earlier attempt, and its central conclusion - that the hard-edged boundary is a defect in the port's shading - is right, but the causes it eliminated were eliminated on comparisons made before the two renderers were framed alike and before the viewer's single-azimuth light bug was found. `GROUND_TRUTH.md` has the current position.
 
 # What remains, and the design for each piece
@@ -327,4 +327,4 @@ measurement.
 
 Not done, and deliberately not: the manifest stays **2.38.0** (the bump belongs to the release, and nothing here has been
 shipped); `docs/OUTLINES.md` still describes the shell as something a Shading run builds and wants a section on the
-split; the "shell off while playing" switch (the measured 4.6 -> 10.2 ms per posed frame) belongs with the UI pass.
+split; the "shell off while playing" switch has since landed (`outline_in_viewport`, measured again through the switch at 3.5 -> 8.8 ms per posed frame, +152%).

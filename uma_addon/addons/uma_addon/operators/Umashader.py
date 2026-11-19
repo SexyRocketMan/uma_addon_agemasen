@@ -1026,6 +1026,46 @@ def outline_direction_absence(mesh_obj):
             "UV - see docs/OUTLINES.md" % (mesh_obj.name, OUTLINE_NORMAL_LAYER))
 
 
+def outline_modifiers():
+    """Every outline shell in the file: ours by the tag on its **node group**, plus anything wearing a group of that name.
+
+    The tag lives on the node group, not on the modifier - measured: `modifier.get(...)` raises
+    `TypeError: this type doesn't support IDProperties`, and an exception raised inside the viewport callback is
+    swallowed, so the first version of this function made the toggle do nothing at all. The name covers a file shaded
+    before the tag existed, the same distinction `ensure_library` makes for the library collection.
+    """
+    for obj in bpy.data.objects:
+        if obj.type != 'MESH':
+            continue
+        # A shader's *library* carries a demo object wearing the same group; it is hidden from renders and is not a
+        # character's shell, so the toggle must not count it (measured: the first version reported 2 modifiers on a
+        # scene with one character). A library collection is the one tagged with the manifest id.
+        if any(collection.get(ShaderManifest.SOURCE_PROPERTY) for collection in obj.users_collection):
+            continue
+        for modifier in obj.modifiers:
+            if modifier.type != 'NODES' or modifier.node_group is None:
+                continue
+            group = modifier.node_group
+            if group.get(ShaderManifest.SOURCE_PROPERTY) or group.name.startswith("Uma Outlines"):
+                yield modifier
+
+
+def set_outline_viewport(visible):
+    """Show or hide every shell in the **viewport**. Renders are untouched - `show_render` is not changed.
+
+    This is the cheap half of the outline's cost, and it was measured rather than assumed: on the inspection file a
+    *posed* frame (where the armature moves, so the shell is re-evaluated) takes **4.6 ms with the shell off and
+    10.2 ms with it on - +121%**, while a static frame shows no measurable cost and a 540x540 EEVEE render only +10%
+    (`docs/REMAINING_WORK.md` section 12). So playback is where the money is, and `show_viewport = False` is what stops
+    the node stack being evaluated at all while leaving every render exactly as it was.
+    """
+    count = 0
+    for modifier in outline_modifiers():
+        modifier.show_viewport = bool(visible)
+        count += 1
+    return count
+
+
 def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None, contain=False):
     """Give ``obj`` its outline shell: the modifier, its node group, its material, the cutout and the offset wiring.
 
@@ -1064,8 +1104,8 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
         if outline_material is not None:
             outline_masters[outline["material"]] = outline_material
         else:
-            print(f"[uma_addon] {outline['blend']} has no {outline.get('material')!r} material, so the shell "
-                  "keeps the one this shader's own library carries")
+            audit.warn("Outlines", "%s has no %r material, so the shell keeps the one this shader's own library "
+                                   "carries" % (outline["blend"], outline.get("material")))
 
     reports = []
     if modifier_name not in obj.modifiers:
@@ -1075,8 +1115,8 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
             geom_mod = obj.modifiers.new(name=modifier_name, type='NODES')
             geom_mod.node_group = node_group
         elif outline_blend:
-            print(f"[uma_addon] {outline['blend']} has no {group_name!r} node group, so {obj.name} gets no "
-                  f"outline shell; the manifest's 'outline.blend' names it")
+            audit.warn("Outlines", "%s has no %r node group, so %s gets no outline shell; the manifest's "
+                                   "'outline.blend' names it" % (outline["blend"], group_name, obj.name))
 
     geom_mod = obj.modifiers.get(modifier_name)
     if geom_mod is None:
@@ -1092,7 +1132,7 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     cutout_report = apply_cutout(operator, geom_mod, obj, manifest, group_name,
                                  outline_masters.get(outline.get("material")), contain_width=contain)
     if cutout_report:
-        print(f"[uma_addon] {cutout_report}")
+        audit.note("Outlines", cutout_report)
         if steps:
             steps.note(cutout_report)
         reports.append(cutout_report)
@@ -1509,7 +1549,7 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     # the plain shell, and without this line nothing distinguishes "this file has no set" from "the switch is off".
     absent = outline_direction_absence(mesh_obj)
     if absent:
-        print(f"[uma_addon] {absent}")
+        audit.note("Outlines", absent)
     pruned = prune_cutout_copies(group_name)
     if pruned:
         print(f"[uma_addon] {pruned} stale cutout cop(ies) removed")
@@ -2246,6 +2286,13 @@ class ApplyOutlines(bpy.types.Operator):
             return {'CANCELLED'}
         for line in done:
             print(f"[uma_addon] {line}")
+        # A file saved with the viewport shell switched off has to keep it off when the shell is rebuilt: the property
+        # is the user's choice about *this scene*, and a rebuild used to be able to quietly bring the cost back.
+        scene_props = getattr(context.scene, "uma_scene", None)
+        if scene_props is not None:
+            visible = bool(getattr(scene_props, "outline_in_viewport", True))
+            print("[uma_addon] outline shell in the viewport: %s (%d modifier(s))"
+                  % ("on" if visible else "off", set_outline_viewport(visible)))
         audit.log("Outlines", "%d object(s): %s", len(done), " | ".join(done)[:400])
         self.report({'INFO'}, "Outline shell built on %d object(s)" % len(done))
         return {'FINISHED'}

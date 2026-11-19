@@ -739,3 +739,37 @@ where the engine-wide coverage match landed, 0.09 where the per-pixel line width
 
 
 
+
+## The shell is its own operator, and it can be switched out of the viewport
+
+Two changes in 2.39, both about the same thing: the shell used to be a side effect of shading.
+
+**`uma.apply_shader` no longer builds it.** The shell is geometry - a displaced, flipped copy of the mesh driven by a
+geometry-nodes group - and the shading is its materials; they were one operator, so the only way to get just the shading
+was to disable or delete the outlines, and every outline defect landed inside the operator that shades. There are three
+operators now:
+
+| operator | owns |
+|---|---|
+| `uma.apply_shader` | materials only. No shell, no shell material, no cutout, no width attribute, no direction or offset wiring, and no outline lines in its report |
+| `uma.apply_outlines` | the shell: modifier, node group, shell material, cutout mask, width attribute, direction + offset wiring, and its own report. Adopts a shell that is already there, so a second press and a 2.37 -> 2.38 file both work |
+| `uma.apply_shading_with_outlines` | the two in that order. The order is not a preference: the cutout finds the character's cut holes by sampling the *shaded* material's base map |
+
+The panel draws `Shading` and `Outlines` on one row with `Shading + Outlines` beneath. The diagnostics that used to be
+buried in a shading run's console now go through `audit`, so a model with no fourth spare UV, a shell left uncut, and
+the cutout's own line all reach the `<blend>_uma_run.txt` a user sends back.
+
+**`Outline in the viewport` hides the shell without touching renders.** The switch sets `show_viewport` on every
+character's shell (`show_render` is left alone, so stills and exports are unchanged). It exists because the cost is
+real and it is **per posed frame**, not per render - measured on the inspection file with the character's own two shells:
+
+| | shell in viewport off | on |
+|---|---|---|
+| posed frame (armature moves, so the shell re-evaluates) | **3.5 ms** | **8.8 ms** (+152%) |
+| static frame (nothing invalidates it) | - | no measurable cost |
+| EEVEE render, 540x540 | 0.294 s | 0.323 s (+10%) |
+| shell geometry | 10,443 v / 21,890 f (the body) | 6,050 v / 14,165 f - **smaller**, the drop gate removes zero-width faces |
+
+So the drop is not geometry volume: it is the node stack being re-evaluated on every depsgraph update. `show_viewport =
+False` stops that evaluation entirely, which is why it recovers the whole 5.3 ms, while a render barely notices. A
+library's own carrier object is skipped, and a rebuild respects the switch rather than quietly bringing the cost back.

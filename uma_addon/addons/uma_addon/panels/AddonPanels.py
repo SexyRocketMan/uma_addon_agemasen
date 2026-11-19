@@ -637,6 +637,8 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
         row.operator(ApplyShader.bl_idname, icon="SHADING_RENDERED")
         row.operator(ApplyOutlines.bl_idname, icon="MOD_SOLIDIFY")
         layout.operator(ApplyShadingWithOutlines.bl_idname, icon="SHADERFX")
+        # Next to the button that builds it, because it is the shell's own switch: viewport only, renders unaffected.
+        layout.prop(scene_props, "outline_in_viewport")
         if draw_shading_control is None:
             # Without the module there is no chooser and no value table, but the switches are still this panel's:
             # draw them rather than returning past them (that early `return` was the user's own edit and it cost the
