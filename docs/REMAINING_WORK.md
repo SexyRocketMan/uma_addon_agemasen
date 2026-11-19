@@ -300,3 +300,31 @@ once, so splitting does not change this; the lever is keeping the shell out of t
 
 **Status: deferred by the user** ("don't ship anything - we have a few other changes to do"). Nothing is started; the
 2.38.0 blockers are fixed and shipped-ready, and this lands as its own change with the UI work.
+
+### 12a. Update: the split is in the working tree (not released)
+
+Three operators now, and the shading one owns nothing but materials:
+
+| operator | owns |
+|---|---|
+| `uma.apply_shader` | materials only - it no longer creates, materialises, cuts or wires a shell, and its run report carries no outline lines |
+| `uma.apply_outlines` | the shell: modifier, node group, shell material, cutout mask, width attribute, direction + offset wiring. It adopts a shell that is already there, so a 2.37 -> 2.38 file and a plain second press both work |
+| `uma.apply_shading_with_outlines` | the two in that order, for the one-click path |
+
+The panel (`Shading - All Umas`) draws `Shading` and `Outlines` on one row with `Shading + Outlines` beneath. Verified
+headlessly on a probe mesh: after `apply_shader` the object has **no modifiers at all**, and after `apply_outlines` it
+carries `Uma Outlines` bound to the library's group - the split actually working, which was not true before.
+
+The extraction is one function, `wire_outline_shell(operator, obj, blend_file, manifest, masters, steps, contain)`; the
+no-UV4 line, the cutout line and the width line are printed from there, so they now land in the *outlines* run's report
+rather than the shading run's.
+
+Consequences already handled on the viewer side: seven tools called `uma.apply_shader` and then read the shell - the four
+`probe_outline_*`/`render_shell_compare` probes, `build_review_scene`, `verify_face_normal_frame` (it asserts the shell's
+place in the modifier stack) and `verify_export_matrix` (its report asks whether a shell exists). All seven now call
+`uma.apply_shading_with_outlines`. `measure_brows` strips a shell that will no longer be there, which is a no-op for its
+measurement.
+
+Not done, and deliberately not: the manifest stays **2.38.0** (the bump belongs to the release, and nothing here has been
+shipped); `docs/OUTLINES.md` still describes the shell as something a Shading run builds and wants a section on the
+split; the "shell off while playing" switch (the measured 4.6 -> 10.2 ms per posed frame) belongs with the UI pass.

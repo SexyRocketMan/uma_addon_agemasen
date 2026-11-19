@@ -628,7 +628,15 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
     def draw(self, context: bpy.types.Context):
         layout = self.layout
         scene_props = context.scene.uma_scene
-        layout.operator(ApplyShader.bl_idname, icon="SHADING_RENDERED")
+        # Shading and the outline shell are two operators (2.39): the shell is geometry - a displaced, flipped copy of
+        # the mesh - and the shading is its materials, so either can be used alone. Until this split the only way to get
+        # just the shading was to disable or delete the outlines, and every outline defect landed inside the operator
+        # that shades (docs/REMAINING_WORK.md section 12). `Shading + Outlines` is the one-click path; its order is
+        # forced, because the cutout samples the *shaded* material's base map to find the character's own cut holes.
+        row = layout.row(align=True)
+        row.operator(ApplyShader.bl_idname, icon="SHADING_RENDERED")
+        row.operator(ApplyOutlines.bl_idname, icon="MOD_SOLIDIFY")
+        layout.operator(ApplyShadingWithOutlines.bl_idname, icon="SHADERFX")
         if draw_shading_control is None:
             # Without the module there is no chooser and no value table, but the switches are still this panel's:
             # draw them rather than returning past them (that early `return` was the user's own edit and it cost the

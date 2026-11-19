@@ -1026,6 +1026,85 @@ def outline_direction_absence(mesh_obj):
             "UV - see docs/OUTLINES.md" % (mesh_obj.name, OUTLINE_NORMAL_LAYER))
 
 
+def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None, contain=False):
+    """Give ``obj`` its outline shell: the modifier, its node group, its material, the cutout and the offset wiring.
+
+    This used to live inline in `ApplyShader._apply`, which meant the shell was built as a *side effect of shading* -
+    so the only way to get just the shading was to disable or delete the outlines, and every outline defect landed
+    inside the operator that shades, the one thing that must not break (`docs/REMAINING_WORK.md` section 12 records the
+    decision and the 2.38.0 review that supplied the evidence). It is now one function with two callers:
+    `ApplyOutlines` owns it, and the panel's combined button runs both operators in order.
+
+    `contain` is the scene's "Contain the outline" switch (camera, width attribute and material). It matters beyond
+    those three steps: the width **attribute** is only written when it is on, so the cutout is told whether to expect it
+    (`contain_width`) - with the switch off the offset takes a neutral width instead of reading an attribute nobody
+    wrote, which used to mean zero displacement *and* every face deleted by the drop gate.
+
+    Returns a one-line report of what it wired, or None when the manifest describes no shell at all.
+    """
+    if obj is None or obj.type != 'MESH':
+        return None
+    outline = manifest.get("outline") or {}
+    modifier_name = outline.get("modifier")
+    group_name = outline.get("group")
+    if not (modifier_name and group_name):
+        return None
+
+    # Which file the group comes from is the manifest's business, not the shader's: `outline.blend` may name another
+    # library, and it exists for a measured reason - our own group is 71 nodes with `Only Depth Offset` and `Value`,
+    # upstream's 0.2.6 ships a 64-node one with neither, so a 0.2.6-shaded character quietly got upstream's shell while
+    # our code wrote at socket names that were not there. `adopt=False` because a named file is authoritative: an
+    # untagged group of the same name is not the one the manifest asked for.
+    outline_blend = ShaderManifest.blend_path(outline["blend"]) if outline.get("blend") else ""
+    outline_masters = dict(masters or {})
+    if outline_blend and outline.get("material"):
+        outline_material = ensure_material(outline_blend,
+                                          (manifest.get("materials") or {}).get(outline["material"]),
+                                          manifest["id"])
+        if outline_material is not None:
+            outline_masters[outline["material"]] = outline_material
+        else:
+            print(f"[uma_addon] {outline['blend']} has no {outline.get('material')!r} material, so the shell "
+                  "keeps the one this shader's own library carries")
+
+    reports = []
+    if modifier_name not in obj.modifiers:
+        node_group = ensure_node_group(outline_blend or blend_file, group_name, manifest["id"],
+                                       adopt=not outline_blend)
+        if node_group:
+            geom_mod = obj.modifiers.new(name=modifier_name, type='NODES')
+            geom_mod.node_group = node_group
+        elif outline_blend:
+            print(f"[uma_addon] {outline['blend']} has no {group_name!r} node group, so {obj.name} gets no "
+                  f"outline shell; the manifest's 'outline.blend' names it")
+
+    geom_mod = obj.modifiers.get(modifier_name)
+    if geom_mod is None:
+        return None
+
+    # was: geom_mod["Input_15"] = 0.1
+    depth = (outline.get("inputs") or {}).get("depth_offset") or {}
+    if depth:
+        set_modifier_input(geom_mod, depth["name"], depth["identifier"], depth["value"])
+
+    # The cutout runs first: it swaps the shell's material for a per-mask copy whose alpha follows the material's own
+    # cutoff channel, and the containment pass then repoints the group's attribute nodes, which this leaves alone.
+    cutout_report = apply_cutout(operator, geom_mod, obj, manifest, group_name,
+                                 outline_masters.get(outline.get("material")), contain_width=contain)
+    if cutout_report:
+        print(f"[uma_addon] {cutout_report}")
+        if steps:
+            steps.note(cutout_report)
+        reports.append(cutout_report)
+    if contain:
+        contain_report = contain_outline(operator, geom_mod, obj, blend_file, manifest, outline_masters)
+        if contain_report:
+            reports.append(contain_report)
+    if steps:
+        steps.mark("the outline shell")
+    return "; ".join(reports) if reports else "shell: %r on %s" % (modifier_name, obj.name)
+
+
 def point_outline_at_normals(group, mesh_obj, width_attribute=""):
     """Feed the exported outline normal set into the group's *normal* term. Returns a one-line report, or None.
 
@@ -1998,64 +2077,9 @@ class ApplyShader(bpy.types.Operator):
                 if advanced_report.get("highlights", {}).get("drivers"):
                     steps.note("advanced morphs: the eye highlights are driven")
 
-        # 为选中模型加上 shader 手册里说的那个 outline 几何节点
-        #
-        # Which file that group comes from is the manifest's business, not the shader's: `outline.blend` names
-        # another library to take it out of, and it exists for one measured reason. Our own outline group is 71
-        # nodes and carries `Only Depth Offset` and `Value`; upstream's 0.2.6 ships a 64-node one with neither, so a
-        # character shaded with 0.2.6 quietly got upstream's shell while our code wrote at socket names that were not
-        # there (it reports instead of raising, so nothing looked broken). Naming `Umashaders.blend` here gives every
-        # shader our outline - and that file ships anyway, being the action library. `adopt=False` because the file
-        # is authoritative: an untagged group of the same name is NOT the one this manifest asked for.
-        #
-        # The shell is two haloes of the same decision, and since 2.25.0 the material follows the group: the modifier
-        # is ours *and* it paints with the material from that same file. Before that the material came from the
-        # shader's own library, so a manifest naming our outline file still drew upstream's line - measured, and the
-        # whole of `docs/OUTLINES.md`'s subject matter. `outline_masters` is the library's own `{role: material}`
-        # with that one role replaced.
-        outline = manifest.get("outline") or {}
-        modifier_name = outline.get("modifier")
-        group_name = outline.get("group")
-        outline_blend = ShaderManifest.blend_path(outline["blend"]) if outline.get("blend") else ""
-        outline_masters = masters
-        if outline_blend and outline.get("material"):
-            outline_material = ensure_material(outline_blend,
-                                               (manifest.get("materials") or {}).get(outline["material"]),
-                                               manifest["id"])
-            if outline_material is not None:
-                outline_masters = dict(masters)
-                outline_masters[outline["material"]] = outline_material
-            else:
-                print(f"[uma_addon] {outline['blend']} has no {outline.get('material')!r} material, so the shell "
-                      "keeps the one this shader's own library carries")
-        if outline and modifier_name and group_name:
-            if modifier_name not in obj.modifiers:
-                node_group = ensure_node_group(outline_blend or blend_file, group_name, manifest["id"],
-                                               adopt=not outline_blend)
-                if node_group:
-                    geom_mod = obj.modifiers.new(name=modifier_name, type='NODES')
-                    geom_mod.node_group = node_group
-                elif outline_blend:
-                    print(f"[uma_addon] {outline['blend']} has no {group_name!r} node group, so {obj.name} gets no "
-                          f"outline shell; the manifest's 'outline.blend' names it")
-
-            geom_mod = obj.modifiers.get(modifier_name)
-            if geom_mod is not None:
-                # was: geom_mod["Input_15"] = 0.1
-                depth = (outline.get("inputs") or {}).get("depth_offset") or {}
-                if depth:
-                    set_modifier_input(geom_mod, depth["name"], depth["identifier"], depth["value"])
-                # The cutout runs first: it swaps the shell's material for a per-mask copy whose alpha follows
-                # the material's own cutoff channel, and the containment pass then repoints the group's
-                # attribute nodes, which this leaves alone.
-                cutout_report = apply_cutout(self, geom_mod, obj, manifest, group_name,
-                                             (outline_masters or {}).get(outline.get("material")),
-                                             contain_width=fix_outlines)
-                if cutout_report:
-                    print(f"[uma_addon] {cutout_report}")
-                    steps and steps.note(cutout_report)
-                if fix_outlines:
-                    contain_outline(self, geom_mod, obj, blend_file, manifest, outline_masters)
+        # The outline shell used to be built right here, as a side effect of shading. It is `uma.apply_outlines` now
+        # (see `wire_outline_shell`): shading touches materials only, and the panel's combined button runs the two in
+        # order for anyone who wants one click.
         if steps:
             steps.mark("the outline shell")
 
@@ -2161,6 +2185,96 @@ class ApplyShader(bpy.types.Operator):
                       % (SHADER_CONTROL_TAG, type(error).__name__, error))
         self.report({'INFO'}, "Uma shader applied")
         return {'FINISHED'}
+
+
+class ApplyOutlines(bpy.types.Operator):
+    """Build or update the outline shell on the selected model.
+
+    The shell is **geometry** - a displaced, flipped copy of the mesh driven by a geometry-nodes group - and the shading
+    is its materials. They were one operator until 2.39, which meant the only way to get just the shading was to disable
+    or delete the outlines, and that every new outline defect landed inside the operator that shades (the decision and
+    the review behind it are in `docs/REMAINING_WORK.md` section 12). Shading no longer touches the outline; this does.
+
+    Safe to re-run: it adopts a shell that is already there and re-wires what is missing, which is the 2.37 -> 2.38
+    upgrade path as well as a plain second press.
+
+    One real dependency, stated rather than discovered: the cutout step finds the character's own cut holes by sampling
+    the **shaded** material's base map, so run `Shading` first. With no shaded material the cutout step says so and the
+    rest of the shell is still built.
+    """
+
+    bl_idname = "uma.apply_outlines"
+    bl_label = "Outlines"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context: bpy.types.Context):
+        return context.active_object is not None and context.active_object.type == 'MESH'
+
+    def execute(self, context: bpy.types.Context):
+        manifest, problems = ShaderManifest.active(context)
+        if manifest is None:
+            self.report({'ERROR'}, "no shader manifest: %s" % "; ".join(problems or ["unknown reason"]))
+            return {'CANCELLED'}
+        blend_file = ShaderManifest.blend_path(manifest["blend"])
+        if not os.path.exists(blend_file):
+            self.report({'ERROR'}, f"{blend_file} not found")
+            return {'CANCELLED'}
+
+        # The scene's own switch, for the same reason the shading run reads it there: an operator property has nowhere
+        # to be seen until the operator has run, and this one is a scene-level choice about the file, not a per-press one.
+        contain = bool(getattr(getattr(context.scene, "uma_scene", None), "fix_outlines", False))
+        collection, masters, notes = ensure_library(manifest, blend_file, context)
+        for note in notes or []:
+            print(f"[uma_addon] {note}")
+
+        objects = [obj for obj in context.selected_objects if obj.type == 'MESH'] or [context.active_object]
+        steps = _steps("Outlines")
+        if steps:
+            steps.plan(("read the outline library", 1.0),
+                       ("the outline shell", 1.0),
+                       ("the cutout, width and material", 1.0))
+        done = []
+        for obj in objects:
+            report = wire_outline_shell(self, obj, blend_file, manifest, masters or {}, steps=steps, contain=contain)
+            if report:
+                done.append(report)
+        if steps:
+            steps.finish()
+        if not done:
+            self.report({'WARNING'}, "%s names no outline shell, so there was nothing to build" % manifest.get("id"))
+            return {'CANCELLED'}
+        for line in done:
+            print(f"[uma_addon] {line}")
+        audit.log("Outlines", "%d object(s): %s", len(done), " | ".join(done)[:400])
+        self.report({'INFO'}, "Outline shell built on %d object(s)" % len(done))
+        return {'FINISHED'}
+
+
+class ApplyShadingWithOutlines(bpy.types.Operator):
+    """Shade the selected model, then build its outline shell.
+
+    The two halves are separate operators so that either can be used alone - shading with no shell, or a shell rebuilt
+    without re-shading - and this is the one-click path for anyone who wants both. The order is not a preference: the
+    cutout step finds the character's own cut holes by sampling the *shaded* material's base map, so the shell has to
+    come second.
+    """
+
+    bl_idname = "uma.apply_shading_with_outlines"
+    bl_label = "Shading + Outlines"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context: bpy.types.Context):
+        return ApplyShader.poll(context)
+
+    def execute(self, context: bpy.types.Context):
+        shading = bpy.ops.uma.apply_shader()
+        if 'FINISHED' not in shading:
+            return shading or {'CANCELLED'}
+        return bpy.ops.uma.apply_outlines()
+
+
 
 
 
