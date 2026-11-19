@@ -246,3 +246,57 @@ retracted: first that the hard edges were faithful output (they were compared at
 then that the artifact was certainly ours (the two tools were placing the light at different elevations). The lesson
 is narrow and practical: before comparing two renders, print the vectors and the values that produced them. Every
 tool in `Tools/` prints its light direction now.
+
+## 12. Outlines should not live inside the shading operator (decided, deferred)
+
+**Decision: split them.** `apply_shader` should own materials only, and a second operator should own the shell. The
+user's reasoning, which the 2.38.0 review then backed with evidence: today the only way to get *just* the shading is to
+disable or delete the outlines, and every new outline defect lands inside the operator that shades - the one thing that
+must not break.
+
+**The evidence is the review of 2.38.0** (viewer-side `docs/REGRESSIONS.md` records the two blockers; both are now
+fixed in `b5bb62b`). Nearly every failure in that list is an artifact of the coupling rather than of the outline code:
+
+* the idempotency guard in `point_outline_at_normals` exists only because a *second* run has to decide "already wired?"
+  - and it read a node name the wiring never creates, so a 2.37 -> 2.38 upgrade silently kept the view-ray hull;
+* `contain_outline` is gated by a scene switch, so the width attribute the offset reads may simply not exist - and then
+  the drop gate deletes every face: no shell, no exception (fixed by passing `contain_width`);
+* a raise between removing the shipped `Normal` link and re-attaching it leaves a copy no re-run can repair;
+* when the cutout bails, `contain_outline` retargets attribute nodes inside the **library** group, not a copy, so one
+  character's run edits every character in the file;
+* the no-UV4 line is a bare `print`, so it never reaches the report file the user sends back;
+* a model without `UV4` still gets its shell material swapped during shading, so "byte-for-byte what it was" holds for
+  the displacement only.
+
+**The performance argument is separate, and it is not solved by the split.** Measured on `rice_inspection.blend`
+(Blender 5.3, the character's two `Uma Outlines` modifiers):
+
+| what | outlines off | outlines on |
+|---|---|---|
+| posed frame (armature moves; skinning + shell re-evaluate) | 4.6 ms | 10.2 ms (**+121%**) |
+| static frame (nothing invalidates it) | - | no measurable cost |
+| EEVEE render, 540x540 | 0.294 s | 0.323 s (+10%) |
+| shell geometry | 10,443 v / 21,890 f | 6,050 v / 14,165 f (**0.58x - smaller**) |
+
+So the drop is real **only while something is animating**, and it is *not* geometry volume: the drop gate removes
+zero-width faces, so the shell is a subset of the body. It is the node stack re-evaluating per frame. An operator runs
+once, so splitting does not change this; the lever is keeping the shell out of the *viewport* depsgraph
+(`show_viewport = False`, renders unaffected) or a "shell off while playing" switch on the panel.
+
+**The contract for the split, when it is done:**
+
+* `uma.apply_shader` - materials only. Touches no outline node group, no shell material slot, no `uma_cutout`
+  attribute, and does not print outline lines.
+* `uma.apply_outlines` - owns the shell slot, the cutout mask, the width attribute, the direction + offset wiring, and
+  its own report (the no-UV4 line belongs here, so it reaches `uma_run_report` and the file the user sends back).
+* One real dependency, to be stated rather than discovered: the cutout mask comes from the **shaded** material's base
+  map, so the outlines operator runs after shading, and refuses with a clear line ("shade this first") instead of
+  silently doing nothing.
+* The panel keeps a single button that runs both in order, so the one-click path survives the split. The UI needs
+  changing anyway (the user's note), and that is where the "shell off while playing" switch belongs.
+* Migration: existing files already carry the wiring, so the outlines operator must adopt what is there rather than
+  rebuild it - the check for that already exists on the viewer side (`Tools/verify_outline_direction.py`, "a copy with
+  the direction but not the offset gets the offset on a re-run", which fails against pre-`b5bb62b` source).
+
+**Status: deferred by the user** ("don't ship anything - we have a few other changes to do"). Nothing is started; the
+2.38.0 blockers are fixed and shipped-ready, and this lands as its own change with the UI work.
