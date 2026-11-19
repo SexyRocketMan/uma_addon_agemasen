@@ -711,8 +711,21 @@ anywhere, which is exactly the hole this line closes.
 the editor too. The editor now has **Tools > Uma PMX Export > Outline normals in a fourth UV**, which writes that
 field and the file; a hand-set config exports identically to the flag (measured: byte-identical, `sha256 0E5F04EC…`).
 
-**To go back**: export without `--outline-normals`, or delete `UV4`/`_UV4` from the model. Either way the add-on
-finds no layer and does nothing.
+**To go back.** Four mechanisms, four routes, and none of them needs a rebuild - the first two are checkboxes on the
+modifier panel, which is what the switches were added for:
+
+| to undo | do this | what you get back |
+|---|---|---|
+| the exported-set offset | flip **`Use Exported Outline Normals`** off (modifier panel, or the switch input on the group) | the library's own displacement: one direction term off the mesh normal plus the view-ray term, exactly as shipped - asserted identical by the gate |
+| the transparent-section cut | flip **`Cut Shell At Material Cutouts`** off | the shell drawn over the holes again, the shipped behaviour |
+| the set's presence in the file | export without `--outline-normals`, or delete `UV4`/`_UV4` from the model | six UV layers instead of eight; the add-on finds no layer and does nothing at all, so even the two switches above stop mattering |
+| the two mechanisms' nodes entirely | delete the `UMA_OutlineNormals …` / `UMA_Cutout …` nodes and their frame in the group copy | the library's group, as it arrived |
+
+The offset's shape is fixed by two numbers, both in `docs/OUTLINE_GROUP.md` § *What replaces it* rather than repeated
+here: **`OUTLINE_OFFSET_SCALE = 0.03`** (the constant in `offset = exported x width x Thickness x 0.03`) and
+**`Thickness`**, the modifier's own dial, which was inert in the shipped group and is now the width control - 0.125 is
+where the engine-wide coverage match landed, 0.09 where the per-pixel line width did.
+
 ## Checking it
 
 1. Shading a model adds the `Uma Outlines` modifier and writes `Depth Offset` 0.1 into it - through
