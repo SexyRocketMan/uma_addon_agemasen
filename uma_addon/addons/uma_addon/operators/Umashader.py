@@ -554,6 +554,36 @@ def outline_width_coverage(mesh_obj, attribute_name):
     return sum(1 for value in channel if abs(value) > 1e-6) / len(channel)
 
 
+def ensure_private_group(modifier, group, manifest):
+    """The group this modifier may edit: a copy of its own, never the shader library's shared one.
+
+    `bind_cutout` makes that copy when it succeeds - it is named `<base> [<mask> #<slot>]` and the modifier is pointed
+    at it. But it returns early when there is nothing to cut (no base map on any slot, no `Flip Faces` feeding a
+    `Join Geometry`), and then the modifier still points at the **library's own** group. `contain_outline` runs after it
+    and calls `point_outline_group_at`, which rewrites attribute nodes *in place* - so one character's containment step
+    edited the group every other character in the file shares, while `docs/OUTLINES.md` promised it "only ever acts on a
+    copy". Measured on a two-character fixture: with the cutout bailing, both shells ended up reading the width
+    attribute from one run over one of them.
+
+    A group whose name carries ` [` is already a private copy and is returned unchanged; anything that is not the
+    manifest's outline group is someone else's and is also left alone.
+    """
+    if group is None:
+        return None
+    if " [" in group.name:
+        return group
+    library_name = ((manifest or {}).get("outline") or {}).get("group") or ""
+    if library_name and group.name != library_name:
+        return group
+    copy = group.copy()
+    copy.name = "%s [uncut]" % group.name
+    copy[ShaderManifest.SOURCE_PROPERTY] = (manifest or {}).get("id", "")
+    modifier.node_group = copy
+    print(f"[uma_addon] the shell has nothing to cut, so its group was copied before the width was written "
+          f"({copy.name!r}); the library's own {group.name!r} is left alone for every other character")
+    return copy
+
+
 def point_outline_group_at(group, attribute_name, depth=0, limit=4):
     """Point the attribute-reading nodes inside the outline group at ``attribute_name``.
 
@@ -658,6 +688,10 @@ def contain_outline(operator, modifier, mesh_obj, blend_file, manifest, masters=
     width_attribute = outline.get("width_attribute") or ""
     width = outline.get("width", 0.0)
     if group is not None and source_attribute and width_attribute:
+        # Both branches below retarget attribute nodes *in place*, so this modifier has to own its group first: when
+        # the cutout bailed there is no copy and the modifier still points at the library's shared `Uma Outlines`.
+        # Two characters, one of them un-cut: the width write for one edited the group the other one uses.
+        group = ensure_private_group(modifier, group, manifest) or group
         # the game's own width, if this model carries the two inputs it needs: the material's edge weight and the
         # vertex colour's red. Falls back to the old behaviour below when it does not.
         measured, why = exported_outline_width(mesh_obj)
