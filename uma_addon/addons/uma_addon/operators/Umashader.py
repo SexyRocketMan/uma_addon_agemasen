@@ -1055,10 +1055,27 @@ def point_outline_at_normals(group, mesh_obj, width_attribute=""):
               f"({found['unit']:.0%} unit, {found['signed']:.0%} signed of {found['sample']} corners); "
               f"the outline keeps its own normals")
         return None
-    existing = group.nodes.get(OUTLINE_MARK + " Direction")
-    if existing is not None:
-        return (f"outline direction already taken from {OUTLINE_NORMAL_LAYER} "
-                f"({found['unit']:.0%} unit, {found['signed']:.0%} signed)")
+    # A copy that already carries the direction chain: a file shaded by 2.37.0 - which wired the direction but *not*
+    # the offset replacement, that is 2.38.0's - or simply a second Shading run. The guard here used to look for
+    # `OUTLINE_MARK + " Direction"`, a name this function never creates (the chain is XY / Z / Separate / Vector /
+    # Normalised / Switch / …), so it never fired. The repoint search below then found no `INPUT_NORMAL` link to
+    # repoint - the shipped normal is fed by the switch by that point - printed "no normal term to repoint … the
+    # exported outline normals are not used" and returned *before* `replace_outline_offset`, which is called from here
+    # and nowhere else. So a 2.37 -> 2.38 upgrade kept the view-ray hull this release exists to remove, and blamed the
+    # model for it. Test for the switch, and let the offset half run: its own guard makes a third run a no-op.
+    wired_switch = group.nodes.get(OUTLINE_MARK + " Switch")
+    wired_direction = group.nodes.get(OUTLINE_MARK + " Normalised")
+    if wired_switch is not None and wired_direction is not None:
+        report = ("outline direction already taken from %s (%0.0f%% unit, %0.0f%% signed of %d corners)"
+                  % (OUTLINE_NORMAL_LAYER, 100.0 * found["unit"], 100.0 * found["signed"], found["sample"]))
+        switch_socket = switch_input(group, OUTLINE_SWITCH, "1 = push the shell along the exported outline normals")
+        if switch_socket is not None:
+            offset_report = replace_outline_offset(group, switch_socket, wired_direction.outputs["Vector"],
+                                                  width_attribute)
+            if offset_report:
+                print(f"[uma_addon] {offset_report}")
+                report = report + "; " + offset_report
+        return report
 
     # the term that multiplies a direction by the width: an INPUT_NORMAL node feeding a vector multiply
     push = None
@@ -1405,7 +1422,7 @@ def outline_template(manifest, group_name, modifier):
     return None
 
 
-def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_material=None):
+def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_material=None, contain_width=True):
     """Cut the shell where the character's own material cuts. Returns a one-line report, or None."""
     if modifier is None or mesh_obj is None or mesh_obj.type != 'MESH':
         return None
@@ -1421,8 +1438,11 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     if template is None:
         return None
     mask, images = cutout_mask_for(mesh_obj, shader_group_name(manifest))
-    # the attribute the shell's width is read from, as the manifest names it (the add-on writes it there itself)
-    width_attribute = (manifest.get("outline") or {}).get("width_attribute") or ""
+    # The attribute the shell's width is read from, as the manifest names it - written by `contain_outline`, which only
+    # runs when the scene's containment switch is on. Wiring the offset to an attribute nobody writes makes it read
+    # (0,0,0): zero displacement *and*, because the drop gate deletes faces below 1e-6, no shell at all - silently,
+    # since nothing raises. With containment off, ask for the neutral width instead (the line the model used to get).
+    width_attribute = ((manifest.get("outline") or {}).get("width_attribute") or "") if contain_width else ""
     if mask is None:
         print(f"[uma_addon] {mesh_obj.name} has no shaded material with a base map, so nothing says where its "
               f"surface is cut; the outline shell is left uncut")
@@ -2029,7 +2049,8 @@ class ApplyShader(bpy.types.Operator):
                 # the material's own cutoff channel, and the containment pass then repoints the group's
                 # attribute nodes, which this leaves alone.
                 cutout_report = apply_cutout(self, geom_mod, obj, manifest, group_name,
-                                             (outline_masters or {}).get(outline.get("material")))
+                                             (outline_masters or {}).get(outline.get("material")),
+                                             contain_width=fix_outlines)
                 if cutout_report:
                     print(f"[uma_addon] {cutout_report}")
                     steps and steps.note(cutout_report)
