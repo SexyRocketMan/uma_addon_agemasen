@@ -77,7 +77,7 @@ Two things this reader needs in order to see any of it, both learned the hard wa
 
 | source | what | status |
 |---|---|---|
-| material comment | `uma1` + the whole shader-key line (`toon_step`, `mask_r1`, `triple=`, `env=`, …) | **unread**. Nothing in this add-on parses it; the shader library is chosen by material role and its own manifests instead |
+| material comment | `uma1` + the whole shader-key line (`toon_step`, `mask_r1`, `triple=`, `env=`, …) | **mostly unread**. The library is chosen by material role and its own manifests. Three keys are read: `triple=` (the `*_base` mask's file name), `cutoff_type=` and `cutoff=` (which discard the game runs on it and at what threshold) - by the outlines operator, to cut the outline shell where the surface is cut. Everything else is counted, not read |
 | model comment | `extra morphs:` | documentation for humans |
 | model comment | `texture variants: wet N, dirt M` / `none (…)` | **reported, not acted on**: the per-material tokens are what the passes read, so this line only says how many families the file carries |
 

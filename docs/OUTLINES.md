@@ -503,49 +503,89 @@ Measured on the imported PMX (`rice_shower_ローゼスドリーム`, 24,110 fac
 | material | faces | corners sitting on a texel below 0.5 |
 |---|---|---|
 | `mtl_bdy1030_00` (and its `.001` duplicate) | 8753 each | **5.5%** (mean blue 0.950) - the hem and the lace trim |
-| `mtl_chr1030_00_hair` | 3320 | 4.8% - **not cut**: it carries its own `*_base` map |
-| `mtl_chr1030_00_face` | 40 + 2092 | 0.0% / 2.5% - **not cut**, same reason |
+| `mtl_chr1030_00_hair` | 3320 | 4.8% - cut by **its own** map, not the body's |
+| `mtl_chr1030_00_face` | 40 + 2092 | 0.0% / 2.5% - `cutoff_type=1` on this character, so not cut at all |
 | `mtl_chr1030_00_tear` | 16 | 12.5% - a *blended* part, a different mechanism (below) |
 | the whole mesh | 24,110 | 4.9% |
 
-That hair row is the reason the cut is scoped by a **face attribute** rather than by the mask alone: the body
-map read at the hair's UVs would punch through 4.8% of the hair, and nothing about the map says it is being
-misapplied. `uma_cutout` marks only the faces whose material carries the mask, so an unmarked face forces 0
-through the `MULTIPLY` and is never cut whatever the map says at its UVs.
+Reading the body map at the hair's UVs punches through 4.8% of the hair, and nothing about the map says it is being
+misapplied - which is why the cut has to be scoped to the material the face belongs to. It became two mechanisms for
+that reason, and the order matters: `uma_cutout` marks the **corners** of faces whose material cuts at all, so an
+unmarked face forces 0 through the `MULTIPLY` and is never cut whatever the map says; and each face's shell carries
+the **slot of its own material's** cutout (`uma_shell_slot`), so two materials with two masks never read each other's
+texels.
 
-### What Shading does with it (2.37.0)
+### What the operator does with it
 
-`apply_cutout()` in `operators/Umashader.py`, called once per shaded object right after the outline modifier
-exists and **before** the containment pass:
+`apply_cutout()` in `operators/Umashader.py`, called once per object right after the outline modifier exists and
+**before** the containment pass:
 
-1. **Which mask.** The character is *one mesh* at shading time - body, face, hair and tail share it - so it has
-   one shell, one modifier and therefore one mask. The mask is the `*_base` map of the slot drawing the most
-   faces: `part_base_image()` follows the material's `Uma Shader` group back from its `Base Texture` input to
-   the image node. On a dress character that is the body map, the one whose blue channel carries the hem's lace.
+1. **Which mask, and at what threshold - per material.** `cutout_specs()` walks the object's slots and
+   `material_cutout()` answers for each one. The numbers are the export's, not ours: the `cutoff_type=` and
+   `cutoff=` tokens beside `triple=` say which test the game runs and at what value, and `triple=` names the mask
+   file. Measured on Curren Chan 1038 costume 26: body `0.5`, its `Alpha0`/`Alpha1` sheets `0.2`, hair `0.5`, tail
+   `cutoff=` with no type, face `cutoff_type=1`. A file with no tokens keeps the constant the viewer's own shader
+   hardcodes (blue, 0.5), which is what the previous version assumed for every material.
 2. **Which faces.** `mark_cutout_faces()` writes `uma_cutout` = 1 on the **corners** of the faces whose material
-   carries that same image (a FACE-domain attribute reads 0 in a shader, measured), 0 on everything else.
-3. **The material.** `outline_cutout_material()` copies the shell's material, copies the `Umaviewer Outline
-   material` group inside it - the group is shared by every material in the library, so the wiring cannot go
-   into the original - and caps the group's `Mix Shader.Factor` with
-   `MAXIMUM(shipped, LESS_THAN(blue, 0.5) * uma_cutout)`. The copy is keyed by the mask's name and reused.
-4. **The binding.** `shell_slot()` puts that material on the object's own material list and `bind_cutout()`
-   gives the modifier a copy of `Uma Outlines` named `Uma Outlines [<map> #<slot>]` - keyed by mask *and* slot,
-   because two characters in one scene do not put their extra material in the same place - with a
-   `Set Material Index` node between `Flip Faces` and the join. That node **replaces** the `Flip Faces` link;
-   leaving it in place joins the shell twice and the unstyled duplicate draws over every hole.
+   cuts (a FACE-domain attribute reads 0 in a shader, measured), and `write_shell_slots()` writes one INT entry per
+   face naming the shell material that face should wear - the plain shell's slot where it is not cut.
+3. **The materials.** `outline_cutout_material()` copies the shell's material, copies the `Umaviewer Outline
+   material` group inside it - the group is shared by every material in the library, so the wiring cannot go into
+   the original - and caps the group's `Mix Shader.Factor` with
+   `MAXIMUM(shipped, LESS_THAN(channel, cutoff) * uma_cutout)`. One copy per distinct mask and threshold, keyed by
+   both in its name.
+4. **The binding.** `shell_slot()` puts each cutout material on the object's own material list and `bind_cutout()`
+   gives the modifier **one** copy of `Uma Outlines`, named `Uma Outlines [cutout]`, whose `Set Material Index`
+   node takes its index from an `Input Named Attribute` node reading `uma_shell_slot`. That node **replaces** the
+   `Flip Faces` link; leaving it in place joins the shell twice and the unstyled duplicate draws over every hole.
+   One copy per character is enough because the index is a field - measured before it was built (Blender 5.3, the
+   socket does not report `is_field`, but an INT `Attribute` link evaluates per face and rides through
+   `Flip Faces` and a multi-input `Join Geometry`, `Tools/probe_shell_slot_field.py` in the exporter repository).
 5. **The containment pass is told to leave the cutout alone.** `point_outline_group_at()` repoints every
    `INPUT_ATTRIBUTE` node in the group at the outline's width attribute, which would have made the cut read the
    width channel; nodes named `UMA_Cutout*` are skipped.
 
-The operator reports it: `shell drawn where tex_bdy1030_00_base.png is opaque: 17506 face(s) marked on the corner
-domain, channel 2 below 0.50 (slot 27, Uma Outline Material.001 [tex_bdy1030_00_base.png])` - 17,506 because both
-`mtl_bdy1030_00` and its `.001` duplicate carry the body map.
+The operator reports it, per mask:
+
+```
+shell cut where the character's own materials cut: 27721 face(s) marked on the corner domain and pointed at their
+own slot; tex_bdy1038_26_base.png ch2<0.20 on 4 slot(s), tex_bdy1038_26_base.png ch2<0.50 on 2 slot(s),
+tex_chr1038_26_hair_base.png ch2<0.50 on 3 slot(s), tex_tail0001_00_0000_base.png ch2<0.50 on 1 slot(s)
+```
+
+### The shell does not need our shader
+
+Reported as the thing that would matter as soon as a user stopped wearing the shader this add-on ships: does the
+outline still work? The shell itself always did - the modifier, the width attribute (pmx edge weight x vertex colour)
+and the exported normal set (a pmx spare UV) are all model data. The **cut** did not: it found its mask through the
+shaded material's base-map node. Four routes now, in order of how little they assume, and only the second needs any
+shading of ours:
+
+| route | needs |
+|---|---|
+| the export's `triple=` token, naming an image already in the file | the token |
+| the shaded material's base-map node or group socket (`part_base_image`) | our shading |
+| an image whose name is the material's own (`material_named_image`) | a naming convention |
+| **the file the token names, loaded from the model's texture folder** | the `.pmx` and its textures |
+
+The fourth is not a nicety. Measured straight after `mmd_tools.import_model`: **15 images, not one of them a
+`*_base`** - that map is named only in our comment token and by no pmx texture slot, so on an unshaded character it
+is not in the file at all, only on disk beside the model, and the cut silently did nothing. It is loaded as
+`Non-Color` because it is data (our own shading binds `_TripleMaskMap` that way; an sRGB load would put every
+threshold on gamma-decoded values).
+
+Measured end to end, `apply_outlines` alone on an unshaded import (`Tools/probe_outline_selfcontained.py`): the same
+**27,721** marked faces and the same four rules as a full `Shading + Outlines` run.
 
 ### What it does not fix
 
-* **A second mask per character.** Hair and face carry their own `*_base` maps, and they are not cut; only the
-  map drawing the most faces is. An atlas (each face's UVs offset into its own map's quadrant by material
-  index) is the way to widen it, and it is not built.
+* **A mask that is not a mask.** Curren Chan's lace veil (`mtl_chr1038_26_hair_Alpha0/_Alpha1`) is *not* cut by its
+  `*_base` map: sampled per texel inside its own UV footprint, the blue channel there is **0.0% below 0.5** (mean
+  0.99), so `cutoff_type=3 cutoff=0.5` cannot open it - and the material is the one that makes the ornament read as
+  dark lace. The shell now draws the lace pattern where before it was a solid fill, but the surface under it is not
+  opaque where the game's is, so the ornament still comes out darker than the viewer. What the game's `Alpha*` shader
+  family does that `clip(base.b - 0.5)` does not is the open question, and it is a *shading* question, not an
+  outline one.
 * **Blended parts** (a pair of glasses): the shell is *seen through* the lens rather than cut away, so this
   mechanism does not apply - the outline has to inherit the same alpha instead.
 * **The near side of the shell is culled, not cut.** `Uma Outline Material`'s backface culling is what makes the
