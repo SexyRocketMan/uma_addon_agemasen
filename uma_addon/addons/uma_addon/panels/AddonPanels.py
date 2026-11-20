@@ -639,6 +639,19 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
         layout.operator(ApplyShadingWithOutlines.bl_idname, icon="SHADERFX")
         # Next to the button that builds it, because it is the shell's own switch: viewport only, renders unaffected.
         layout.prop(scene_props, "outline_in_viewport")
+        # Say out loud when a model cannot use the outline normals rather than leaving a row off the modifier: the switch
+        # is only added to the copy when the mesh carries the fourth spare UV, and a panel that silently shows one row
+        # fewer reads as "the feature was not updated", not as "this file has no set" (reported exactly that way).
+        absent = [obj.name for obj in context.selected_objects
+                  if obj.type == 'MESH'
+                  and (outline_switches_of(obj) or set())
+                  and OUTLINE_SWITCH not in (outline_switches_of(obj) or set())]
+        if absent:
+            box = layout.box()
+            box.alert = True
+            box.label(text="No outline normal set on this model", icon='INFO')
+            box.label(text="the shell keeps the mesh's own normals; re-export with")
+            box.label(text="Tools > Uma PMX Export > Outline normals in a fourth UV")
         if draw_shading_control is None:
             # Without the module there is no chooser and no value table, but the switches are still this panel's:
             # draw them rather than returning past them (that early `return` was the user's own edit and it cost the

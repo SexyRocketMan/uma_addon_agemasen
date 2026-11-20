@@ -1128,6 +1128,27 @@ def outline_direction_absence(mesh_obj):
             "UV - see docs/OUTLINES.md" % (mesh_obj.name, OUTLINE_NORMAL_LAYER))
 
 
+def outline_switches_of(mesh_obj):
+    """The outline switches a mesh's own shell actually offers - `None` when the mesh has no shell at all.
+
+    The two switches are **not** rows in the shipped library group: the add-on adds each one to the per-mesh *copy*, and
+    only when the mechanism behind it can apply. `Use Exported Outline Normals` needs the fourth spare UV, so a model
+    exported without `--outline-normals` simply has one row fewer in the modifier panel, with nothing said anywhere -
+    measured on `curren_chan` (exported at `extraUV=3`): the shell exists, `Cut Shell At Material Cutouts` is there, and
+    the normals switch is absent. `Cut Shell At Material Cutouts` in turn needs a shaded base map to cut against.
+    Reported as a set so a caller can ask "is this switch offered" without caring which one it asked for.
+    """
+    if mesh_obj is None or getattr(mesh_obj, "type", None) != 'MESH':
+        return None
+    modifier = next((item for item in mesh_obj.modifiers
+                     if item.type == 'NODES' and item.node_group is not None
+                     and item.node_group.name.startswith("Uma Outlines")), None)
+    if modifier is None or modifier.node_group is None:
+        return None
+    return {item.name for item in modifier.node_group.interface.items_tree
+            if item.item_type == 'SOCKET' and item.in_out == 'INPUT'}
+
+
 def outline_modifiers():
     """Every outline shell in the file: ours by the tag on its **node group**, plus anything wearing a group of that name.
 

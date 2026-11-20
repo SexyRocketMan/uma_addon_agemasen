@@ -755,7 +755,17 @@ operators now:
 | `uma.apply_outlines` | the shell: modifier, node group, shell material, cutout mask, width attribute, direction + offset wiring, and its own report. Adopts a shell that is already there, so a second press and a 2.37 -> 2.38 file both work |
 | `uma.apply_shading_with_outlines` | the two in that order. The order is not a preference: the cutout finds the character's cut holes by sampling the *shaded* material's base map |
 
-The panel draws `Shading` and `Outlines` on one row with `Shading + Outlines` beneath. The diagnostics that used to be
+The panel draws `Shading` and `Outlines` on one row with `Shading + Outlines` beneath.
+
+**The two switches are not rows in the shipped library group.** Each one is added to the per-mesh *copy*, and only when
+the mechanism behind it can apply: `Use Exported Outline Normals` needs the fourth spare UV, so a model exported without
+`--outline-normals` has one row fewer in the modifier panel, and `Cut Shell At Material Cutouts` needs a shaded base map
+to cut against. Measured on `curren_chan` (exported at `extraUV=3`, the field in the pmx header): the shell builds, the
+cutout runs (23,124 faces marked on `tex_bdy1038_26_base.png`), `Cut Shell At Material Cutouts` is present - and the
+normals switch is simply not there. Since an absent row reads as "the add-on was not updated" rather than as "this file
+carries no set", the panel now says so when the selected mesh's shell lacks that switch, and names the re-export flag.
+The same absence was reported as a bug against the add-on before the panel said it; the console line existed and was
+easy to miss (`[Outlines] note: … carries no UV4 …`). The diagnostics that used to be
 buried in a shading run's console now go through `audit`, so a model with no fourth spare UV, a shell left uncut, and
 the cutout's own line all reach the `<blend>_uma_run.txt` a user sends back.
 
