@@ -895,3 +895,33 @@ things are worth knowing about that number, because two of them were guessed wro
 `Tools/verify_outline_library.py` in the exporter repository guards it: one append adds exactly one material, the group
 brings the material it paints with, both carry the manifest's tag, and a second run appends nothing. Run against the
 pre-fix source it reports the two arrivals and fails, which is what makes it a gate rather than a comment.
+
+### What could still share, measured (not wired)
+
+The reduction left on the table is the shading step's one-material-per-slot rule, and it now has a number instead of an
+estimate. `Tools/probe_shared_materials.py` (exporter repository) gives every slot a signature - its whole node graph
+with node names normalised, the image set behind it, the render settings, and three axes no node graph shows: the
+`Alpha` name marker (which is both the viewer's alpha shader switch and the shell exclusion), the `Uma Outline
+Material` prefix, and the exporter's `cutoff_type=`/`cutoff=` tokens.
+
+Measured on Curren Chan 1038 costume 26 after `Shading + Outlines`: **46 materials over 45 slots come to 30 signatures,
+so 15 materials could go** (46 → 31), with **six shell slots kept apart by construction** because each carries its own
+mask. The clusters, largest first:
+
+| slots | faces | what |
+|---|---|---|
+| 3 | 2,429 | the body's `_Alpha0.001` / `_Alpha1` / `_Alpha1.001`, one mask, one threshold |
+| 2 | 2,112 | `mtl_chr1038_26_face` and its `.001` |
+| 4 | 400 | `mtl_chr_tear000` ×4 - the same stock tear sheet four times, 100 faces each |
+| 2 | 322 | the hair's `_Alpha0` / `_Alpha1` pair |
+| 4 | 192 | `mtl_chr_tear001` ×4 |
+| 2 each | 32 / 4 / 4 / 4 / 4 | the tear decal pair and the four emoji-eye pairs |
+
+Two things that has to be honoured by anything that acts on it. **The render method is part of the signature**, and it
+is not uniform across copies: `mtl_bdy1038_26_Alpha0` is `DITHERED` while its `.001` twin is `BLENDED`, so those two
+are *not* a sharing pair and merging them would change what the outline shell does with a blended slot. And the probe
+counts the character's slots **once per character**, not once per mesh block - the face step's split piece and its
+static copy carry the same slot list, which is how a first version of the probe reported 111 slots and a saving of 81.
+
+Nothing is wired: this changes the per-slot copy rule the shading operator is built on, so it wants its own switch and
+an A/B against a rendered character before it lands.
