@@ -465,6 +465,11 @@ CUTOUT_THRESHOLD = 0.5
 #: outline group copy carry every mask in a character - the alternative, one copy per mask, could only ever be
 #: pointed at one slot at a time, so a character was cut by one material's mask or by none.
 SHELL_SLOT_ATTRIBUTE = "uma_shell_slot"
+#: What that attribute says for a face whose material is **transparent**: give it no shell at all. The group copy
+#: deletes those faces before anything is built from them, so the value has to be one no material slot can be - `-1`.
+NO_SHELL_SLOT = -1
+#: The switch that names that mechanism on the modifier panel, so a model can be handed on with it off.
+NO_SHELL_SWITCH = "No Shell On Transparent Materials"
 #: The phrase this whole mechanism is labelled with inside a saved file. Two things carry it: a **frame** around
 #: the nodes in each tree it touches (visible the moment anyone opens that tree) and an ID property on the
 #: datablocks (survives a re-layout, and is findable from Python). Search a `.blend` for it - or grep this
@@ -856,6 +861,39 @@ def part_base_image(material, group_names, base_node="Base Map"):
             if image is not None:
                 return image
     return None
+
+
+def transparent_material(material):
+    """Whether this material is *blended* rather than cut - the parts an outline hull has no business being built for.
+
+    One signal, and it is the viewer's own: `UmaContainerCharacter` swaps any material whose name contains `Alpha` to
+    `AlphaShader` (or `BodyAlphaShader`), because the game draws those parts with alpha blending instead of a cutout -
+    so `mtl_chr1038_26_hair_Alpha0` and `mtl_bdy1038_26_Alpha1` are the viewer's own marking of "this one blends".
+
+    Blender's own answer was tried first and is **wrong** here: a shaded material whose surface is `BLENDED` catches
+    **27 of Curren Chan's 33 slots** - the eyebrows, every decal, the emoji eyes and the tears - because the shading
+    carries the pmx material's blend method across and a cutout-textured part is blended too. The game outlines those
+    parts (the ones it does not, like the cheeks and the tears, it gives edge weight 0, which the width attribute
+    already drops). So the name is the signal, and the measurement is why.
+
+    Reported as the reason a shell may be missing a part: Curren Chan's lace veil (`_Alpha0`/`_Alpha1`) is what this
+    was written for - a hull built over a blended ornament draws *inside* it and reads as a fill.
+    """
+    if material is None:
+        return False
+    name = (base_material_name or (lambda value: value))(material.name).lower()
+    return "alpha" in name
+
+
+def excluded_faces(mesh_obj):
+    """`{material slot: True}` for the slots whose shell faces are deleted rather than given a material."""
+    excluded = {}
+    if mesh_obj is None or mesh_obj.type != 'MESH':
+        return excluded
+    for index, slot in enumerate(mesh_obj.material_slots):
+        if transparent_material(slot.material):
+            excluded[index] = True
+    return excluded
 
 
 def image_named(name):
@@ -1811,8 +1849,87 @@ def point_shell_at_attribute(group, attribute_name):
     group.links.new(source.outputs["Attribute"], index_socket)
     cutout_note(group, [insert], "the shell's faces are pointed at the cutout material's slot")
     cutout_note(group, [source], "which slot is read here")
+    point_shell_without_transparent_faces(group, attribute_name, source)
     note_datablock(group, "the shell's material slot is read per face here, not set by Set Material")
     return insert
+
+
+def point_shell_without_transparent_faces(group, attribute_name, source):
+    """Delete the shell faces whose material is blended, before anything is built from them. Returns the node.
+
+    A hull over a *blended* part is not a line: the part lets you see through it and the hull is what you see, so an
+    ornament arrives full of the outline's colour. Curren Chan's lace veil is exactly that (`_Alpha0`/`_Alpha1`, the
+    materials the viewer itself swaps to an alpha shader), reported as "the veil is still filled in by the outline".
+    A cutout material cannot fix it - the surface is not *cut*, it is see-through - so those faces leave the shell
+    entirely, which is what "no outline on a transparent material" means.
+
+    The value comes from the same attribute the slot does: `NO_SHELL_SLOT` (-1) cannot be a real slot index, so one
+    integer carries both answers and there is nothing extra to keep in step. The step goes in **before** `Flip
+    Faces`, on the geometry the shell is built from, and its `Selection` is gated by its own switch so a model can be
+    handed on with the shipped behaviour instead.
+    """
+    delete = group.nodes.get(CUTOUT_MARK + " NoShell")
+    flip = next((node for node in group.nodes if node.type == 'FLIP_FACES'), None)
+    if delete is None:
+        if flip is None:
+            return None
+        # `Flip Faces`' geometry input is called `Mesh`, not `Geometry` - the first attempt asked for the latter and
+        # raised `KeyError: 'bpy_prop_collection[key]: key "Geometry" not found'` on every shell
+        incoming = [link for link in flip.inputs[0].links]
+        if not incoming:
+            return None
+        delete = group.nodes.new("GeometryNodeDeleteGeometry")
+        delete.name = CUTOUT_MARK + " NoShell"
+        delete.label = "outline transparent section fix: no shell on a blended material"
+        delete.domain = 'FACE'
+        group.links.new(incoming[0].from_socket, delete.inputs["Geometry"])
+        group.links.new(delete.outputs[0], flip.inputs[0])
+        switch = switch_input(group, NO_SHELL_SWITCH,
+                              "1 = leave a blended material (a veil, a sheet) out of the shell, 0 = build a hull "
+                              "over it as the shipped group does")
+        if switch is not None:
+            group.links.new(switch, delete.inputs["Selection"])
+        else:
+            delete.inputs["Selection"].default_value = True
+        delete.location = (flip.location.x - 400.0, flip.location.y)
+    compare = group.nodes.get(CUTOUT_MARK + " NoShell Test")
+    if compare is None:
+        compare = group.nodes.new("FunctionNodeCompare")
+        compare.name = CUTOUT_MARK + " NoShell Test"
+        compare.label = "-1 means this face's material is transparent"
+        compare.data_type = 'INT'
+        compare.operation = 'EQUAL'
+        compare.inputs["B"].default_value = NO_SHELL_SLOT
+        compare.location = (flip.location.x - 600.0, flip.location.y - 60.0)
+    for link in list(compare.inputs["A"].links):
+        group.links.remove(link)
+    group.links.new(source.outputs["Attribute"], compare.inputs["A"])
+
+    # the switch is applied to the *answer*, not to the attribute: -1 x 0 and 5 x 0 are both 0, so scaling the value
+    # before the test would delete nothing and the switch would look broken
+    gate = group.nodes.get(CUTOUT_MARK + " NoShell Switch")
+    if gate is None:
+        gate = group.nodes.new("ShaderNodeMath")
+        gate.name = CUTOUT_MARK + " NoShell Switch"
+        gate.label = "the switch: 0 puts every face back in the shell"
+        gate.operation = 'MULTIPLY'
+        group_in = next((node for node in group.nodes if node.type == 'GROUP_INPUT'), None)
+        switch_item = next((item for item in group.interface.items_tree
+                            if item.item_type == 'SOCKET' and item.in_out == 'INPUT'
+                            and item.name == NO_SHELL_SWITCH), None)
+        if switch_item is not None and group_in is not None:
+            group.links.new(group_in.outputs[switch_item.name], gate.inputs[1])
+        else:
+            gate.inputs[1].default_value = 1.0
+        gate.location = (flip.location.x - 380.0, flip.location.y - 60.0)
+    for link in list(gate.inputs[0].links):
+        group.links.remove(link)
+    group.links.new(compare.outputs[0], gate.inputs[0])
+    for link in list(delete.inputs["Selection"].links):
+        group.links.remove(link)
+    group.links.new(gate.outputs[0], delete.inputs["Selection"])
+    cutout_note(group, [delete, compare, gate], "a blended material gets no shell at all")
+    return delete
 
 
 def bind_cutout(modifier, template, attribute_name, manifest_id, mesh_obj=None, width_attribute=""):
@@ -1902,10 +2019,11 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     # (0,0,0): zero displacement *and*, because the drop gate deletes faces below 1e-6, no shell at all - silently,
     # since nothing raises. With containment off, ask for the neutral width instead (the line the model used to get).
     width_attribute = ((manifest.get("outline") or {}).get("width_attribute") or "") if contain_width else ""
-    if not specs:
+    excluded = excluded_faces(mesh_obj)
+    if not specs and not excluded:
         print(f"[uma_addon] {mesh_obj.name} has no material that says where its surface is cut (no `cutoff_type=3` "
-              f"token, no base map on any slot, and no image named after a material), so the outline shell is left "
-              f"uncut")
+              f"token, no base map on any slot, and no image named after a material) and no blended material either, "
+              f"so the outline shell is left as the shipped group builds it")
         return None
     shell = outline_material
     if shell is None:
@@ -1932,10 +2050,12 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
                 return None
             built[key] = (material, shell_slot(mesh_obj, material))
         faces_of[index] = built[key][1]
+    # a blended material gets no shell at all - the attribute's sentinel, which the group copy deletes on
+    for index in excluded:
+        faces_of[index] = NO_SHELL_SLOT
     plain_slot = shell_slot(mesh_obj, shell)
-    marked = mark_cutout_faces(mesh_obj, faces_of)
-    if not marked:
-        return None
+    marked = mark_cutout_faces(mesh_obj, {index: slot for index, slot in faces_of.items()
+                                          if slot != NO_SHELL_SLOT})
     write_shell_slots(mesh_obj, faces_of, plain_slot)
     if bind_cutout(modifier, template, SHELL_SLOT_ATTRIBUTE, manifest["id"], mesh_obj, width_attribute) is None:
         return None
@@ -1944,8 +2064,16 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
         spent[(image.name, channel, threshold)] = spent.get((image.name, channel, threshold), 0) + 1
     described = ", ".join("%s ch%d<%.2f on %d slot(s)" % (image_name, channel, threshold, count)
                           for (image_name, channel, threshold), count in sorted(spent.items()))
+    left_out = ("%d blended slot(s) left out of the shell (%s)"
+                % (len(excluded), ", ".join(sorted(mesh_obj.material_slots[index].material.name
+                                                   for index in excluded
+                                                   if mesh_obj.material_slots[index].material is not None)))
+                if excluded else "")
+    if not described:
+        return "shell built with no cut: %s" % left_out
     return ("shell cut where the character's own materials cut: %d face(s) marked on the corner domain and pointed "
-            "at their own slot; %s" % (marked, described))
+            "at their own slot; %s%s"
+            % (marked, described, "; " + left_out if left_out else ""))
 
 
 # --- the library in the scene --------------------------------------------------------------------------

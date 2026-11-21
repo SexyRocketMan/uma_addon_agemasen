@@ -823,3 +823,43 @@ real and it is **per posed frame**, not per render - measured on the inspection 
 So the drop is not geometry volume: it is the node stack being re-evaluated on every depsgraph update. `show_viewport =
 False` stops that evaluation entirely, which is why it recovers the whole 5.3 ms, while a render barely notices. A
 library's own carrier object is skipped, and a rebuild respects the switch rather than quietly bringing the cost back.
+### The shell is not built over a blended material
+
+A cutout material can only fix a *cut* hole. A material the game **blends** - a lace veil, a sheet, a pair of glasses -
+is not cut at all: you see through it, and what you see is the hull built over it, which reads as a fill. Reported
+exactly that way, twice ("the veil is still filled in by the outline"), after the per-material cut had already fixed
+curtains and hems.
+
+So those faces leave the shell. `apply_cutout` writes the attribute's sentinel (`NO_SHELL_SLOT`, -1) for every slot
+`transparent_material()` names, and the group copy gets a `Delete Geometry` (FACE) inserted **before** `Flip Faces`,
+gated by its own switch `No Shell On Transparent Materials` - one integer carries both answers, so there is nothing
+extra to keep in step.
+
+What "transparent" means was measured, not assumed. The viewer's own marker is the material's **name**:
+`UmaContainerCharacter` swaps anything whose name contains `Alpha` to `AlphaShader`/`BodyAlphaShader`. Blender's own
+answer - a `BLENDED` surface method - was tried first and is wrong here: it catches **27 of Curren Chan's 33 slots**
+(the eyebrows, every decal, the emoji eyes, the tears) because the shading carries the pmx blend method across, and the
+game *does* outline those parts (the ones it does not, like the cheeks and the tears, it gives edge weight 0, which the
+width attribute already drops). With the name rule the same character loses exactly the six `_Alpha*` slots - the veil
+and the transparent dress sheets.
+
+Measured on Curren Chan 1038 costume 26, before and after, same camera: the veil goes from a solid dark fill with the
+lace pattern faintly showing to the lace itself with its silhouette outlined, which is what the viewer draws.
+
+### The outline pass in one click
+
+`uma.setup_outline_aov` (the **Outline AOV** button, under *Shading + Outlines*) makes a file testable as an image:
+
+1. every `Uma Outline Material*` goes to the **Dithered** surface method - a blended material is composited in a later
+   pass and its AOV arrives with the wrong coverage;
+2. each one gets `Geometry.Backfacing -> Invert -> AOV Output("outline")`;
+3. the view layer registers the `outline` colour AOV;
+4. the scene's compositor gets `Render Layers.outline -> Mix (A white, B black)` and a second mix labelled
+   **Toggle Outline Pass** whose factor is 0 for the beauty render and 1 for the line image.
+
+Three things that cost a round each and are now written down: `ShaderNodeInvert` is refused in a compositor tree, so
+the paper is two constant colours on a `ShaderNodeMix` rather than an inverted pass; a `Mix` starts at 0.5 grey, so a
+half-wired sheet looks like a broken pass rather than a missing wire; and the Render Layers node only grows the AOV
+socket **after** the view layer carries it, so a node built earlier is removed and rebuilt. Measured on the real
+character: the AOV is 0 where nothing is drawn and 0.77 on the shell, so the line pass is 99% paper, and the switch
+moves the frame's mean tone by 0.21.

@@ -637,6 +637,12 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
         row.operator(ApplyShader.bl_idname, icon="SHADING_RENDERED")
         row.operator(ApplyOutlines.bl_idname, icon="MOD_SOLIDIFY")
         layout.operator(ApplyShadingWithOutlines.bl_idname, icon="SHADERFX")
+        # The shell as an image: a named AOV on every shell material, dithered, and a compositor switch between the
+        # beauty render and the line pass. It is here because the alternative is rebuilding that graph by hand in
+        # every test file, which is what the comparison work kept doing.
+        aov = getattr(bpy.ops.uma, "setup_outline_aov", None)
+        if aov is not None:
+            layout.operator("uma.setup_outline_aov", icon="NODE_COMPOSITING")
         # Next to the button that builds it, because it is the shell's own switch: viewport only, renders unaffected.
         layout.prop(scene_props, "outline_in_viewport")
         # Say out loud when a model cannot use the outline normals rather than leaving a row off the modifier: the switch
