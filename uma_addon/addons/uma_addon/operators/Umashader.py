@@ -1155,6 +1155,26 @@ def transparency_factor(group):
     return None
 
 
+def short_mask_name(image):
+    """A mask's name as short as it can be while two masks still read apart: `tex_bdy1038_26_base.png` -> `bdy1038_26`.
+
+    The cutout materials are copies of the shell's material, one per (mask, threshold), and their names are what a user
+    scans in a list of forty: `Uma Outline Material.001 [tex_bdy1038_26_base.png ch2 <0.20]` says the same thing as
+    `Uma Outline Material.001 [bdy1038_26 <0.20]` while wrapping over two lines in the outliner. The prefix and the
+    `.NNN` Blender appends are kept - they are how a copy is told from the library's own material - and the *image* is
+    still what the node reads, so nothing depends on the short form.
+    """
+    stem = os.path.splitext(image.name)[0]
+    for prefix in ("tex_", "mtl_"):
+        if stem.startswith(prefix):
+            stem = stem[len(prefix):]
+            break
+    for suffix in ("_base", "_ctrl"):
+        if stem.endswith(suffix):
+            stem = stem[: -len(suffix)]
+    return stem or image.name
+
+
 def outline_cutout_material(template, image, manifest_id, channel=CUTOUT_CHANNEL, threshold=CUTOUT_THRESHOLD):
     """A copy of the shell's material that draws nothing where the mask says the surface is cut away.
 
@@ -1183,9 +1203,9 @@ def outline_cutout_material(template, image, manifest_id, channel=CUTOUT_CHANNEL
         return None
     base = template.name.split(" [")[0]
     if channel == CUTOUT_CHANNEL and threshold == CUTOUT_THRESHOLD:
-        name = "%s [%s]" % (base, image.name)
+        name = "%s [%s]" % (base, short_mask_name(image))
     else:
-        name = "%s [%s ch%d <%.2f]" % (base, image.name, channel, threshold)
+        name = "%s [%s <%.2f]" % (base, short_mask_name(image), threshold)
     for material in bpy.data.materials:
         if material.name == name and material.get(ShaderManifest.SOURCE_PROPERTY) == manifest_id:
             return material
