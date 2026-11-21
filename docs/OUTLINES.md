@@ -896,32 +896,50 @@ things are worth knowing about that number, because two of them were guessed wro
 brings the material it paints with, both carry the manifest's tag, and a second run appends nothing. Run against the
 pre-fix source it reports the two arrivals and fails, which is what makes it a gate rather than a comment.
 
-### What could still share, measured (not wired)
+### One material for the slots that are genuinely the same
 
-The reduction left on the table is the shading step's one-material-per-slot rule, and it now has a number instead of an
-estimate. `Tools/probe_shared_materials.py` (exporter repository) gives every slot a signature - its whole node graph
-with node names normalised, the image set behind it, the render settings, and three axes no node graph shows: the
-`Alpha` name marker (which is both the viewer's alpha shader switch and the shell exclusion), the `Uma Outline
-Material` prefix, and the exporter's `cutoff_type=`/`cutoff=` tokens.
+The shading step copies one material per pmx slot, and a pmx slot repeats more often than the list suggests:
+`mtl_chr_tear000` four times over, the body's `_Alpha0`/`_Alpha1` pair, the face and its `.001`. Those copies draw
+identical pixels, so `share_identical_materials` points their slots at **one** of them, repoints the polygons and drops
+the rest - behind the scene switch **Share identical materials** (`uma_scene.share_identical_materials`, on by default,
+drawn under the shader chooser beside the other look switches).
 
-Measured on Curren Chan 1038 costume 26 after `Shading + Outlines`: **46 materials over 45 slots come to 30 signatures,
-so 15 materials could go** (46 → 31), with **six shell slots kept apart by construction** because each carries its own
-mask. The clusters, largest first:
+Measured on Curren Chan 1038 costume 26 in a factory-startup file, `Tools/verify_shared_materials.py`:
 
-| slots | faces | what |
+| | switch off | switch on |
 |---|---|---|
-| 3 | 2,429 | the body's `_Alpha0.001` / `_Alpha1` / `_Alpha1.001`, one mask, one threshold |
-| 2 | 2,112 | `mtl_chr1038_26_face` and its `.001` |
-| 4 | 400 | `mtl_chr_tear000` ×4 - the same stock tear sheet four times, 100 faces each |
-| 2 | 322 | the hair's `_Alpha0` / `_Alpha1` pair |
-| 4 | 192 | `mtl_chr_tear001` ×4 |
-| 2 each | 32 / 4 / 4 / 4 / 4 | the tear decal pair and the four emoji-eye pairs |
+| materials in the file | 44 | **29** |
+| slots on the body | 38 | **23** |
+| faces whose material identity changed | - | **0 of 28,391** |
+| faces cut into the shell (`uma_shell_slot` >= 0) | 24,873 | **24,873** |
+| mean absolute pixel difference, same camera | - | **0.000039** |
 
-Two things that has to be honoured by anything that acts on it. **The render method is part of the signature**, and it
-is not uniform across copies: `mtl_bdy1038_26_Alpha0` is `DITHERED` while its `.001` twin is `BLENDED`, so those two
-are *not* a sharing pair and merging them would change what the outline shell does with a blended slot. And the probe
-counts the character's slots **once per character**, not once per mesh block - the face step's split piece and its
-static copy carry the same slot list, which is how a first version of the probe reported 111 slots and a saving of 81.
+The 15 removed are exactly the 15 the gate's *own* implementation of the identity calls identical - the operator is not
+allowed to save more than is provably the same, or less. `Tools/probe_shared_materials.py` counts 46 → 31 on the same
+character because it runs in Blender's startup scene, which contributes two materials of its own (`Material`,
+`Dots Stroke`); the shapes are the same.
 
-Nothing is wired: this changes the per-slot copy rule the shading operator is built on, so it wants its own switch and
-an A/B against a rendered character before it lands.
+What must **not** merge is the whole of `material_identity`, and each axis is there because of a measurement:
+
+* **`Alpha` in the name** is the viewer's marker for an alpha-shaded part *and* the shell's exclusion rule, so merging an
+  `Alpha*` slot into a plain one would move both.
+* **the bracket the name ends in** is the copy's own identity on the slot list. This is the axis that was missing first:
+  with only the role *tag*, the shell's four per-mask copies (which carry no tag) fell back to one role between them and
+  merged into a single material on a second run - `Uma Outline Material.001 [chr1038_26_hair]` into `[bdy1038_26]` -
+  which would have collapsed the per-material cut. A different bracket is now a different material, whatever the tags
+  say (`Tools/probe_share_idempotency.py` is the instrument that found it: 23 slots → 20 on a re-shade).
+* **the render method and the presentation fields**, which come from the model rather than the library master and are not
+  uniform across twins: `mtl_bdy1038_26_Alpha0` is `DITHERED` while its `.001` is `BLENDED`, so those two are not a pair.
+* **the drivers**, so a per-copy driver keeps its copy instead of being merged away - a file shaded by an older build has
+  one per material, and somebody may have set it.
+* **the exporter's `cutoff_type=`/`cutoff=` tokens**, which no node graph shows, and which decide where the shell cuts.
+
+The pass runs **last** in a Shading run, after the advanced-morph step and the shader-control hookup, and that is also a
+measurement: it first ran just after the `[stock]` naming, before the step that makes the decal materials blended with no
+shadow, so copies it had declined to merge became identical two statements later and a **second** Shading run merged
+three more (29 → 26 materials). A re-run over a saved file is the normal way this add-on is used, so the pass has to see
+the state the file ends up in - and it now is idempotent in both directions (29 → 29 with the switch on, 44 → 44 with it
+off).
+
+The trade is real and it is why there is a switch: four tear slots are now one material, so editing "the tear" edits all
+four. Nothing about the pixels changes - that is the first table's last row.

@@ -584,6 +584,7 @@ def _draw_shading_switches(layout, scene_props, context=None):
     layout.prop(scene_props, "fix_outlines")
     layout.prop(scene_props, "shader_control")
     layout.prop(scene_props, "advanced_morphs", text="Advanced morphs setup")
+    layout.prop(scene_props, "share_identical_materials", text="Share identical materials")
     row = layout.row(align=True)
     row.prop(scene_props, "face_normals")
     if face_normals_module is not None:

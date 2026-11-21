@@ -414,6 +414,14 @@ class UmaScene(bpy.types.PropertyGroup):
                     "blended overlays with clipped maps, and the @_@ eye manga turns from the character's Spin_Speed "
                     "property. A step of its own, runnable without a Shading pass")
 
+    share_identical_materials: BoolProperty(
+        name="Share identical materials",
+        default=True,
+        description="One material for the slots whose copies came out identical, with the faces repointed at it - a "
+                    "pmx slot repeats more often than it looks (four stock tear sheets, a body's _Alpha0/_Alpha1 pair), "
+                    "and the copies draw the same pixels. Measured on Curren Chan 1038/26: 46 materials over 45 slots "
+                    "are 30 signatures, so 15 could go. Off keeps upstream's one-material-per-slot list")
+
     skirt_quadrants: IntProperty(
         name="Skirt quadrants",
         default=4, min=0, max=8,

@@ -282,6 +282,215 @@ def shipped_texture(manifest, key):
     return path if os.path.exists(path) else None
 
 
+# --- one material for several slots that are genuinely the same -------------------------------------------
+#
+# The copy loop above makes one material per pmx slot, which is upstream's design and is why a character with 33 slots
+# ends up with 33 surface materials. Some of those slots repeat: `mtl_chr_tear000` and its `.001`/`.002`/`.003` are the
+# same stock tear sheet four times over, and the body's `_Alpha0`/`_Alpha1` pair draws one mask at one threshold. Those
+# copies draw identical pixels, so they can be one material with the faces pointing at it.
+#
+# What must **not** merge is the point of `material_identity` below: two materials with the same node graph can still be
+# different materials, and the axes are measured rather than assumed (`Tools/probe_shared_materials.py` in the exporter
+# repository). The three that bite:
+#
+# * **`Alpha` in the name** is the viewer's own marker for an alpha-shaded part *and* the rule that excludes a face
+#   from the outline shell. Merging an `Alpha*` slot into a plain one would move both.
+# * **the shell's own copies** are per-mask (`Uma Outline Material.001 [tex_bdy1038_26_base.png ch2]`): identical graphs
+#   that must stay apart, which is why the identity carries the role and the shell prefix keeps them out of the pass.
+# * **the render method** is carried from the model rather than the library master, and it is not uniform across twins -
+#   measured on Curren Chan 1038/26, `mtl_bdy1038_26_Alpha0` is `DITHERED` while its `.001` twin is `BLENDED`. Merging
+#   those two would change what the shell does with a blended slot.
+#
+#: The scene switch, read where the others are read. Named as a constant because the panel row, the read here and the
+#: gate all have to agree on it.
+SHARE_SWITCH = "share_identical_materials"
+
+#: The shell material's prefix: its copies are never a sharing candidate.
+SHELL_MATERIAL_PREFIX = "Uma Outline Material"
+
+
+def material_identity(material):
+    """A tuple that two materially identical copies share and two different ones do not.
+
+    Node **names** are normalised to `.NNN`-stripped forms: Blender numbers them per file (`Image Texture`,
+    `Image Texture.001`), which says nothing about the look and everything about which file a copy was made in. Links
+    and driver data paths are resolved through the same normalisation, so a graph and its copy produce one tuple.
+
+    Everything that can make two copies draw or behave differently is in here: the node types, their input values and
+    images with their colour spaces, the wiring, the four presentation fields, the pmx edge weight, the exporter's
+    cutout tokens, the role this run gave the copy, and the drivers already on it (a file shaded by an older build has
+    per-copy drivers, and merging those away would drop somebody's setting rather than a copy).
+    """
+    tree = getattr(material, "node_tree", None)
+    name = getattr(material, "name", "")
+    axes = (("Alpha" in name),
+            name.startswith(SHELL_MATERIAL_PREFIX),
+            _bracket_of(name),
+            _role_of(material),
+            _cutout_tokens(material),
+            _edge_weight(material),
+            _drivers_of(material))
+    if tree is None:
+        return ("no node tree",) + axes
+
+    def bare(value):
+        head, dot, tail = value.rpartition(".")
+        return head if dot and tail.isdigit() else value
+
+    nodes = []
+    for node in tree.nodes:
+        # Everything is rendered to a **string**: a socket's `default_value` is a float on one node and a 4-vector on
+        # the next, and sorting tuples that mix the two raises `TypeError: '<' not supported between 'float' and
+        # 'tuple'`.
+        values = []
+        for socket in node.inputs:
+            if not hasattr(socket, "default_value"):
+                continue
+            value = socket.default_value
+            try:
+                values.append(",".join("%.6f" % float(item) for item in value))
+            except TypeError:
+                values.append("%.6f" % float(value))
+        image = getattr(node, "image", None)
+        colours = getattr(image, "colorspace_settings", None) if image is not None else None
+        nodes.append((node.bl_idname, bare(node.name),
+                      image.name if image is not None else "",
+                      colours.name if colours is not None else "",
+                      tuple(values)))
+    links = sorted((bare(link.from_node.name), link.from_socket.name,
+                    bare(link.to_node.name), link.to_socket.name) for link in tree.links)
+    return (tuple(sorted(nodes)), tuple(links),
+            str(getattr(material, "surface_render_method", getattr(material, "blend_method", ""))),
+            bool(getattr(material, "use_backface_culling", False)),
+            bool(getattr(material, "show_transparent_back", False))) + axes
+
+
+def _bracket_of(name):
+    """The whole `[...]` a copy's name ends in, which is the copy's own identity on the slot list.
+
+    It is an axis of its own, and the reason is a measured one: the first version of this identity carried only the
+    role *tag* (`uma_shader_role`), and the shell's cutout copies have no such tag - so on a second Shading run they
+    fell back to one role between them and the four per-mask copies merged into one, which would have collapsed the cut
+    the whole outline depends on (`Tools/probe_share_idempotency.py`: 23 slots -> 20, with
+    `Uma Outline Material.001 [chr1038_26_hair]` merging into `[bdy1038_26]`). A different bracket is now a different
+    material, whatever the tags say.
+    """
+    text = str(name or "").rstrip()
+    if " [" in text and text.endswith("]"):
+        return text[:-1].rsplit(" [", 1)[1]
+    return ""
+
+
+def _role_of(material):
+    """The role this run wrote on the copy (`[bdy]`, `[decal]`, ...), or what its name says when the tag is missing."""
+    return str(material.get(ShaderManifest.ROLE_PROPERTY) or role_suffix(material.name).strip(" []"))
+
+
+def _cutout_tokens(material):
+    """The exporter's cutout tokens off `mmd_material.comment`, or "" when the material carries none."""
+    mmd = getattr(material, "mmd_material", None)
+    comment = getattr(mmd, "comment", "") if mmd is not None else ""
+    tokens = [token for token in str(comment or "").replace("\n", " ").split()
+              if token.split("=")[0] in ("cutoff_type", "cutoff", "triple")]
+    return " ".join(sorted(tokens))
+
+
+def _edge_weight(material):
+    """The pmx edge weight rounded to what `carry_presentation` writes, or None when there is no `mmd_material`."""
+    mmd = getattr(material, "mmd_material", None)
+    try:
+        return round(float(mmd.edge_weight), 6) if mmd is not None else None
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _drivers_of(material):
+    """Every driver on the material or its node tree, by data path, so per-copy drivers keep their copy."""
+    found = []
+    owners = [material, getattr(material, "node_tree", None)]
+    for owner in owners:
+        animation = getattr(owner, "animation_data", None)
+        if animation is None:
+            continue
+        for driver in animation.drivers:
+            expression = getattr(getattr(driver, "driver", None), "expression", "")
+            found.append((driver.data_path, expression))
+    return tuple(sorted(found))
+
+
+def share_identical_materials(meshes):
+    """Point the slots whose materials are identical at one of them, and drop the rest. Returns a report dict.
+
+    Two passes over each mesh **data** block: group the slots by `material_identity`, then remap the polygons of every
+    duplicate slot onto the survivor and pop the duplicate slots. The survivor is always the **lowest** slot index, so
+    popping the higher ones never shifts it, and the polygons are remapped before the pop for the same reason.
+
+    Data blocks, not objects: the face step's split piece and its static copy carry the same slot list as the body, so
+    each block is remapped on its own and a material is removed only when no block and no user is left holding it.
+
+    A block with an **object-linked** slot is skipped and says so: those slots do not live in `data.materials`, so a pop
+    by data index would remove the wrong material. Nothing about that case is exercised by a pmx import, and guessing is
+    worse than reporting.
+
+    Idempotent: a second run finds one material per group and changes nothing.
+    """
+    report = {"slots_before": 0, "slots_after": 0, "merged": 0, "removed": 0, "faces_moved": 0, "notes": []}
+    blocks, linked = [], []
+    for mesh in meshes:
+        if mesh is None or mesh.type != 'MESH':
+            continue
+        data = mesh.data
+        if any(getattr(slot, "link", 'DATA') == 'OBJECT' for slot in mesh.material_slots):
+            if data not in [entry for entry in linked]:
+                linked.append(data)
+            continue
+        if data not in blocks:
+            blocks.append(data)
+    for data in linked:
+        report["notes"].append("%s: an object-linked material slot, so its slots are left alone" % data.name)
+    for data in blocks:
+        report["slots_before"] += len(data.materials)
+        materials = list(data.materials)
+        groups = {}
+        for index, material in enumerate(materials):
+            if material is None:
+                continue
+            groups.setdefault(material_identity(material), []).append(index)
+        remap, doomed = {}, []
+        for indices in groups.values():
+            if len(indices) < 2:
+                continue
+            survivor = indices[0]
+            for index in indices[1:]:
+                remap[index] = survivor
+                doomed.append(materials[index])
+        if not remap:
+            continue
+        indices = [0] * len(data.polygons)
+        data.polygons.foreach_get("material_index", indices)
+        moved = sum(1 for index in indices if index in remap)
+        if moved:
+            data.polygons.foreach_set("material_index",
+                                      [remap.get(index, index) for index in indices])
+            data.update()
+        for index in sorted(remap, reverse=True):
+            data.materials.pop(index=index)
+        report["faces_moved"] += moved
+        report["merged"] += len(remap)
+        for material in doomed:
+            if material is None or material.users or material.use_fake_user:
+                continue
+            bpy.data.materials.remove(material)
+            report["removed"] += 1
+        report["slots_after"] += len(data.materials)
+    for data in linked:
+        report["slots_after"] += len(data.materials)
+    if report["merged"] and report["removed"] < report["merged"]:
+        report["notes"].append("%d merged slot(s) but only %d material(s) removed: the rest still have another user or "
+                               "a fake user" % (report["merged"], report["removed"]))
+    return report
+
+
 def apply_decal_material(manifest, masters, decal_names, meshes):
     """Give every decal slot the library's unlit material, bound to that slot's own map.
 
@@ -2644,6 +2853,7 @@ class ApplyShader(bpy.types.Operator):
         if renamed:
             steps and steps.note("%d untouched material(s) named [stock]" % renamed)
 
+
         # now the shader materials exist, so the advanced-morph drivers can be hooked against them
         if advanced and setup_advanced_morphs is not None:
             advanced_report = setup_advanced_morphs()
@@ -2691,6 +2901,29 @@ class ApplyShader(bpy.types.Operator):
                 print("[uma_addon] %s: %s" % (SHADER_CONTROL_TAG, note))
         if steps:
             steps.mark("hook up the drivers")
+
+        # Slots whose materials came out **identical** now share one of them. The copy loop above makes one material
+        # per pmx slot, and a character whose slots repeat pads the file with copies that draw the same pixels
+        # (measured on Curren Chan 1038/26: 44 materials over 38 slots are 29 signatures, so 15 could go).
+        #
+        # It runs **last**, and that is a measurement rather than a preference: the first version ran just after the
+        # `[stock]` naming and *before* the advanced-morph step, which blends the decal materials and gives them no
+        # shadow - so the copies it had declined to merge because their presentation differed became identical two
+        # statements later, and a second Shading run then merged three more (29 materials -> 26, 23 slots -> 20). A
+        # re-run over a saved file is the normal way this add-on is used, so the pass has to see the state the file
+        # ends up in. Drivers are part of the identity for the same reason: a per-copy driver keeps its copy.
+        share = bool(getattr(getattr(context.scene, "uma_scene", None), SHARE_SWITCH, True))
+        if share:
+            share_report = share_identical_materials(character_meshes)
+            for note in share_report["notes"]:
+                print(f"[uma_addon] {note}")
+            if share_report["merged"]:
+                line = ("%d slot(s) shared one material: %d -> %d on the slot lists, %d material(s) removed, "
+                        "%d face(s) repointed" % (share_report["merged"], share_report["slots_before"],
+                                                  share_report["slots_after"], share_report["removed"],
+                                                  share_report["faces_moved"]))
+                print(f"[uma_addon] {line}")
+                steps and steps.note(line)
 
         # The world-light option is left exactly as upstream ships it. 2.23.0 patched it - the sample through a soft
         # band instead of a hard threshold, and the sun taken out of the world branch - and 2.23.1 took that back out:
