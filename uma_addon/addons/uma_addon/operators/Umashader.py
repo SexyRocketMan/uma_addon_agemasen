@@ -1472,20 +1472,25 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     # untagged group of the same name is not the one the manifest asked for.
     outline_blend = ShaderManifest.blend_path(outline["blend"]) if outline.get("blend") else ""
     outline_masters = dict(masters or {})
-    if outline_blend and outline.get("material"):
-        outline_material = ensure_material(outline_blend,
-                                          (manifest.get("materials") or {}).get(outline["material"]),
-                                          manifest["id"])
-        if outline_material is not None:
+    outline_group = None
+    if outline_blend:
+        # Group *and* material in one append: the group drags its own material along, so asking for them separately
+        # appended a second copy of a material the same file had already provided (`ensure_outline_library` carries
+        # the measurement and why the two copies were not interchangeable with the shader's own library).
+        outline_group, outline_material = ensure_outline_library(
+            outline_blend, group_name,
+            (manifest.get("materials") or {}).get(outline["material"]) if outline.get("material") else "",
+            manifest["id"])
+        if outline_material is not None and outline.get("material"):
             outline_masters[outline["material"]] = outline_material
-        else:
+        elif outline.get("material"):
             audit.warn("Outlines", "%s has no %r material, so the shell keeps the one this shader's own library "
                                    "carries" % (outline["blend"], outline.get("material")))
 
     reports = []
     if modifier_name not in obj.modifiers:
-        node_group = ensure_node_group(outline_blend or blend_file, group_name, manifest["id"],
-                                       adopt=not outline_blend)
+        node_group = outline_group if outline_blend else \
+            ensure_node_group(blend_file, group_name, manifest["id"], adopt=True)
         if node_group:
             geom_mod = obj.modifiers.new(name=modifier_name, type='NODES')
             geom_mod.node_group = node_group
@@ -2203,35 +2208,66 @@ def ensure_library(manifest, blend_file, context):
     return collection, masters, notes
 
 
-def ensure_material(blend_file, material_name, manifest_id):
-    """A material out of a named library, tagged so the *same* one is found on the next run.
+def ensure_outline_library(blend_file, group_name, material_name, manifest_id):
+    """The outline file's shell group *and* the material it paints with, out of **one** append.
 
-    The outline is the reason this exists. `outline.blend` names the file a manifest's shell comes out of, and since
-    2.25.0 that is both halves of it: the node group (through `ensure_node_group`) *and* the material it paints with.
-    Until then only the group came from that file and the material came from the shader's own `blend` - so a manifest
-    naming our outline file still produced upstream's line look, measured in `shader_outline_material_check.py`.
+    `outline.blend` names the file a manifest's shell comes out of, and since 2.25.0 that is both halves of it: the
+    node group *and* the material it paints with. Until then only the group came from that file and the material
+    came from the shader's own `blend` - so a manifest naming our outline file still produced upstream's line look,
+    measured in `shader_outline_material_check.py`.
 
-    The tag is what makes it idempotent: the two libraries name their outline material the same, so asking by name
-    would hand back whichever was there first (`library_masters` says the same about the master materials, and
-    `ensure_node_group` about the groups). Blender renames the second append to `Uma Outline Material.001`, which is
-    why the lookup accepts the numeric suffix rather than the bare name.
+    Both halves used to be asked for in two calls (`ensure_node_group`, then a separate `ensure_material`), and an
+    append brings dependencies with it: asking for the group `Uma Outlines` drags its own `Uma Outline Material`
+    along, so the second call appended a *duplicate* of a material the first had already provided - one copy on the
+    shell, one on nothing (measured: `Tools/probe_append_side_effects.py` in the exporter repository, and
+    `Tools/probe_outline_material_producer.py` shows the orphan reading `slots=NONE - on no object`). One block
+    brings **one** material where two blocks bring two, measured on the same file: `+1 material, +2 node group(s)`.
+    Measured end to end on Curren Chan 1038 costume 26: **47 materials before, 46 after**, with the cut still
+    marking 24,203 faces and the shell on the same material name.
+
+    The tag is what makes the lookup idempotent: the two libraries name their outline material the same, so asking by
+    name would hand back whichever was there first (`library_masters` says the same about the master materials), and
+    Blender renames a colliding append to `Uma Outline Material.001`, which is why the search accepts the numeric
+    suffix. A file shaded before this existed keeps the two copies it already has: both are found by tag, nothing is
+    appended, and the orphan is left alone rather than guessed at.
     """
-    for material in bpy.data.materials:
-        if material.get(ShaderManifest.SOURCE_PROPERTY) != manifest_id:
-            continue
-        if material.name == material_name or material.name.startswith(material_name + "."):
-            return material
-    if not material_name:
+    def tagged(collection, name):
+        for candidate in collection:
+            if candidate.get(ShaderManifest.SOURCE_PROPERTY) != manifest_id:
+                continue
+            if candidate.name == name or candidate.name.startswith(name + "."):
+                return candidate
         return None
-    before = set(bpy.data.materials)
+
+    group = tagged(bpy.data.node_groups, group_name)
+    material = tagged(bpy.data.materials, material_name) if material_name else None
+    if group is not None and (material is not None or not material_name):
+        return group, material
+
+    before_groups, before_materials = set(bpy.data.node_groups), set(bpy.data.materials)
     with bpy.data.libraries.load(blend_file, link=False) as (data_from, data_to):
-        if material_name not in data_from.materials:
-            return None
-        data_to.materials.append(material_name)
-    fresh = [material for material in bpy.data.materials if material not in before]
-    for material in fresh:
-        material[ShaderManifest.SOURCE_PROPERTY] = manifest_id
-    return fresh[0] if fresh else None
+        if group is None and group_name in data_from.node_groups:
+            data_to.node_groups.append(group_name)
+        if material is None and material_name and material_name in data_from.materials:
+            data_to.materials.append(material_name)
+    for fresh_group in bpy.data.node_groups:
+        if fresh_group not in before_groups:
+            fresh_group[ShaderManifest.SOURCE_PROPERTY] = manifest_id
+    for fresh_material in bpy.data.materials:
+        if fresh_material not in before_materials:
+            fresh_material[ShaderManifest.SOURCE_PROPERTY] = manifest_id
+
+    if group is None:
+        arriving = [item for item in bpy.data.node_groups if item not in before_groups]
+        exact = [item for item in arriving if item.name == group_name]
+        suffixed = [item for item in arriving if item.name.startswith(group_name + ".")]
+        group = (exact or suffixed or arriving or [None])[0]
+    if material is None and material_name:
+        arriving = [item for item in bpy.data.materials if item not in before_materials]
+        exact = [item for item in arriving if item.name == material_name]
+        suffixed = [item for item in arriving if item.name.startswith(material_name + ".")]
+        material = (exact or suffixed or [None])[0]
+    return group, material
 
 
 def ensure_node_group(blend_file, group_name, manifest_id, adopt=True):

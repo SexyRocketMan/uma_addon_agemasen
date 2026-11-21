@@ -853,13 +853,45 @@ lace pattern faintly showing to the lace itself with its silhouette outlined, wh
 1. every `Uma Outline Material*` goes to the **Dithered** surface method - a blended material is composited in a later
    pass and its AOV arrives with the wrong coverage;
 2. each one gets `Geometry.Backfacing -> Invert -> AOV Output("outline")`;
-3. the view layer registers the `outline` colour AOV;
-4. the scene's compositor gets `Render Layers.outline -> Mix (A white, B black)` and a second mix labelled
-   **Toggle Outline Pass** whose factor is 0 for the beauty render and 1 for the line image.
+3. the view layer registers the `outline` colour AOV, and the operator stops there.
 
-Three things that cost a round each and are now written down: `ShaderNodeInvert` is refused in a compositor tree, so
-the paper is two constant colours on a `ShaderNodeMix` rather than an inverted pass; a `Mix` starts at 0.5 grey, so a
-half-wired sheet looks like a broken pass rather than a missing wire; and the Render Layers node only grows the AOV
-socket **after** the view layer carries it, so a node built earlier is removed and rebuilt. Measured on the real
-character: the AOV is 0 where nothing is drawn and 0.77 on the shell, so the line pass is 99% paper, and the switch
-moves the frame's mean tone by 0.21.
+**The compositor is deliberately not touched.** How the pass is used - through a mix, a file output, a comparison, an
+external image tool - is the file author's decision, and a scene that already has a compositor keeps it exactly as it
+was. The first version of the operator wrote a readout of its own (`Render Layers.outline -> Mix (A white, B black)`
+plus a labelled **Toggle Outline Pass** mix), which edited every file it ran on whether or not that file wanted the
+readout; it was narrowed, and the gate now asserts the compositor is left alone (`verify_outline_aov.py`, "the operator
+leaves the compositor alone").
+
+Three things that cost a round each, for anyone wiring that readout by hand: `ShaderNodeInvert` is refused in a
+compositor tree, so the paper is two constant colours on a `ShaderNodeMix` rather than an inverted pass; a `Mix` starts
+at 0.5 grey, so a half-wired sheet looks like a broken pass rather than a missing wire; and the Render Layers node only
+grows the AOV socket **after** the view layer carries it, so a node built earlier is removed and rebuilt. Measured on
+the real character through such a readout: the AOV is 0 where nothing is drawn and 0.77 on the shell, so the line pass
+is 99% paper, and the switch moves the frame's mean tone by 0.21.
+
+### The shell's group and its material come out of one append
+
+`wire_outline_shell` needs two things from the `outline.blend` a manifest names - the group `Uma Outlines` **and** the
+material it paints with - and it used to ask for them in two calls. An append brings dependencies with it: asking for
+the group drags its own `Uma Outline Material` along (measured on the file: `+1 material, +2 node group(s)` in one
+block against `+2` and `+3` in two), so the second call appended a **duplicate** of a material the same file had
+already provided. The shell used one copy and the other sat on no object at all.
+
+Measured on Curren Chan 1038 costume 26, where the count was first looked at: **47 materials for 33 pmx slots, now 46**
+- the duplicate gone, the cut still marking **24,203** faces, and the shell still on `Uma Outline Material.001`. Three
+things are worth knowing about that number, because two of them were guessed wrong first:
+
+* The copies are **not** interchangeable, and reading them as "three identical `Uma Outline Material` copies" was the
+  wrong diagnosis. The plain one arrives with the collection out of the shader's own library
+  (`Umashaders-0.2.6.blend`) and is **upstream's** line look; `.001` comes from `outline.blend`
+  (`Umashaders.blend`) and is ours. Reusing the plain copy to save a material would have silently restored the look
+  2.25.0 removed - so the fix reuses the copy that arrives *with the group, from the same file*, not whatever the file
+  already holds.
+* Keying the idempotency on the source `.blend` instead of the manifest id was tried and moved the count not at all.
+  The tag was never the problem; the second append was.
+* A file shaded before this keeps the two copies it already has: both are found by tag, nothing is appended, and the
+  orphan is left alone rather than guessed at - a user may have wired something to it.
+
+`Tools/verify_outline_library.py` in the exporter repository guards it: one append adds exactly one material, the group
+brings the material it paints with, both carry the manifest's tag, and a second run appends nothing. Run against the
+pre-fix source it reports the two arrivals and fails, which is what makes it a gate rather than a comment.
