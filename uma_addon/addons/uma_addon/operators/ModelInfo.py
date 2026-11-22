@@ -11,6 +11,9 @@ import bpy
 OUTLINE_NORMAL_LAYER = "UV4"
 _VERSION_LINE = re.compile(r"UmaViewer\s+([^\s,]+)", re.IGNORECASE)
 _METADATA_LINE = re.compile(r"metadata format:\s*(\d+)", re.IGNORECASE)
+_MORPH_NAMES_LINE = re.compile(r"morph_names\s*=\s*([a-z_]+)", re.IGNORECASE)
+#: The exporter's morph naming schemes, as its own tokens and as a name a user recognises.
+MORPH_NAMES = {"tagged": "tagged (0)", "short_english": "short english (1)", "unified": "unified (2)"}
 
 
 def model_object(context=None):
@@ -34,14 +37,14 @@ def model_root(obj):
 
 
 def export_version(root):
-    """`(version, metadata)` from the model info the export wrote, or `(None, None)` when it carries no version line.
+    """`(version, metadata, morph_names)` from the model info the export wrote; each is None when unstated.
 
     `mmd_tools` keeps a pmx's model info in **text datablocks** and stores only their names on the root
     (`comment_text` / `comment_e_text`), so the strings have to be looked up before they can be read.
     """
     mmd_root = getattr(root, "mmd_root", None)
     if mmd_root is None:
-        return None, None
+        return None, None, None
     parts = []
     for attribute in ("comment_text", "comment_e_text"):
         text = bpy.data.texts.get(str(getattr(mmd_root, attribute, "") or ""))
@@ -50,24 +53,30 @@ def export_version(root):
     body = " ".join(parts)
     version = _VERSION_LINE.search(body)
     metadata = _METADATA_LINE.search(body)
-    return (version.group(1) if version else None, metadata.group(1) if metadata else None)
+    morphs = _MORPH_NAMES_LINE.search(body)
+    return (version.group(1) if version else None,
+            metadata.group(1) if metadata else None,
+            morphs.group(1).lower() if morphs else None)
 
 
 def facts(context=None):
-    """`[(label, value, is_warning)]` - two rows, both cheap enough to run on every redraw."""
+    """`[(label, value, is_warning)]` - three rows, all cheap enough to run on every redraw."""
     context = context or bpy.context
     obj = model_object(context)
     if obj is None:
         return [("Umaviewer", "no mesh selected", True)]
-    version, metadata = export_version(model_root(obj))
+    version, metadata, morphs = export_version(model_root(obj))
     if version is None:
         viewer, warn = "no version line in the model info", True
     else:
         viewer = "%s, metadata %s" % (version, metadata) if metadata else "%s, no metadata" % version
         warn = metadata is None
     layer_present = OUTLINE_NORMAL_LAYER in [item.name for item in obj.data.uv_layers]
-    layers = "%s absent" % OUTLINE_NORMAL_LAYER if not layer_present else "%s present" % OUTLINE_NORMAL_LAYER
-    return [("Umaviewer", viewer, warn), ("Outline normals", layers, not layer_present)]
+    layers = "%s present" % OUTLINE_NORMAL_LAYER if layer_present else "%s absent" % OUTLINE_NORMAL_LAYER
+    naming = MORPH_NAMES.get(morphs, morphs) if morphs else "unstated (older export)"
+    return [("Umaviewer", viewer, warn),
+            ("Outline normals", layers, not layer_present),
+            ("Morph names", naming, not morphs)]
 
 
 def report_text(context=None):

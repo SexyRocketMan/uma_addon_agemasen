@@ -1730,6 +1730,29 @@ def set_outline_viewport(visible):
     return count
 
 
+def shell_objects(context, objects):
+    """The meshes a shell belongs on: the ones given, plus the rest of the character's parts, minus the transfer donors.
+
+    The face step separates the face and eyes into their own object, so a shell built on the body alone leaves the face
+    without one - and the face material carries a real edge weight (0.325 on 1038/26, the brows 1.0), so the game
+    outlines it. The static copy (`_normals_static`) is a donor for the face's normal transfer and must not render.
+    """
+    found = [obj for obj in objects if obj is not None and obj.type == 'MESH']
+    if character_objects is not None:
+        try:
+            _root, parts = character_objects(context)
+        except Exception:                                        # noqa: BLE001 - a shell is still worth building
+            parts = []
+        for part in parts or []:
+            if part is not None and part.type == 'MESH' and part not in found:
+                found.append(part)
+    return [obj for obj in found if not obj.name.endswith(STATIC_COPY_SUFFIX)]
+
+
+#: `FaceNormals.COPY_SUFFIX`, the hidden donor the face's normal transfer reads.
+STATIC_COPY_SUFFIX = "_normals_static"
+
+
 def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None, contain=False):
     """Give ``obj`` its outline shell: the modifier, its node group, its material, the cutout and the offset wiring.
 
@@ -3143,7 +3166,11 @@ class ApplyOutlines(bpy.types.Operator):
         for note in notes or []:
             print(f"[uma_addon] {note}")
 
-        objects = [obj for obj in context.selected_objects if obj.type == 'MESH'] or [context.active_object]
+        objects = shell_objects(context, [obj for obj in context.selected_objects if obj.type == 'MESH']
+                                or [context.active_object])
+        if len(objects) > 1:
+            print("[uma_addon] the shell goes on %d piece(s): %s"
+                  % (len(objects), ", ".join(obj.name for obj in objects)))
         steps = _steps("Outlines")
         if steps:
             steps.plan(("read the outline library", 1.0),
