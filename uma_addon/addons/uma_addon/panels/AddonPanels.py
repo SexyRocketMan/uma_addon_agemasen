@@ -585,6 +585,10 @@ def _draw_shading_switches(layout, scene_props, context=None):
     layout.prop(scene_props, "shader_control")
     layout.prop(scene_props, "advanced_morphs", text="Advanced morphs setup")
     layout.prop(scene_props, "share_identical_materials", text="Share identical materials")
+    # Only meaningful under the row above, so it is drawn indented beneath it rather than as a sibling choice.
+    indented = layout.column(align=True)
+    indented.active = bool(getattr(scene_props, "share_identical_materials", False))
+    indented.prop(scene_props, "share_blended_materials")
     row = layout.row(align=True)
     row.prop(scene_props, "face_normals")
     if face_normals_module is not None:

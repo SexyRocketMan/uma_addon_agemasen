@@ -227,7 +227,12 @@ def decal_materials(roots=None):
         # A material with a `morph=` token is *not* necessarily one - the face carries the Shade_Ctrl token and
         # is the material shading has to work on - so that token alone says nothing about how to draw it.
         if "blend=multiply" in comment or "scroll=" in comment:
-            names.add(material.name)
+            # The **bare** name, because that is the form every consumer compares against: they strip the ` [role]`
+            # suffix off the *candidate* only (`is_decal` in Umashader, the matching below), so a set holding the
+            # bracketed name matched nothing on the second run. Measured end to end: run 1 renamed the cheek to
+            # `mtl_chr1038_26_cheek [decal]`; run 2's set then held that *bracketed* name, `is_decal` said no, no part
+            # rule matches `mtl_chr1038_26_cheek`, and the `[stock]` pass renamed a decal to `... [stock]`.
+            names.add(base_material_name(material.name))
     return names
 
 

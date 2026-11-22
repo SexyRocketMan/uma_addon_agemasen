@@ -53,6 +53,15 @@ except ImportError:  # pragma: no cover - only when that file is deleted
     report_export = None
     setup_advanced_morphs = None
 
+    # These two are used unconditionally by the shading run itself (`is_decal`, the `[stock]` naming pass), and the
+    # block above missed them, so a run without that module raised `NameError` instead of shading - the one thing the
+    # comment here promises it will still do. Identity functions: without the module there are no role suffixes.
+    def base_material_name(name):
+        return str(name or "")
+
+    def role_suffix(name):
+        return ""
+
 # The world-light patch and the sun aiming (operators/WorldLight.py). Optional in the same way the control is: the
 # add-on still shades if the file is gone, it just leaves upstream's world-light option as it ships.
 try:
@@ -308,6 +317,12 @@ SHARE_SWITCH = "share_identical_materials"
 #: The shell material's prefix: its copies are never a sharing candidate.
 SHELL_MATERIAL_PREFIX = "Uma Outline Material"
 
+#: Node properties that are **not** sockets but do change the picture, so they belong in the identity - see the note
+#: where they are read. Missing attributes compare as "" rather than being skipped, so a node type that grows one of
+#: these cannot silently compare equal to a copy made before it existed.
+NODE_IDENTITY_PROPERTIES = ("operation", "blend_type", "extension", "interpolation", "projection",
+                            "use_transparent_shadow", "use_alpha", "filter_type")
+
 
 def material_identity(material):
     """A tuple that two materially identical copies share and two different ones do not.
@@ -323,7 +338,9 @@ def material_identity(material):
     """
     tree = getattr(material, "node_tree", None)
     name = getattr(material, "name", "")
-    axes = (("Alpha" in name),
+    axes = (# the shell's exclusion rule lower-cases the name (`transparent_material`), so this does too: a slot called
+            # `_alpha0` would otherwise not be protected by the axis the docs credit as its safety
+            ("alpha" in name.lower()),
             name.startswith(SHELL_MATERIAL_PREFIX),
             _bracket_of(name),
             _role_of(material),
@@ -353,16 +370,35 @@ def material_identity(material):
                 values.append("%.6f" % float(value))
         image = getattr(node, "image", None)
         colours = getattr(image, "colorspace_settings", None) if image is not None else None
+        # Node **properties beyond the sockets**, because the graph alone is blind to them and every one of these
+        # changes the picture: an auditor measured two otherwise identical graphs differing only in `Math.operation`
+        # (ADD against MULTIPLY), `TexImage.extension` (CLIP against REPEAT - which something in this add-on sets per
+        # material), `use_transparent_shadow` (the decals' "no shadow" flag), `Mix.blend_type` and `diffuse_color`
+        # comparing equal. A merge is only safe when the two copies draw the same pixels.
+        properties = tuple(str(getattr(node, name, "")) for name in NODE_IDENTITY_PROPERTIES)
         nodes.append((node.bl_idname, bare(node.name),
                       image.name if image is not None else "",
                       colours.name if colours is not None else "",
-                      tuple(values)))
+                      tuple(values), properties))
     links = sorted((bare(link.from_node.name), link.from_socket.name,
                     bare(link.to_node.name), link.to_socket.name) for link in tree.links)
     return (tuple(sorted(nodes)), tuple(links),
             str(getattr(material, "surface_render_method", getattr(material, "blend_method", ""))),
             bool(getattr(material, "use_backface_culling", False)),
-            bool(getattr(material, "show_transparent_back", False))) + axes
+            bool(getattr(material, "show_transparent_back", False)),
+            # the viewport/solid colour is not the render, but it is what a user picks a material *by* in a list after
+            # a merge, so two copies that differ there are not interchangeable from the user's side either
+            tuple(round(float(channel), 4) for channel in getattr(material, "diffuse_color", ()))) + axes
+
+
+def _is_blended(material):
+    """Whether this material is composited rather than drawn - the parts whose draw *order* is part of the picture.
+
+    Read off Blender's own surface method rather than the `Alpha` name marker: the marker is the shell's exclusion rule
+    and stays in the identity, while this is only about compositing, and a material can be blended without the word.
+    """
+    return str(getattr(material, "surface_render_method", getattr(material, "blend_method", ""))).upper() in (
+        'BLENDED', 'BLEND', 'HASHED')
 
 
 def _bracket_of(name):
@@ -387,11 +423,18 @@ def _role_of(material):
 
 
 def _cutout_tokens(material):
-    """The exporter's cutout tokens off `mmd_material.comment`, or "" when the material carries none."""
+    """The exporter's per-material tokens off `mmd_material.comment`, or "" when the material carries none.
+
+    `scroll=` and `blend=` are here beside the three cutout tokens because they are the same kind of thing: tokens that
+    turn into nodes on *this* material and on no other. The step that does that (`setup_advanced_morphs`) only runs
+    when the `advanced_morphs` switch is on, so without them in the identity two copies that differ only in a
+    `blend=multiply` would merge on a file shaded with that switch off - and then the step would wire the survivor's
+    token onto faces that had a different one.
+    """
     mmd = getattr(material, "mmd_material", None)
     comment = getattr(mmd, "comment", "") if mmd is not None else ""
     tokens = [token for token in str(comment or "").replace("\n", " ").split()
-              if token.split("=")[0] in ("cutoff_type", "cutoff", "triple")]
+              if token.split("=")[0] in ("cutoff_type", "cutoff", "triple", "scroll", "blend")]
     return " ".join(sorted(tokens))
 
 
@@ -418,7 +461,7 @@ def _drivers_of(material):
     return tuple(sorted(found))
 
 
-def share_identical_materials(meshes):
+def share_identical_materials(meshes, include_blended=False):
     """Point the slots whose materials are identical at one of them, and drop the rest. Returns a report dict.
 
     Two passes over each mesh **data** block: group the slots by `material_identity`, then remap the polygons of every
@@ -434,7 +477,8 @@ def share_identical_materials(meshes):
 
     Idempotent: a second run finds one material per group and changes nothing.
     """
-    report = {"slots_before": 0, "slots_after": 0, "merged": 0, "removed": 0, "faces_moved": 0, "notes": []}
+    report = {"slots_before": 0, "slots_after": 0, "merged": 0, "removed": 0, "faces_moved": 0,
+              "shell_slots_repointed": 0, "notes": []}
     blocks, linked = [], []
     for mesh in meshes:
         if mesh is None or mesh.type != 'MESH':
@@ -455,6 +499,14 @@ def share_identical_materials(meshes):
         for index, material in enumerate(materials):
             if material is None:
                 continue
+            # **Blended materials are not shared by default, and that is a measurement.** An alpha-blended material is
+            # composited in its own pass, so two blended materials that draw in a particular order do not draw the same
+            # pixels once they are one material - measured on Curren Chan 1038/26: merging the `_Alpha*` sheets moved
+            # 786 of 262,144 pixels (worst channel 0.098) on the dress and waist sheets, with the surface *identity*
+            # unchanged and the shell untouched. So the default shares only what is provably the same picture, and the
+            # blended half is opt-in (`uma_scene.share_blended_materials`).
+            if not include_blended and _is_blended(material):
+                continue
             groups.setdefault(material_identity(material), []).append(index)
         remap, doomed = {}, []
         for indices in groups.values():
@@ -465,15 +517,36 @@ def share_identical_materials(meshes):
                 remap[index] = survivor
                 doomed.append(materials[index])
         if not remap:
+            report["slots_after"] += len(data.materials)
             continue
+        # Every slot index moves, not just the merged ones: a pop shifts everything above it down. The shell reads its
+        # material from a **face attribute of slot indices** (`write_shell_slots`), so the same mapping has to be
+        # applied there or a shell built before this merge keeps pointing past the end of the list. Measured before the
+        # fix, on the ordinary upgrade path (shell built with the switch off, then a `Shading` run with it on): 24,873
+        # of 24,873 shell faces read an index >= the 23 slots that were left, with a maximum of 37 - the per-material
+        # cut silently gone, and `Shading` alone never rewrites the attribute.
+        dropped = sorted(remap)
+        moved_down = {index: index - sum(1 for gone in dropped if gone < index) for index in range(len(materials))}
+        index_map = {index: moved_down[remap[index]] if index in remap else moved_down[index]
+                     for index in range(len(materials))}
         indices = [0] * len(data.polygons)
         data.polygons.foreach_get("material_index", indices)
         moved = sum(1 for index in indices if index in remap)
         if moved:
-            data.polygons.foreach_set("material_index",
-                                      [remap.get(index, index) for index in indices])
+            # Only the merged slots are written: **Blender's own pop shifts every index above a removed slot down**
+            # (measured: `materials.pop(0)` on a three-slot mesh moved a face from 2 to 1). Writing the shifted value
+            # here too shifts twice - measured as 2,661 faces on the wrong material, which moved the face-split
+            # boundary (28,391 body faces became 25,730) and turned the sharing gate red.
+            data.polygons.foreach_set("material_index", [remap.get(index, index) for index in indices])
             data.update()
-        for index in sorted(remap, reverse=True):
+        attribute = data.attributes.get(SHELL_SLOT_ATTRIBUTE)
+        if attribute is not None and len(attribute.data):
+            values = [entry.value for entry in attribute.data]
+            repaired = [index_map.get(value, value) if value >= 0 else value for value in values]
+            if repaired != values:
+                attribute.data.foreach_set("value", repaired)
+                report["shell_slots_repointed"] += sum(1 for old, new in zip(values, repaired) if old != new)
+        for index in reversed(dropped):
             data.materials.pop(index=index)
         report["faces_moved"] += moved
         report["merged"] += len(remap)
@@ -2202,6 +2275,18 @@ def bind_cutout(modifier, template, attribute_name, manifest_id, mesh_obj=None, 
     return copy
 
 
+def is_cutout_copy(name):
+    """Whether *name* is one of the per-mask shell material copies.
+
+    Matched with the numeric suffix **optional**, because that is what the copies are actually called: the shell's
+    material is `Uma Outline Material.001` in any shaded file, so `outline_cutout_material` builds its copies as
+    `Uma Outline Material.001 [bdy1038_26 <0.20]`. The old test here was `name.startswith(CUTOUT_MATERIAL + " [")`,
+    which is `"Uma Outline Material ["` - a name no copy has - so `prune_cutout_copies` never removed one of them and a
+    changed mask or threshold left the abandoned copies (and their slots) on the mesh for good.
+    """
+    return re.match(re.escape(CUTOUT_MATERIAL) + r"(\.\d+)? \[", str(name or "")) is not None
+
+
 def prune_cutout_copies(template_name):
     """Drop per-mask copies nothing points at any more, so re-shading a character does not leave them behind."""
     removed = 0
@@ -2209,7 +2294,7 @@ def prune_cutout_copies(template_name):
         if group.users == 0:
             bpy.data.node_groups.remove(group)
             removed += 1
-    for material in [material for material in bpy.data.materials if material.name.startswith(CUTOUT_MATERIAL + " [")]:
+    for material in [material for material in bpy.data.materials if is_cutout_copy(material.name)]:
         if material.users == 0:
             bpy.data.materials.remove(material)
             removed += 1
@@ -2843,6 +2928,13 @@ class ApplyShader(bpy.types.Operator):
                 material = slot.material
                 if material is None or is_decal(material.name):
                     continue
+                # The shell's own material is a slot on this mesh too (`shell_slot` appends it), and no part rule
+                # matches it - so without this it became `Uma Outline Material.001 [stock]` on the next Shading run
+                # (measured). That breaks the name the outline docs and the library gate assume, and it puts a bracket
+                # on the one material whose bracket is supposed to mean "this mask": the cutout copies carry their
+                # mask there, and `material_identity` reads that bracket as an axis.
+                if material.name.startswith(SHELL_MATERIAL_PREFIX) or is_cutout_copy(material.name):
+                    continue
                 if role_suffix(material.name) == " [stock]":
                     continue
                 bare = base_material_name(material.name)
@@ -2914,7 +3006,9 @@ class ApplyShader(bpy.types.Operator):
         # ends up in. Drivers are part of the identity for the same reason: a per-copy driver keeps its copy.
         share = bool(getattr(getattr(context.scene, "uma_scene", None), SHARE_SWITCH, True))
         if share:
-            share_report = share_identical_materials(character_meshes)
+            include_blended = bool(getattr(getattr(context.scene, "uma_scene", None),
+                                           "share_blended_materials", False))
+            share_report = share_identical_materials(character_meshes, include_blended=include_blended)
             for note in share_report["notes"]:
                 print(f"[uma_addon] {note}")
             if share_report["merged"]:

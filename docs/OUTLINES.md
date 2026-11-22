@@ -904,42 +904,65 @@ identical pixels, so `share_identical_materials` points their slots at **one** o
 the rest - behind the scene switch **Share identical materials** (`uma_scene.share_identical_materials`, on by default,
 drawn under the shader chooser beside the other look switches).
 
-Measured on Curren Chan 1038 costume 26 in a factory-startup file, `Tools/verify_shared_materials.py`:
+Measured on Curren Chan 1038 costume 26 in a factory-startup file, `Tools/verify_shared_materials.py`, **default
+switches** (sharing on, blended sharing off):
 
 | | switch off | switch on |
 |---|---|---|
-| materials in the file | 44 | **29** |
-| slots on the body | 38 | **23** |
+| materials in the file | 44 | **42** |
+| slots on the body | 38 | **36** |
 | faces whose material identity changed | - | **0 of 28,391** |
 | faces cut into the shell (`uma_shell_slot` >= 0) | 24,873 | **24,873** |
-| mean absolute pixel difference, same camera | - | **0.000039** |
+| faces wearing a *different* shell mask | - | **0 of 28,391** |
+| pixels differing between the two renders | - | **0 of 262,144** |
 
-The 15 removed are exactly the 15 the gate's *own* implementation of the identity calls identical - the operator is not
-allowed to save more than is provably the same, or less. `Tools/probe_shared_materials.py` counts 46 → 31 on the same
+The 2 merged are exactly the 2 the gate's *own* implementation of the identity calls identical - the operator is not
+allowed to merge more than is provably the same, or less. `Tools/probe_shared_materials.py` counts 46 → 31 on the same
 character because it runs in Blender's startup scene, which contributes two materials of its own (`Material`,
 `Dots Stroke`); the shapes are the same.
 
+**Blended materials are the reason the number is 2 and not 15, and it is a measurement.** With
+`uma_scene.share_blended_materials` on, the pass also merges the `_Alpha*` sheets, the tear families and the emoji eyes
+- 15 materials, 38 → 23 slots - and the picture **changes**: 786 of 262,144 pixels, worst channel 0.098, on the dress
+and waist sheets. The surface identity and the shell are unchanged; what changes is that materials composited in
+separate passes became one. Alpha blending is order-dependent, so a merge cannot preserve it. The first version of the
+gate compared *mean* absolute difference over the frame and called that 0.000039 "identical" - a mean over 262,144
+pixels cannot see a 0.3% region, which is why the check now counts differing pixels and the render is known to be
+bit-deterministic (the same state rendered twice differs in 0 pixels).
+
 What must **not** merge is the whole of `material_identity`, and each axis is there because of a measurement:
 
-* **`Alpha` in the name** is the viewer's marker for an alpha-shaded part *and* the shell's exclusion rule, so merging an
-  `Alpha*` slot into a plain one would move both.
+* **`alpha` in the name, lower-cased** - the same rule the shell's exclusion uses. It is the viewer's marker for an
+  alpha-shaded part *and* the shell's exclusion rule, so merging an `Alpha*` slot into a plain one would move both.
 * **the bracket the name ends in** is the copy's own identity on the slot list. This is the axis that was missing first:
   with only the role *tag*, the shell's four per-mask copies (which carry no tag) fell back to one role between them and
   merged into a single material on a second run - `Uma Outline Material.001 [chr1038_26_hair]` into `[bdy1038_26]` -
-  which would have collapsed the per-material cut. A different bracket is now a different material, whatever the tags
-  say (`Tools/probe_share_idempotency.py` is the instrument that found it: 23 slots → 20 on a re-shade).
+  which would have collapsed the per-material cut. A different bracket is now a different material
+  (`Tools/probe_share_idempotency.py` is the instrument that found it: 23 slots → 20 on a re-shade).
 * **the render method and the presentation fields**, which come from the model rather than the library master and are not
   uniform across twins: `mtl_bdy1038_26_Alpha0` is `DITHERED` while its `.001` is `BLENDED`, so those two are not a pair.
-* **the drivers**, so a per-copy driver keeps its copy instead of being merged away - a file shaded by an older build has
-  one per material, and somebody may have set it.
-* **the exporter's `cutoff_type=`/`cutoff=` tokens**, which no node graph shows, and which decide where the shell cuts.
+* **the drivers**, so a per-copy driver keeps its copy instead of being merged away.
+* **the node properties a graph alone does not show** - `Math.operation`, `Mix.blend_type`, `TexImage.extension`,
+  `use_transparent_shadow` and `diffuse_color` among them. An auditor measured two graphs differing only in those
+  comparing equal, three of them axes this add-on's own steps set per material.
+* **the exporter's `cutoff_type=` / `cutoff=` / `triple=` tokens** and now `scroll=` / `blend=`, which no node graph
+  shows and which decide where the shell cuts and how a decal draws.
 
 The pass runs **last** in a Shading run, after the advanced-morph step and the shader-control hookup, and that is also a
 measurement: it first ran just after the `[stock]` naming, before the step that makes the decal materials blended with no
 shadow, so copies it had declined to merge became identical two statements later and a **second** Shading run merged
 three more (29 → 26 materials). A re-run over a saved file is the normal way this add-on is used, so the pass has to see
-the state the file ends up in - and it now is idempotent in both directions (29 → 29 with the switch on, 44 → 44 with it
-off).
+the state the file ends up in - and it now is idempotent in both directions.
 
-The trade is real and it is why there is a switch: four tear slots are now one material, so editing "the tear" edits all
-four. Nothing about the pixels changes - that is the first table's last row.
+Two things it must leave alone, both found by review and both now measured by the gate:
+
+* **the shell's attribute.** `uma_shell_slot` is a *face-domain material-slot index*, and popping a slot does not remap
+  it (`materials.pop` shifts `polygon.material_index` by itself - measured - but not a custom attribute). So the pass
+  remaps the attribute through the full index map, popped slots included. Without it, the ordinary upgrade path (shell
+  built with the switch off, then `Shading` with it on) left **24,873 of 24,873** shell faces reading an index past the
+  end of the list, silently losing the per-material cut - and `Shading` alone never rewrites the attribute.
+* **the shell's own material name.** It is a slot on the body, no part rule matches it, so the `[stock]` naming pass
+  renamed it `Uma Outline Material.001 [stock]` on the next run. It, and every per-mask copy, is now skipped there.
+
+The trade is real and it is why there is a switch: two slots are one material, so editing one edits both. Nothing about
+the pixels changes for the default set - that is the table's last row.
