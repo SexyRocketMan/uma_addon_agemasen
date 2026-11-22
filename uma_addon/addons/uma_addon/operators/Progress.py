@@ -1,9 +1,7 @@
 """Named steps for a long run: how long each part took, and a bar that says it is still working.
 
-A `Shading` run and a Pumpkin Rig run are both tens of seconds, and the sign of life until now was that the window
-stopped answering. The user asked for the other thing: *"maybe we should separate them into logical steps and log
-time? We could output it as a progress bar (some addons do that in the lower screen bar somehow) so the user knows
-that it's working, and not just frozen."*
+A `Shading` run is tens of seconds on a full character, and the sign of life until now was that the window
+stopped answering, so each step reports its name and its time as it goes.
 
 Blender has exactly that, and it needs no drawing code from us:
 
@@ -106,9 +104,9 @@ class Steps:
     to the time rather than in proportion to the number of steps; they come from the measurements in
     `docs/PERFORMANCE.md` and do not have to be exact, because the timings are the part that is checked.
 
-    Every step is a **duration**, whether it came from `mark` (the seconds since the previous mark, which is how
-    `RigifyChains` has always reported its phases), from `phase` (a block), or from `record` (timed elsewhere, like
-    the MMR call). One list, one meaning, and `timings()` is a straight joining of it.
+    Every step is a **duration**, whether it came from `mark` (the seconds since the previous mark), from `phase` (a
+    block), or from `record` (timed elsewhere, like a wrapped Blender call). One list, one meaning, and `timings()`
+    is a straight joining of it.
     """
 
     def __init__(self, title, trace=None, debug=None):
@@ -194,9 +192,8 @@ class Steps:
     def mark(self, label):
         """Record the step that just finished: the seconds since the previous mark.
 
-        `RigifyChains` used to keep a list of cumulative elapsed times and subtract them when building the `timings:`
-        line; recording the difference here is the same arithmetic done once, and it means every entry in
-        `self.steps` means the same thing.
+        Recording the difference at each mark is what makes every entry in `self.steps` mean the same thing,
+        whatever produced it.
         """
         now = time.perf_counter()
         self.record(label, now - self._last_mark)

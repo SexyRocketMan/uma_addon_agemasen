@@ -1,8 +1,8 @@
 schema_version = "1.0.0"
 id = "uma_addon"
-version = "2.38.0"
+version = "2.39.0"
 name = "UMA Addon (Agemasen edition)"
-tagline = "UmaViewer workflow - Pumpkin Rig chains and one-control shading"
+tagline = "UmaViewer workflow - shading, outlines and face normals"
 maintainer = "小微在线上, RemoveChestnut"
 type = "add-on"
 license = ["SPDX:GPL-3.0-or-later"]

@@ -1,22 +1,6 @@
 import bpy
 from ..config import __addon_name__
 from ..operators.AddonOperators import *
-from ..operators.Controller import GenerateIK, BakeFKtoIK, ToggleTwistConstraints, MMRRig
-# these live in their own files so they can be removed on their own; without them the panel still draws
-try:
-    from ..operators.CollapseRig import CollapseRig
-except ImportError:
-    CollapseRig = None
-try:
-    # the module as well as the class: the master bone's name is `NUMBERS.SKIRT_MASTER_NAME`, module level
-    from ..operators import SkirtMasterPlain as SkirtMasterPlainModule
-    from ..operators.SkirtMasterPlain import SkirtMasterPlain
-except ImportError:
-    SkirtMasterPlain = SkirtMasterPlainModule = None
-try:
-    from ..operators.RigifyChains import RigifyChains, RigifyChainRules
-except ImportError:
-    RigifyChains = RigifyChainRules = None
 try:
     from ..operators.UmaShaderControl import draw_shading_control
 except ImportError:
@@ -28,17 +12,10 @@ except ImportError:
     FaceNormalsApply = FaceNormalsRemove = FaceNormalsReveal = None
     face_normals_module = None
 try:
-    from ..operators.FaceRig import FaceRigBuild, FaceRigRemove, status as face_rig_status
-    face_rig_module = True
-except ImportError:
-    FaceRigBuild = FaceRigRemove = face_rig_status = None
-    face_rig_module = None
-try:
     from ..operators.ModelInfo import draw as model_info_draw
 except ImportError:
     model_info_draw = None
 from ..operators.Umashader import *
-from ..operators.EarConvert import *
 from ..operators.Motion import *
 from ..operators.AnmiCopy import *
 
@@ -65,7 +42,6 @@ class ModelProcessPanel(BasePanel, bpy.types.Panel):
     def draw(self, context: bpy.types.Context):
         layout = self.layout
         scene_props = context.scene.uma_scene
-        prefs = context.preferences.addons[__addon_name__].preferences
         obj_props = getattr(context.active_object, "uma_object", None)
         row = layout.row()
         row.operator(SetBoneCollections.bl_idname)
@@ -77,11 +53,6 @@ class ModelProcessPanel(BasePanel, bpy.types.Panel):
         row.operator(SimplifyArmature.bl_idname)
 
         layout.operator(FixMini.bl_idname, icon="SHADERFX")
-
-        layout.label(text="Use shape keys to drive ear bones")
-        split = layout.split(factor=0.7, align=True)
-        split.prop_search(scene_props, "ear_target", prefs, "ear_targets")
-        split.operator(EarConvert.bl_idname, icon="DRIVER")
 
 class UMA_UL_Action(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index, flt_flag):
@@ -338,48 +309,6 @@ class PhysicsandActionsPanel(BasePanel, bpy.types.Panel):
             row.operator(TogglePreview.bl_idname, icon=pre_icon, depress=scene_props.preview)
             row.operator(BakeAnm.bl_idname, icon='NLA')
 
-@reg_order(2)
-class ControllerPanel(BasePanel, bpy.types.Panel):
-    bl_label = "Controller"
-    bl_idname = "SCENE_PT_umaaddonpanel4"
-    bl_options = {'DEFAULT_CLOSED'}
-
-    def draw(self, context: bpy.types.Context):
-        layout = self.layout
-        obj_props = getattr(context.active_object, "uma_object", False)
-        layout.operator(MMRRig.bl_idname, icon_value=get_image_id("ctrl"))
-        if RigifyChains is not None:
-            layout.operator(RigifyChains.bl_idname, icon='MOD_ARMATURE')
-            if RigifyChainRules is not None:
-                layout.operator(RigifyChainRules.bl_idname, icon='PRESET')
-        if obj_props:
-            layout.operator(ToggleTwistConstraints.bl_idname, text="Auto Twist", depress=obj_props.auto_twist_bones)
-        else:
-            layout.operator(ToggleTwistConstraints.bl_idname, text="Auto Twist")
-        layout.operator(GenerateIK.bl_idname, icon='BONE_DATA')
-        layout.operator(BakeFKtoIK.bl_idname, icon='SNAP_ON')
-        if SkirtMasterPlain is not None:
-            # The skirt master without rigify, for the rigs that keep their skirt family plain - the chain
-            # path below needs rigify bones the damped-track users deliberately do not have. The hinge count is
-            # a scene setting drawn beside the button, because it is geometry: changing it means reshaping the
-            # panels before anything is wired.
-            row = layout.row(align=True)
-            row.operator(SkirtMasterPlain.bl_idname, icon='CON_TRACKTO')
-            # `ControllerPanel.draw` has no `scene_props` local of its own - it reads `obj_props` - so this
-            # panel resolves the scene group here rather than borrowing a name that is not in scope
-            row.prop(getattr(context.scene, "uma_scene", None), "skirt_links", text="links")
-            # the shape of the curl: one weight at the top of a chain and one step per link below it. Both live on
-            # the master bone, so they exist only once the operator has run - the row says so until then.
-            shape = layout.row(align=True)
-            master_pose = _uma_skirt_master(context)
-            if master_pose is None:
-                shape.label(text="top / step: run the skirt master first")
-            else:
-                shape.prop(master_pose, '["%s"]' % SkirtMasterPlainModule.TOP_PROP, text="top")
-                shape.prop(master_pose, '["%s"]' % SkirtMasterPlainModule.STEP_PROP, text="step")
-        if CollapseRig is not None:
-            layout.operator(CollapseRig.bl_idname, icon='ARMATURE_DATA')
-
 
 def _uma_root_of(context):
     """The character this panel acts on: the top of the parent chain of anything selected.
@@ -421,20 +350,6 @@ def _is_uma_root(obj):
         return True
     return any(child.type == "MESH" and getattr(child.data, "shape_keys", None) is not None
                for child in obj.children_recursive)
-
-
-def _uma_skirt_master(context):
-    """The skirt master bone of the character this panel is looking at, or None - it exists only after the build."""
-    if SkirtMasterPlainModule is None:
-        return None
-    root = _uma_root_of(context)
-    candidates = ([root] if root is not None else []) + (list(root.children_recursive) if root is not None else [])
-    for obj in candidates:
-        if obj is not None and obj.type == "ARMATURE":
-            bone = obj.pose.bones.get(SkirtMasterPlainModule.NUMBERS.SKIRT_MASTER_NAME)
-            if bone is not None:
-                return bone
-    return None
 
 
 def _uma_mesh_of(root):
@@ -580,9 +495,8 @@ def _draw_shading_switches(layout, scene_props, context=None):
     are scene settings for the shading run, not per-shader values, so they stay plain rows rather than moving into
     `UmaShaderControl`'s own block; the panel hands this function to that draw.
 
-    `context` is passed by that draw and defaults to `bpy.context` here, because the face-rig row below needs it to
-    ask how many controls a character has and the first version of that row used the name without it - a `NameError`
-    on every redraw, which `Tools/verify_face_rig.py`'s panel smoke test is what catches.
+    `context` is passed by that draw and defaults to `bpy.context` here, so a caller that has one does not have to
+    build it again.
     """
     context = context or bpy.context
     layout.prop(scene_props, "fix_outlines")
@@ -602,18 +516,7 @@ def _draw_shading_switches(layout, scene_props, context=None):
         # a source of many issues"). One click here, instead of hunting for a monitor icon in the Outliner.
         row.operator(FaceNormalsReveal.bl_idname, text="", icon='HIDE_OFF')
         row.operator(FaceNormalsRemove.bl_idname, text="", icon='TRASH')
-    # --- the face rig: control bones that drive the model's own facial morphs (operators/FaceRig.py). One row with
-    # its own count, because "how many controls and drivers does she have" is what a user asks before touching a rig
-    # they did not make.
-    if face_rig_module is not None:
-        box = layout.row(align=True)
-        box.label(text="Face rig", icon='OUTLINER_OB_ARMATURE')
-        controls, drivers = face_rig_status(context) if face_rig_status is not None else (0, 0)
-        if controls:
-            box.label(text="%d control(s), %d driver(s)" % (controls, drivers))
-        box.operator(FaceRigBuild.bl_idname, text="", icon='ARMATURE_DATA')
-        box.operator(FaceRigRemove.bl_idname, text="", icon='TRASH')
-    # a joke row the user asked to keep, and to make one-way: Blender has no latching property, so the row
+    # a one-way joke row, kept on purpose: Blender has no latching property, so the row
     # itself is the latch - while it is off it is a checkbox, and once it is on there is nothing to click.
     if scene_props.pregnancy_toggle:
         layout.row(align=True).label(text="You have to take responibility", icon='CHECKMARK')

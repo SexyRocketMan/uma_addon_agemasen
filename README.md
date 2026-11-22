@@ -7,15 +7,17 @@
 Agemasen Edition" fork of umaviewer).
 
 It is a clean rebuild. The upstream addon at commit `a6de9e1` is the base. Against that base, this edition
-adds three things:
+adds:
 
-* **one place to build the rig**: *Pumpkin Rig Setup* runs the MikuMikuRig pipeline that ships with this add-on and then adds rigify
-  chains for the hair, ears, skirt, chest, tail and ribbon bones, typed by a rules table (with presets of your
-  own as opt-in overrides, and drawn in the animator's own display style);
 * **one place to set the look**: the 18 shader settings live on the sun empty, a per-character override sits on
   each uma's root empty, and one driver per setting per material copy keeps every uma in the scene in step;
+* **outlines that follow the game**: the shell is cut where each material cuts, the game's outline normal set
+  (its tangent channel) is carried into the pmx and pushed along, and the shell reaches the face as well;
 * **face normals that survive morphs**: an optional step keeps a hidden static copy of the face and transfers its
   custom normals, so a facial morph stops dragging the shading with it.
+
+The rigging surface this edition used to carry - Pumpkin Rig Setup, the MikuMikuRig pipeline and the face rig
+controls - is deprecated and has been removed. `docs/ATTIC.md` records what went and how to recover it.
 
 Everything else is upstream, minus a few things this workflow does not use - the Tanuki GIF shader nodes, Pillow
 and its pip buttons, the install-time network permission, and Change Head.
