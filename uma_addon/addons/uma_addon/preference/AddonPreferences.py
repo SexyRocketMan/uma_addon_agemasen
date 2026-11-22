@@ -5,7 +5,7 @@ from bpy.types import AddonPreferences
 from ..config import __addon_name__
 from ..operators.Properties import AllActions
 from ..utils.Config_handling import get_config_parameter, set_config_parameter, get_panel_name
-from ..panels.AddonPanels import (ModelProcessPanel, PhysicsandActionsPanel, ShadingLookPanel)
+from ..panels.AddonPanels import (ModelProcessPanel, PhysicsandActionsPanel, ShadingLookPanel, ControllerPanel)
 
 # The uninstall button. Blender draws one in this list only for a *legacy* add-on
 # (`bl_pkg/bl_extension_ui.py:242-247`) - an extension package's own uninstall lives in the Get Extensions page's
@@ -22,7 +22,7 @@ except ImportError:                                                        # pra
 #: missing from it keeps the old category until Blender restarts, which is how "Shading - All Umas" was left
 #: behind in a renamed sidebar (found by the feature inventory, fixed here - it is a top-level panel, so unlike a
 #: child panel its category is its own).
-UI_PANELS = [ModelProcessPanel, PhysicsandActionsPanel, ShadingLookPanel]
+UI_PANELS = [ModelProcessPanel, PhysicsandActionsPanel, ControllerPanel, ShadingLookPanel]
 
 class AddonPreferences(AddonPreferences):
     # this must match the add-on name (the folder name of the unzipped file)

@@ -16,8 +16,9 @@ adds:
 * **face normals that survive morphs**: an optional step keeps a hidden static copy of the face and transfers its
   custom normals, so a facial morph stops dragging the shading with it.
 
-The rigging surface this edition used to carry - Pumpkin Rig Setup, the MikuMikuRig pipeline and the face rig
-controls - is deprecated and has been removed. `docs/ATTIC.md` records what went and how to recover it.
+The Pumpkin Rig chain generator, the skirt masters, the face rig controls and the ear converter are deprecated
+and have been removed. MMR's controller generation and the IK tools it came with stay - they are their own
+operators, not part of that toolchain. `docs/ATTIC.md` records what went and how to recover it.
 
 Everything else is upstream, minus a few things this workflow does not use - the Tanuki GIF shader nodes, Pillow
 and its pip buttons, the install-time network permission, and Change Head.

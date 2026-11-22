@@ -18,6 +18,10 @@ except ImportError:
 from ..operators.Umashader import *
 from ..operators.Motion import *
 from ..operators.AnmiCopy import *
+try:
+    from ..operators.Controller import MMRRig, GenerateIK, BakeFKtoIK, ToggleTwistConstraints
+except ImportError:
+    MMRRig = GenerateIK = BakeFKtoIK = ToggleTwistConstraints = None
 
 from ....common.i18n.i18n import i18n
 from ....common.types.framework import reg_order
@@ -411,6 +415,25 @@ def _matching_key(key_blocks, names):
 
 def _is_tear_card(name):
     return name.startswith(TEAR_CARD_PREFIXES) and "_roll" not in name and "_Sheet" not in name and "_scr" not in name
+
+
+@reg_order(2)
+class ControllerPanel(BasePanel, bpy.types.Panel):
+    bl_label = "Controller"
+    bl_idname = "SCENE_PT_umaaddonpanel4"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context: bpy.types.Context):
+        layout = self.layout
+        if MMRRig is not None:
+            layout.operator(MMRRig.bl_idname, icon_value=get_image_id("ctrl"))
+        obj_props = getattr(context.active_object, "uma_object", False)
+        if obj_props:
+            layout.operator(ToggleTwistConstraints.bl_idname, text="Auto Twist", depress=obj_props.auto_twist_bones)
+        else:
+            layout.operator(ToggleTwistConstraints.bl_idname, text="Auto Twist")
+        layout.operator(GenerateIK.bl_idname, icon='BONE_DATA')
+        layout.operator(BakeFKtoIK.bl_idname, icon='SNAP_ON')
 
 
 @reg_order(4)
