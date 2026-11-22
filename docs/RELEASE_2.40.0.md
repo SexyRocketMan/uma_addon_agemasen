@@ -5,7 +5,7 @@ Development build, paired with AgemaViewer **3.6-dev.3**. Not a release.
 | | |
 |---|---|
 | file | `uma_addon-2.40.0.zip` (6.7 MB) |
-| sha256 | `6E7051270082F7207E45324FBEFB4DDFE22F28CBDA11514523CFD4A70EBCC665` |
+| sha256 | `D397D32D0DEA1CCB38E373432E041C853C7D0D551BF8FC06488A94C6FAF43653` |
 | installs as | `bl_ext.user_default.uma_addon`, `2.40.0` |
 | Blender | 5.2 (the floor follows the shipped shader libraries, see the manifest) |
 | viewer | 3.6-dev.3 - the Model info panel reads the exporter's metadata, and the outline defaults assume it |
