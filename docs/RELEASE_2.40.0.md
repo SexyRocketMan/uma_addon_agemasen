@@ -5,7 +5,7 @@ Development build, paired with AgemaViewer **3.6-dev.3**. Not a release.
 | | |
 |---|---|
 | file | `uma_addon-2.40.0.zip` (6.7 MB) |
-| sha256 | `D397D32D0DEA1CCB38E373432E041C853C7D0D551BF8FC06488A94C6FAF43653` |
+| sha256 | `F3D917AB95FC783866A077B39542BFC2605A0DE97CF8445FC24A09768DD54D6C` |
 | installs as | `bl_ext.user_default.uma_addon`, `2.40.0` |
 | Blender | 5.2 (the floor follows the shipped shader libraries, see the manifest) |
 | viewer | 3.6-dev.3 - the Model info panel reads the exporter's metadata, and the outline defaults assume it |
@@ -35,6 +35,19 @@ they are material motion, not shape keys, and that box is their only UI.
 Verified from the shipped zip in an empty Blender profile: the add-on enables as 2.40.0, 63 `uma.*` operators
 register, the dropdown lists all seven families, `All` draws 207 rows and `Mouth` draws 56, with the three clocks
 present in both.
+
+**The tooltips say what the control does, in two sentences.** Fifteen were rewritten and three added; no logic,
+default, name or identifier changed. They had collected the development conversation: a posed-frame timing
+(4.6 ms with the shell off against 10.2 ms with it on) sat in `Outline in the viewport`, `Outlines` explained what
+it was before 2.39 and cited the design note behind the split, and `Outline AOV` argued about why an outline is
+awkward to measure. Each now names the gain or the loss and stops. `Aim the sun at the key light` also promised a
+checkbox "beside this" that was removed in 2.31.0. The three additions are the previously silent `handle` / `face`
+/ `others` toggles. The same pass took the ten comments in `Umashader.py`, two in `UmaShaderControl.py` and one in
+`MorphDrivers.py` that said "the first version" or quoted the request behind the code and made each state its
+constraint instead; `Tools/check_comment_style.py` goes from 14 narrative errors to 0 on those five files.
+
+The archive was **rebuilt** after the tooltip round: `F3D917AB…54D6C` in place of `D397D32D…43653`. The earlier
+build was never handed out, so the version number did not move.
 
 ## What changed in 2.39.0
 
