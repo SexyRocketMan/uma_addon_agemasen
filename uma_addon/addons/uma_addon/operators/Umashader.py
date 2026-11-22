@@ -774,14 +774,21 @@ OUTLINE_MARK = "UMA_OutlineNormals"
 #: and 0 restores exactly what the shipped group did - so a model can be handed on with either half disabled.
 OUTLINE_SWITCH = "Use Exported Outline Normals"
 CUTOUT_SWITCH = "Cut Shell At Material Cutouts"
-#: How far the shell moves per unit of width: `offset = width x Thickness x this`. The width is the game's own
-#: (`_OutlineWidth` x `COLOR0.x`, written into `UMA_OutlineWidth`'s green by `contain_outline`, mean 0.266 on 1030),
-#: and `Thickness` is the library's own dial - **inert until this existed**: measured, 0.35, 2.0 and 6.0 all left the
-#: shell's displacement identical to five decimals because nothing reached the offset through it. At this constant a
-#: brow (width 1.0) moves 0.0105 units on a 1.65-unit model and the body (0.325) 0.0034 - the same order as the
-#: translation the shipped group produced (mean 0.0027), so this changes the *direction* of the shell's movement
-#: without changing how thick the line looks.
+#: How far the shell moves per unit of width: `offset = width x Thickness x this`. `Thickness` is the library's own
+#: dial and stays the number the modifier panel shows; this is the constant that converts it to scene units.
 OUTLINE_OFFSET_SCALE = 0.03
+#: The default the shell's `Thickness` input is given, in place of the library's 0.35 - roughly a third of the line
+#: width, which is where the game's own outline sits.
+OUTLINE_THICKNESS = 0.1
+
+
+def set_group_default(group, name, value):
+    """Set one of a group's own input defaults, so the modifier panel shows it. Returns whether it was found."""
+    for item in getattr(getattr(group, "interface", None), "items_tree", []):
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == name:
+            item.default_value = value
+            return True
+    return False
 
 
 def cutout_note(tree, nodes, what):
@@ -2011,6 +2018,8 @@ def replace_outline_offset(group, switch_socket, direction, width_attribute):
         print("[uma_addon] the group has no 'Thickness' input, so the shell's width is the width attribute alone")
         thickness_socket = None
     else:
+        # The group is a private copy by the time this runs, so this is the shell's own default and not the library's.
+        set_group_default(group, "Thickness", OUTLINE_THICKNESS)
         thickness_socket = thickness
 
     scale = group.nodes.new("ShaderNodeMath")

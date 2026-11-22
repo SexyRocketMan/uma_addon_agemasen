@@ -416,21 +416,15 @@ class UmaScene(bpy.types.PropertyGroup):
 
     share_identical_materials: BoolProperty(
         name="Share identical materials",
-        default=True,
-        description="One material for the slots whose copies came out identical, with the faces repointed at it - a "
-                    "pmx slot repeats more often than it looks (the face and its .001, the hair's alpha pair), and the "
-                    "copies draw the same pixels. Blended materials are left alone unless the switch below is on, "
-                    "because an alpha-blended material is composited in its own pass and the draw order is part of the "
-                    "picture. Off keeps upstream's one-material-per-slot list")
+        default=False,
+        description="Give slots whose materials are identical one material, repointing their faces at it. Off keeps "
+                    "one material per pmx slot")
 
     share_blended_materials: BoolProperty(
         name="... including blended ones",
         default=False,
-        description="Also share the alpha-blended slots (the tear sheets, the emoji eyes, the body's alpha pair). This "
-                    "saves more materials and is not pixel-identical: measured on Curren Chan 1038/26, merging those "
-                    "moved 786 of 262,144 pixels (worst channel 0.098) on the dress and waist sheets, because "
-                    "materials composited separately become one pass. The surface identity and the outline are "
-                    "unchanged either way")
+        description="Also share alpha-blended slots. Not pixel-identical: blended materials merged into one draw in a "
+                    "single pass, so their compositing order changes")
 
     skirt_quadrants: IntProperty(
         name="Skirt quadrants",
