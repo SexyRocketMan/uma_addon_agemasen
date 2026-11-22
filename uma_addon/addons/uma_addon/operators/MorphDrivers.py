@@ -251,8 +251,8 @@ SPIN_PROPERTY = SPIN_SPEED_PROPERTY
 #: is the middle of that square - turning around the origin instead is what put the pivot in a corner.
 SPIN_CENTER = (0.5, 0.5, 0.0)
 
-#: vmd/mmd are 30 fps and Blender's frame number is scene-defined; the angle is per *second* so the rate is what
-#: the user asked for whatever the scene's frame rate is. 2*pi / 24 turns one full circle per 24 frames.
+#: vmd/mmd are 30 fps and Blender's frame number is scene-defined; the angle is per *second* so the rate holds
+#: whatever the scene's frame rate is. 2*pi / 24 turns one full circle per 24 frames.
 SPIN_ANGLE_PER_TURN = 6.283185307179586
 SPIN_FRAMES_PER_SECOND = 24.0
 
@@ -819,9 +819,9 @@ class UMA_OT_build_morph_drivers(bpy.types.Operator):
 
     bl_idname = "uma.build_morph_drivers"
     bl_label = "Set Up Advanced Morphs"
-    bl_description = ("Read the 'object morphs:' line the exporter writes into the model comment and report the "
-                      "deploy shape keys the mesh carries (Blush, the eye manga, Tear_L, Tear_R) - these "
-                      "are plain MMD morphs, no drivers involved")
+    bl_description = ("Set up the animated decals the extra facial morphs need - the @_@ turn, the tear sheets, the "
+                      "blended overlay materials - and report the deploy morphs this model carries. Runs without a "
+                      "Shading pass")
     bl_options = {'REGISTER'}
 
     def execute(self, context):

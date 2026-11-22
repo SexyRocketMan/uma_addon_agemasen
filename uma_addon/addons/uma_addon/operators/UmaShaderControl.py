@@ -632,7 +632,7 @@ def describe_property(obj, key):
 def reorder_properties(obj, keys=None):
     """Put the settings in the shader's own order, which is the order Blender's own list shows them in.
 
-    Measured, because the user asked and it decides what is possible (`shader_property_shape_check.py`): an ID
+    Measured, because it decides what is possible (`shader_property_shape_check.py`): an ID
     property group keeps its **insertion order** (created z, a, m -> that order; created m, a, z -> that order),
     the only handle Blender gives on a property carries `as_dict/clear/update/update_from` and **no grouping or
     order field at all**, so sections are impossible in that list - but its order is ours to choose. A driver
@@ -1254,9 +1254,8 @@ class ShaderControlChoose(Operator):
     """Point this scene at one of the shipped shaders"""
     bl_idname = "uma.shader_choose"
     bl_label = "Shader"
-    bl_description = ("Which shader library this scene shades with. It applies to the next Shading run - materials "
-                      "that were already copied keep the shader they were made from - and the panel's rows become "
-                      "that shader's own settings")
+    bl_description = ("Which shader library this scene shades with; its settings become the panel's rows. This applies "
+                      "to the next Shading run - materials already copied keep the shader they were made from")
     bl_options = {'REGISTER', 'UNDO'}
 
     shader: StringProperty(name="Shader", description="The id of the manifest to use, from operators/shaders/")
@@ -1324,9 +1323,8 @@ class ShaderControlAimSun(Operator):
     """Turn the Uma Sun empty onto the scene's brightest lamp, once, by hand"""
     bl_idname = "uma.shader_aim_sun"
     bl_label = "Aim the sun at the key light"
-    bl_description = ("The shader takes its shading *direction* from the Uma Sun empty and nothing else, so this "
-                      "points it the way the scene's own key light points. The alternative is aligning it by hand; "
-                      "the checkbox beside this does it on every Shading run")
+    bl_description = ("Point the Uma Sun empty the way the scene's own key light points, which is where the shader "
+                      "takes its shading direction from. The alternative is aligning it by hand")
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -1381,7 +1379,8 @@ class ShaderControlHook(Operator):
 
 
 class ShaderControlBake(Operator):
-    """Write the current shading into the materials and remove the drivers, for export or for handing on"""
+    """Write the current shading into the materials and remove the drivers, for export or for handing on. The
+    sliders do nothing until Hook up is run again"""
     bl_idname = "uma.shader_bake"
     bl_label = "Bake into materials"
     bl_options = {'REGISTER', 'UNDO'}
@@ -1437,12 +1436,10 @@ class ShaderControlOverride(Operator):
 
 
 class ShaderControlOverrideAll(Operator):
-    """Give this uma her own values (starting from the global), or put her back on the global
+    """Give this uma her own values, seeded from the global's so nothing changes on screen, or put her back on the
+    global.
 
-    The one switch that replaces per-setting padlocks for the common case: on, every setting becomes this
-    character's own - seeded with the global's current numbers, so switching it on changes nothing on screen - and
-    off, every setting goes back to following. The per-row padlocks stay for the case of one setting that has to
-    differ.
+    The one switch for the common case; the per-row padlocks remain for a single setting that has to differ.
     """
     bl_idname = "uma.shader_override_all"
     bl_label = "This uma has her own values"
@@ -1778,8 +1775,8 @@ def draw_shading_control(layout, context, switches=None):
     `switches` is what the Shading panel draws directly under the chooser: the scene's own look switches (outlines,
     driver control, face normals, the joke toggle). They are the *scene's*, so this module does not know them; the
     panel passes a callable. Drawn here rather than after this function returns, because "under the selector" is
-    above the aim/hook buttons and above every value table - the user asked for exactly that. A probe that measures
-    this function's rows passes nothing and measures the rows it always has.
+    above the aim/hook buttons and above every value table. A probe that measures this function's rows passes
+    nothing and measures the rows it always has.
     """
     use_table(context)                      # the scene's shader: the chooser row and the mode line are about it
     sun = sun_object(context)

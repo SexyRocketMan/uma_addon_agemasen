@@ -111,19 +111,11 @@ def register_aov(view_layer):
     return True, entry.name
 
 class SetupOutlineAOV(bpy.types.Operator):
-    """Write the outline **AOV** on every shell material, and leave the compositor alone.
+    """Write the outline pass on every shell material - ink where the shell is drawn - and register it on the view
+    layer as the AOV `outline`.
 
-    An outline is easy to look at and awkward to measure: the comparison work needs the shell on its own, and the way
-    in is a named render pass - `Geometry.Backfacing -> Invert -> AOV Output("outline")` on each shell material, with
-    the pass registered on the view layer. That is the whole of it. How the pass is *used* - into a mix, a file output,
-    a comparison, an external image tool - is the author's decision, so no compositor node is created here; a scene
-    that already has one keeps it untouched.
-
-    The shell materials are switched to **Dithered** first, because a blended material is composited by the renderer in
-    a second pass and its pass is then written with the wrong coverage.
-
-    Idempotent: a second press finds what the first made and re-points it, and it never touches a node it did not
-    create (everything it makes is named with `NODE_PREFIX`).
+    The shell materials are switched to Dithered first, which the pass needs for the right coverage; the compositor is
+    left alone, so how the pass is used is yours to build.
     """
 
     bl_idname = "uma.setup_outline_aov"

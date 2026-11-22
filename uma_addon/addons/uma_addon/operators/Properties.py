@@ -392,30 +392,35 @@ class UmaScene(bpy.types.PropertyGroup):
     #: Which morph family the Morphs panel lists beneath the dropdown.
     morph_family: EnumProperty(
         name="Family",
-        description="Which family of morphs to show - the text before a morph's first underscore (Eye, Brow, Mouth, "
-                    "Ear, Manga, Tear, Cheek)",
+        description="Which family of morphs the panel lists; All lists every family at once. A morph belongs to the "
+                    "family its name starts with, up to the first underscore",
         items=_morph_family_items,
         update=lambda self, context: None)
 
     #: One entry per shader whose blocks have been folded somewhere (see UmaShaderSections).
     shader_sections: CollectionProperty(type=UmaShaderSections)
 
-    del_handle: BoolProperty(name="handle", default=True)
-    del_face: BoolProperty(name="face", default=True)
-    del_others: BoolProperty(name="others", default=True)
+    del_handle: BoolProperty(
+        name="handle", default=True,
+        description="Let Del delete the Handle collection's bones. Off keeps them")
+    del_face: BoolProperty(
+        name="face", default=True,
+        description="Let Del delete the Face collection's bones, moving their weights onto Head. Off keeps them")
+    del_others: BoolProperty(
+        name="others", default=True,
+        description="Let Del delete the Others collection's bones, re-parenting any children to Head. Off keeps them")
 
     fix_outlines: BoolProperty(
         name="Contain the outline",
         default=True,
-        description="Point the Uma Outlines modifier at the scene camera and give the shell a usable width. "
-                    "Off applies upstream's shading exactly as it ships")
+        description="Point the outline at the scene camera and give the shell a usable width. Off leaves it "
+                    "offsetting from the model's origin, which draws it far too large")
 
     outline_in_viewport: BoolProperty(
         name="Outline in the viewport",
         default=True,
         description="Show the outline shell while working. Off hides it from the viewport only - renders and exports "
-                    "still use it. Measured on the inspection file, a posed frame takes 4.6 ms with the shell off "
-                    "against 10.2 ms with it on (+121%), where a still render changes by only +10%",
+                    "still use it, and posing gets much cheaper",
         update=_apply_outline_viewport)
 
     shader_control: BoolProperty(
@@ -427,21 +432,22 @@ class UmaScene(bpy.types.PropertyGroup):
     advanced_morphs: BoolProperty(
         name="Advanced morphs",
         default=True,
-        description="Set up what the exporter's extra facial morphs need in Blender: the decal materials draw as "
-                    "blended overlays with clipped maps, and the @_@ eye manga turns from the character's Spin_Speed "
-                    "property. A step of its own, runnable without a Shading pass")
+        description="Set up what the exporter's extra facial morphs need: the decal materials draw as blended "
+                    "overlays with clipped maps, and the @_@ eye manga turns from the character's Spin_Speed. Off "
+                    "leaves that step to Set Up Advanced Morphs, which runs it on its own")
 
     share_identical_materials: BoolProperty(
         name="Share identical materials",
         default=False,
-        description="Give slots whose materials are identical one material, repointing their faces at it. Off keeps "
-                    "one material per pmx slot")
+        description="Point the slots whose materials are identical at one of them, so a character ends up with fewer "
+                    "materials than pmx slots. Off keeps one material per slot; the shell's own copies never merge, "
+                    "and alpha-blended slots only when the row below is on")
 
     share_blended_materials: BoolProperty(
         name="... including blended ones",
         default=False,
-        description="Also share alpha-blended slots. Not pixel-identical: blended materials merged into one draw in a "
-                    "single pass, so their compositing order changes")
+        description="Also share alpha-blended slots. Merged, they draw in one pass, so their compositing order "
+                    "changes and the result is not pixel-identical")
 
     skirt_quadrants: IntProperty(
         name="Skirt quadrants",
@@ -458,9 +464,8 @@ class UmaScene(bpy.types.PropertyGroup):
         name="Skirt links",
         default=0, min=0, max=12,
         description="Hinges per skirt panel for the plain-bone skirt master. 0 keeps the bones the model has; "
-                    "anything else asks the skirt reshape for that many first - it subdivides the bones and "
-                    "rewrites the vertex weights, and the bend is a sum over the links, so this is what the "
-                    "response is made of")
+                    "anything else subdivides the bones and rewrites the vertex weights first, and the bend is a "
+                    "sum over the links")
 
     # Which shader library this scene shades with: the id of a manifest in `operators/shaders/`, empty meaning the
     # add-on's default. A scene property rather than a preference, because the shader travels with the scene - and a

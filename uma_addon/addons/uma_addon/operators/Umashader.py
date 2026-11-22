@@ -371,7 +371,7 @@ def material_identity(material):
         image = getattr(node, "image", None)
         colours = getattr(image, "colorspace_settings", None) if image is not None else None
         # Node **properties beyond the sockets**, because the graph alone is blind to them and every one of these
-        # changes the picture: an auditor measured two otherwise identical graphs differing only in `Math.operation`
+        # changes the picture: two otherwise identical graphs differing only in `Math.operation`
         # (ADD against MULTIPLY), `TexImage.extension` (CLIP against REPEAT - which something in this add-on sets per
         # material), `use_transparent_shadow` (the decals' "no shadow" flag), `Mix.blend_type` and `diffuse_color`
         # comparing equal. A merge is only safe when the two copies draw the same pixels.
@@ -404,12 +404,11 @@ def _is_blended(material):
 def _bracket_of(name):
     """The whole `[...]` a copy's name ends in, which is the copy's own identity on the slot list.
 
-    It is an axis of its own, and the reason is a measured one: the first version of this identity carried only the
-    role *tag* (`uma_shader_role`), and the shell's cutout copies have no such tag - so on a second Shading run they
-    fell back to one role between them and the four per-mask copies merged into one, which would have collapsed the cut
-    the whole outline depends on (`Tools/probe_share_idempotency.py`: 23 slots -> 20, with
-    `Uma Outline Material.001 [chr1038_26_hair]` merging into `[bdy1038_26]`). A different bracket is now a different
-    material, whatever the tags say.
+    An axis of its own, and the reason is a measurement: the role *tag* (`uma_shader_role`) is not enough, because
+    the shell's cutout copies carry none - they fall back to one role between them, and the four per-mask copies would
+    merge into one, collapsing the cut the whole outline depends on (`Tools/probe_share_idempotency.py`: 23 slots ->
+    20, with `Uma Outline Material.001 [chr1038_26_hair]` merging into `[bdy1038_26]`). A different bracket is a
+    different material, whatever the tags say.
     """
     text = str(name or "").rstrip()
     if " [" in text and text.endswith("]"):
@@ -1363,10 +1362,10 @@ def cutout_specs(mesh_obj, manifest=None):
     """`{material slot: (image, channel, threshold, where)}` for every slot whose own material discards texels.
 
     Per slot, not one mask for the character. The character is one mesh at shading time - body, face, hair and tail
-    share it - so the first version of this took the map drawing the most faces (the dress) and left every other
-    slot uncut, because sampling one material's mask at another's UVs punches holes wherever that map happens to be
-    dark. That is right about the *problem* and wrong about the fix: what keeps masks apart is the material each
-    shell face wears, which `mark_cutout_faces` and `point_shell_at_attribute` now hand on per face.
+    share it - so one map for all of it, even the one drawing the most faces (the dress), leaves every other slot
+    uncut: sampling one material's mask at another's UVs punches holes wherever that map happens to be dark. What
+    keeps masks apart is the material each shell face wears, which `mark_cutout_faces` and
+    `point_shell_at_attribute` hand on per face.
     """
     if mesh_obj is None or mesh_obj.type != 'MESH':
         return {}
@@ -1471,11 +1470,11 @@ def short_mask_name(image):
 def outline_cutout_material(template, image, manifest_id, channel=CUTOUT_CHANNEL, threshold=CUTOUT_THRESHOLD):
     """A copy of the shell's material that draws nothing where the mask says the surface is cut away.
 
-    **The cut has to live in the material, not in the geometry.** The first version deleted shell faces, which
-    needs a face small enough to sit inside a hole: on Rice Shower's hem the scalloped lace is an order of
-    magnitude finer than the mesh's triangles, and the model is deliberately low-poly (`docs/OUTLINES.md` has the
-    screenshot). A material test runs per fragment over the *same* UVs the surface uses - the shell shares its
-    vertices - so the hole lands exactly where the surface's own `discard` puts it, whatever the polygon count.
+    **The cut has to live in the material, not in the geometry.** Deleting shell faces needs a face small enough to
+    sit inside a hole: on Rice Shower's hem the scalloped lace is an order of magnitude finer than the mesh's
+    triangles, and the model is deliberately low-poly (`docs/OUTLINES.md` has the screenshot). A material test runs
+    per fragment over the *same* UVs the surface uses - the shell shares its vertices - so the hole lands exactly
+    where the surface's own `discard` puts it, whatever the polygon count.
 
     What gets drawn at all is the shell's **far** side: `Uma Outline Material` culls backfaces and `Uma Outlines`
     flips the shell, so the near side is culled and what a hole in the surface shows is the inside of the shell.
@@ -1699,14 +1698,14 @@ def outline_modifiers():
 
     The tag lives on the node group, not on the modifier - measured: `modifier.get(...)` raises
     `TypeError: this type doesn't support IDProperties`, and an exception raised inside the viewport callback is
-    swallowed, so the first version of this function made the toggle do nothing at all. The name covers a file shaded
+    swallowed, so a tag hung on the modifier leaves the toggle doing nothing at all. The name covers a file shaded
     before the tag existed, the same distinction `ensure_library` makes for the library collection.
     """
     for obj in bpy.data.objects:
         if obj.type != 'MESH':
             continue
         # A shader's *library* carries a demo object wearing the same group; it is hidden from renders and is not a
-        # character's shell, so the toggle must not count it (measured: the first version reported 2 modifiers on a
+        # character's shell, so the toggle must not count it (measured: counting it reports 2 modifiers on a
         # scene with one character). A library collection is the one tagged with the manifest id.
         if any(collection.get(ShaderManifest.SOURCE_PROPERTY) for collection in obj.users_collection):
             continue
@@ -2221,8 +2220,8 @@ def point_shell_without_transparent_faces(group, attribute_name, source):
     if delete is None:
         if flip is None:
             return None
-        # `Flip Faces`' geometry input is called `Mesh`, not `Geometry` - the first attempt asked for the latter and
-        # raised `KeyError: 'bpy_prop_collection[key]: key "Geometry" not found'` on every shell
+        # `Flip Faces`' geometry input is called `Mesh`, not `Geometry` - asking for the latter raises
+        # `KeyError: 'bpy_prop_collection[key]: key "Geometry" not found'` on every shell
         incoming = [link for link in flip.inputs[0].links]
         if not incoming:
             return None
@@ -2723,8 +2722,8 @@ class ApplyShader(bpy.types.Operator):
 
         # The outline containment is a scene setting, drawn under the Shading button in the UMA panel, and it
         # is read here rather than kept as a property of this operator: an operator property has nowhere to
-        # appear until the operator has run at least once (F9, Adjust Last Operation), which is exactly how
-        # the first version of this toggle ended up invisible in the UI.
+        # appear until the operator has run at least once (F9, Adjust Last Operation), so a toggle kept there is
+        # invisible in the UI.
         fix_outlines = bool(getattr(getattr(context.scene, "uma_scene", None), "fix_outlines", False))
         
         # The shader this run applies, and everything it is made of - the .blend, the collection to append, the
@@ -2960,8 +2959,8 @@ class ApplyShader(bpy.types.Operator):
         # **Every** material says what it is, not only the ones this run shapes. A part carries its part id
         # (`[face]`, `[hair]`), a decal carries `[decal]`, and anything the manifest has no rule for - the sub-parts
         # of a decal, a material on a part this add-on does not shade - carries `[stock]`. Without this, a list of
-        # thirty stock names left the decals and the untouched ones indistinguishable from the shaded ones (the user's
-        # ask: *"Could we give all the materials proper names? The stock ones are hard to navigate"*).
+        # thirty stock names left the decals and the untouched ones indistinguishable from the shaded ones, which is
+        # what makes such a list unnavigable.
         # Idempotent: our own suffix is stripped before it is added, so a third run cannot read `mtl_x [stock] [stock]`.
         renamed = 0
         for mesh in character_meshes:
@@ -3039,10 +3038,10 @@ class ApplyShader(bpy.types.Operator):
         # per pmx slot, and a character whose slots repeat pads the file with copies that draw the same pixels
         # (measured on Curren Chan 1038/26: 44 materials over 38 slots are 29 signatures, so 15 could go).
         #
-        # It runs **last**, and that is a measurement rather than a preference: the first version ran just after the
-        # `[stock]` naming and *before* the advanced-morph step, which blends the decal materials and gives them no
-        # shadow - so the copies it had declined to merge because their presentation differed became identical two
-        # statements later, and a second Shading run then merged three more (29 materials -> 26, 23 slots -> 20). A
+        # It runs **last**, and that is a measurement rather than a preference: placed just after the `[stock]`
+        # naming and *before* the advanced-morph step, which blends the decal materials and gives them no shadow,
+        # copies declined for a differing presentation become identical two statements later, and a second Shading
+        # run then merges three more (29 materials -> 26, 23 slots -> 20). A
         # re-run over a saved file is the normal way this add-on is used, so the pass has to see the state the file
         # ends up in. Drivers are part of the identity for the same reason: a per-copy driver keeps its copy.
         share = bool(getattr(getattr(context.scene, "uma_scene", None), SHARE_SWITCH, True))
@@ -3135,19 +3134,11 @@ class ApplyShader(bpy.types.Operator):
 
 
 class ApplyOutlines(bpy.types.Operator):
-    """Build or update the outline shell on the selected model.
+    """Build or update the outline shell on the selected model: a displaced, flipped copy of the mesh, drawn with the
+    outline's own materials.
 
-    The shell is **geometry** - a displaced, flipped copy of the mesh driven by a geometry-nodes group - and the shading
-    is its materials. They were one operator until 2.39, which meant the only way to get just the shading was to disable
-    or delete the outlines, and that every new outline defect landed inside the operator that shades (the decision and
-    the review behind it are in `docs/REMAINING_WORK.md` section 12). Shading no longer touches the outline; this does.
-
-    Safe to re-run: it adopts a shell that is already there and re-wires what is missing, which is the 2.37 -> 2.38
-    upgrade path as well as a plain second press.
-
-    One real dependency, stated rather than discovered: the cutout step finds the character's own cut holes by sampling
-    the **shaded** material's base map, so run `Shading` first. With no shaded material the cutout step says so and the
-    rest of the shell is still built.
+    The cutout finds the model's own cut holes by sampling the *shaded* material's base map, so shade first; a re-run
+    adopts a shell that is already there and re-wires what is missing.
     """
 
     bl_idname = "uma.apply_outlines"
@@ -3212,10 +3203,8 @@ class ApplyOutlines(bpy.types.Operator):
 class ApplyShadingWithOutlines(bpy.types.Operator):
     """Shade the selected model, then build its outline shell.
 
-    The two halves are separate operators so that either can be used alone - shading with no shell, or a shell rebuilt
-    without re-shading - and this is the one-click path for anyone who wants both. The order is not a preference: the
-    cutout step finds the character's own cut holes by sampling the *shaded* material's base map, so the shell has to
-    come second.
+    The order is forced - the cutout samples the shaded material's base map - and either half stays available on its
+    own as `Shading` or `Outlines`.
     """
 
     bl_idname = "uma.apply_shading_with_outlines"
