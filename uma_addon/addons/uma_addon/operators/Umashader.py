@@ -780,6 +780,10 @@ OUTLINE_OFFSET_SCALE = 0.03
 #: The default the shell's `Thickness` input is given, in place of the library's 0.35 - roughly a third of the line
 #: width, which is where the game's own outline sits.
 OUTLINE_THICKNESS = 0.1
+#: The default depth offset, in place of the library's 1.0. `Depth Offset` scales the library's **view-ray** term, which
+#: is 78% of the shell's movement and has nothing to do with the outline's direction; at 0 the shell is pushed along
+#: the direction alone, which is the look both mechanisms want.
+OUTLINE_DEPTH_OFFSET = 0.0
 
 
 def set_group_default(group, name, value):
@@ -1814,7 +1818,7 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     if geom_mod is None:
         return None
 
-    # was: geom_mod["Input_15"] = 0.1
+    # the depth offset the manifests carry (0.0), written per modifier so every model gets it
     depth = (outline.get("inputs") or {}).get("depth_offset") or {}
     if depth:
         set_modifier_input(geom_mod, depth["name"], depth["identifier"], depth["value"])
@@ -1829,6 +1833,11 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
         if steps:
             steps.note(cutout_report)
         reports.append(cutout_report)
+    # **After** the cutout, because that is what puts a copy of the group on the modifier; before it the modifier still
+    # points at the library's own group, whose interface is shared by every character in the file and is not this run's
+    # to edit. Setting it here is what makes the panel show the offset the run uses.
+    if geom_mod.node_group is not None and " [" in geom_mod.node_group.name:
+        set_group_default(geom_mod.node_group, "Depth Offset", OUTLINE_DEPTH_OFFSET)
     if contain:
         contain_report = contain_outline(operator, geom_mod, obj, blend_file, manifest, outline_masters)
         if contain_report:
