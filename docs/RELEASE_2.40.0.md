@@ -5,7 +5,7 @@ Development build, paired with AgemaViewer **3.6-dev.3**. Not a release.
 | | |
 |---|---|
 | file | `uma_addon-2.40.0.zip` (6.7 MB) |
-| sha256 | `F3D917AB95FC783866A077B39542BFC2605A0DE97CF8445FC24A09768DD54D6C` |
+| sha256 | `14D129E6313746B4A7452D5CCED3169097F28F146155047D2609434096ACEFE2` |
 | installs as | `bl_ext.user_default.uma_addon`, `2.40.0` |
 | Blender | 5.2 (the floor follows the shipped shader libraries, see the manifest) |
 | viewer | 3.6-dev.3 - the Model info panel reads the exporter's metadata, and the outline defaults assume it |
@@ -46,8 +46,13 @@ checkbox "beside this" that was removed in 2.31.0. The three additions are the p
 `MorphDrivers.py` that said "the first version" or quoted the request behind the code and made each state its
 constraint instead; `Tools/check_comment_style.py` goes from 14 narrative errors to 0 on those five files.
 
-The archive was **rebuilt** after the tooltip round: `F3D917AB…54D6C` in place of `D397D32D…43653`. The earlier
-build was never handed out, so the version number did not move.
+The archive was **rebuilt** after the tooltip round: `14D129E6…96ACEFE2` in place of `D397D32D…43653`. The earlier
+builds were never handed out, so the version number did not move.
+
+**A model without the outline normal set no longer sends the user to an editor menu.** Both places that say it - the
+Shading panel's box and `outline_direction_absence` in the console - named *Tools > Uma PMX Export > Outline normals
+in a fourth UV*, which is a Unity **editor** menu and does not exist for anyone running the packaged viewer. They now
+name what a user of the viewer has: the Model tab's row, or `--outline-normals`.
 
 ## What changed in 2.39.0
 

@@ -622,7 +622,7 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
             box.alert = True
             box.label(text="No outline normal set on this model", icon='INFO')
             box.label(text="the shell keeps the mesh's own normals; re-export with")
-            box.label(text="Tools > Uma PMX Export > Outline normals in a fourth UV")
+            box.label(text="the outline normal set on: Model tab, or --outline-normals")
         if draw_shading_control is None:
             # Without the module there is no chooser and no value table, but the switches are still this panel's:
             # draw them rather than returning past them (that early `return` was the user's own edit and it cost the

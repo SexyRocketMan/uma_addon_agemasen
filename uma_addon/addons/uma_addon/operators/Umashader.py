@@ -1667,8 +1667,8 @@ def outline_direction_absence(mesh_obj):
         return None
     if exported_outline_normals(mesh_obj) is not None:
         return None
-    return ("%s carries no %s, so the outline keeps the mesh's own normals; an export made with -umaOutlineNormals "
-            "(--outline-normals, or Tools > Uma PMX Export in the editor) writes the game's set into a fourth spare "
+    return ("%s carries no %s, so the outline keeps the mesh's own normals; an export with the outline normal set on "
+            "(--outline-normals, or the Model tab's row) writes the game's set into a fourth spare "
             "UV - see docs/OUTLINES.md" % (mesh_obj.name, OUTLINE_NORMAL_LAYER))
 
 
