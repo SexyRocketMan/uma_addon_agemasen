@@ -33,6 +33,10 @@ try:
 except ImportError:
     FaceRigBuild = FaceRigRemove = face_rig_status = None
     face_rig_module = None
+try:
+    from ..operators.ModelInfo import draw as model_info_draw
+except ImportError:
+    model_info_draw = None
 from ..operators.Umashader import *
 from ..operators.EarConvert import *
 from ..operators.Motion import *
@@ -642,6 +646,8 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
         row.operator(ApplyShader.bl_idname, icon="SHADING_RENDERED")
         row.operator(ApplyOutlines.bl_idname, icon="MOD_SOLIDIFY")
         layout.operator(ApplyShadingWithOutlines.bl_idname, icon="SHADERFX")
+        if model_info_draw is not None:
+            model_info_draw(layout, context)
         # The shell as an image: a named AOV on every shell material, dithered, and a compositor switch between the
         # beauty render and the line pass. It is here because the alternative is rebuilding that graph by hand in
         # every test file, which is what the comparison work kept doing.
