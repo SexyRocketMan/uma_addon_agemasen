@@ -3,9 +3,10 @@ import os
 from bpy.props import StringProperty, IntProperty, BoolProperty, CollectionProperty
 from bpy.types import AddonPreferences
 from ..config import __addon_name__
-from ..operators.Properties import AllActions
+from ..operators.Properties import EarTargets, AllActions
 from ..utils.Config_handling import get_config_parameter, set_config_parameter, get_panel_name
-from ..panels.AddonPanels import (ModelProcessPanel, PhysicsandActionsPanel, ShadingLookPanel, ControllerPanel)
+from ..panels.AddonPanels import (ModelProcessPanel, ControllerPanel, PhysicsandActionsPanel,
+                                  ShadingLookPanel)
 
 # The uninstall button. Blender draws one in this list only for a *legacy* add-on
 # (`bl_pkg/bl_extension_ui.py:242-247`) - an extension package's own uninstall lives in the Get Extensions page's
@@ -22,7 +23,7 @@ except ImportError:                                                        # pra
 #: missing from it keeps the old category until Blender restarts, which is how "Shading - All Umas" was left
 #: behind in a renamed sidebar (found by the feature inventory, fixed here - it is a top-level panel, so unlike a
 #: child panel its category is its own).
-UI_PANELS = [ModelProcessPanel, PhysicsandActionsPanel, ControllerPanel, ShadingLookPanel]
+UI_PANELS = [ModelProcessPanel, ControllerPanel, PhysicsandActionsPanel, ShadingLookPanel]
 
 class AddonPreferences(AddonPreferences):
     # this must match the add-on name (the folder name of the unzipped file)
@@ -47,6 +48,7 @@ class AddonPreferences(AddonPreferences):
 
     panel_name: StringProperty(name="", default=get_panel_name(), update=update_panel_name)
     debug: BoolProperty(default=False)
+    ear_targets: CollectionProperty(type=EarTargets)
     all_actions: CollectionProperty(type=AllActions)
 
     def draw(self, context: bpy.types.Context):
@@ -118,6 +120,8 @@ class ClearData(bpy.types.Operator):
         prefs = context.preferences.addons[__addon_name__].preferences
         prefs.panel_name = "UMA"
         prefs.debug = False   
+        if prefs.ear_targets:
+            prefs.ear_targets.clear()
         if prefs.all_actions:
             prefs.all_actions.clear()     
         try:
