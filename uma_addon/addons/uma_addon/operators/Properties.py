@@ -380,6 +380,23 @@ class UmaScene(bpy.types.PropertyGroup):
     dummy_coll: CollectionProperty(type=FilteredActions)
     dummy_idx: IntProperty(default=0)
 
+    def _morph_family_items(self, context):
+        """The Morphs panel's dropdown: every family the character carries, plus All.
+
+        A callback, because the families come from the model rather than from a fixed table - and because the list has
+        to change when the user loads another character.
+        """
+        from . import MorphFamilies
+        return [(identifier, label, description) for identifier, label, description in MorphFamilies.items(context)]
+
+    #: Which morph family the Morphs panel lists beneath the dropdown.
+    morph_family: EnumProperty(
+        name="Family",
+        description="Which family of morphs to show - the text before a morph's first underscore (Eye, Brow, Mouth, "
+                    "Ear, Manga, Tear, Cheek)",
+        items=_morph_family_items,
+        update=lambda self, context: None)
+
     #: One entry per shader whose blocks have been folded somewhere (see UmaShaderSections).
     shader_sections: CollectionProperty(type=UmaShaderSections)
 

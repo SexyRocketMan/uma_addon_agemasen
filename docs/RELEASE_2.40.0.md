@@ -1,16 +1,42 @@
-# UMA Addon (Agemasen edition) 2.39.0
+# UMA Addon (Agemasen edition) 2.40.0
 
 Development build, paired with AgemaViewer **3.6-dev.3**. Not a release.
 
 | | |
 |---|---|
-| file | `uma_addon-2.39.0.zip` (6.4 MB) |
-| sha256 | `2C8F4C277E4D8AA9EF5E0F07E510E221498ED522CDC05975EDDD6A3720D95BDC` |
-| installs as | `bl_ext.user_default.uma_addon`, `2.39.0` |
+| file | `uma_addon-2.40.0.zip` (6.7 MB) |
+| sha256 | `6E7051270082F7207E45324FBEFB4DDFE22F28CBDA11514523CFD4A70EBCC665` |
+| installs as | `bl_ext.user_default.uma_addon`, `2.40.0` |
 | Blender | 5.2 (the floor follows the shipped shader libraries, see the manifest) |
-| viewer | 3.6-dev.3 — the Model info panel reads the exporter's metadata, and the outline defaults assume it |
+| viewer | 3.6-dev.3 - the Model info panel reads the exporter's metadata, and the outline defaults assume it |
 
-## What changed since 2.38.0
+## What changed in 2.40.0
+
+**The Morphs panel lists one morph family at a time.** A shaded character carries around two hundred morph keys over
+a handful of families, so the panel now has a family dropdown and shows only the selected family's rows:
+
+| family | keys (1001) |
+|---|---|
+| Eye | 58 |
+| Mouth | 56 |
+| Brow | 48 |
+| Ear | 32 |
+| Manga | 8 |
+| Tear | 4 |
+| Cheek | 1 |
+
+A morph's family is the text before its first underscore (`Brow_WaraiA_R` is a Brow morph), which holds across all
+three naming schemes the exporter writes - the schemes only change what follows the family. `All` lists everything,
+grouped by family with a label per group. The deploy keys are reachable through their own families rather than a
+fixed list, so the panel no longer has one; the friendly labels for them are kept (`@_@ left`, `Blush`, `Static tears
+left`). The two clocks that drive the animated decals (`Spin_Speed`, `Spin`, `Tear_Scroll`) stay where they were -
+they are material motion, not shape keys, and that box is their only UI.
+
+Verified from the shipped zip in an empty Blender profile: the add-on enables as 2.40.0, 63 `uma.*` operators
+register, the dropdown lists all seven families, `All` draws 207 rows and `Mouth` draws 56, with the three clocks
+present in both.
+
+## What changed in 2.39.0
 
 * **The outline's depth offset defaults to 0.** `Depth Offset` scales the library's view-ray term, which is 78% of
   the shell's movement and unrelated to the outline's direction. At 0 the shell is pushed along the direction alone,
@@ -28,11 +54,9 @@ Development build, paired with AgemaViewer **3.6-dev.3**. Not a release.
   `... including blended ones` extends it to the alpha-blended slots at the cost of 786 pixels of draw-order change.
   Parked until it has been used.
 * **`uma_shell_slot` is remapped** when slots are merged, so the per-material cut survives a file shaded before the
-  merge.
-* **Re-runs stay clean**: the shell's own material and the per-mask copies no longer pick up a `[stock]` suffix, and a
-  decal stays labelled `[decal]`.
+  merge, and re-runs no longer rename the shell's own material or a decal.
 
-The rigging surface is unchanged in this build: the Pumpkin Rig toolchain, the face rig, the skirt masters and the
+The rigging surface is unchanged in both builds: the Pumpkin Rig toolchain, the face rig, the skirt masters and the
 MMR controller are all present. Their deprecation was scoped, started and reverted - the toolchain carries fixes the
 controller depends on, so it is a job of its own.
 
@@ -50,9 +74,8 @@ images.
 
 Install-tested in an **empty Blender profile** (`BLENDER_USER_RESOURCES` pointed at a fresh folder, only the
 mmd_tools repository beside it): `blender --command extension validate` parses the manifest, the add-on enables
-reporting 2.39.0, **63** `uma.*` operators register, five panels draw, and `Shading + Outlines` on Curren Chan
-1038/26 finishes with 46 materials, the shell on both pieces, the face-normal transfer in place and the Model info
-rows readable.
+reporting 2.40.0, **63** `uma.*` operators register, five panels draw, `Shading + Outlines` finishes, and the Morphs
+panel lists its families as above.
 
 Gates that cover this add-on, run from the viewer repository: `verify_outline_cutout` 10, `verify_outline_aov` 5,
 `verify_outline_library` 4, `verify_outline_direction` 11, `verify_outline_width` 6, `verify_shared_materials` 20
@@ -67,3 +90,5 @@ against the model, `verify_export_matrix` 7 exports, `verify_face_rig` 77, `veri
   re-export fixes it.
 * An export older than the metadata work carries no version line, no outline normal set and no material comments. It
   still shades, on fallbacks.
+* The Morphs panel's sliders are plain shape-key values: a morph marked as driven (the animated tears) is still
+  overwritten by its driver each frame.

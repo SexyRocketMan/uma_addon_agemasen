@@ -37,6 +37,10 @@ try:
     from ..operators.ModelInfo import draw as model_info_draw
 except ImportError:
     model_info_draw = None
+try:
+    from ..operators import MorphFamilies
+except ImportError:
+    MorphFamilies = None
 from ..operators.Umashader import *
 from ..operators.EarConvert import *
 from ..operators.Motion import *
@@ -437,38 +441,17 @@ def _uma_skirt_master(context):
     return None
 
 
-def _uma_mesh_of(root):
-    for child in root.children_recursive:
-        if child.type == "MESH":
-            return child
-    return None
+def _morph_label(name):
+    """The label a morph row shows: the friendly spelling where one is known, else the key's own name."""
+    for spellings, label in MORPH_LABELS:
+        if name in spellings:
+            return label
+    return name
 
 
-def _uma_meshes_of(root):
-    """Every mesh under the root that carries shape keys.
-
-    A shading run **separates the face into its own object** (operators/FaceNormals.py), and the morphs are then
-    pruned between the two: the face piece keeps the ones that move face vertices, the body keeps the rest. So
-    "the mesh" is not one object any more - the tear card, for one, stays on the body while the eye and mouth
-    morphs move to the face - and anything that lists morphs has to look at both.
-    """
-    meshes = []
-    for child in root.children_recursive:
-        if child.type != "MESH":
-            continue
-        keys = getattr(child.data, "shape_keys", None)
-        if keys is not None and len(keys.key_blocks) > 1:
-            meshes.append(child)
-    return meshes
-
-
-#: The shape keys the advanced morphs add, and how the panel labels them - new spelling first, old second.
-#:
-#: The exporter names its morphs `<feature>_<what it does>_<side>` (`Manga_Spin_L`, `Tear_Static_L`, `Cheek_Blush`,
-#: `Tear_Stream_L`). Before 2.34 they were the game's own spelling - the emoticons `@_@_L`, `✦_✦_L`, `>_<_L`, `o_o_L`,
-#: `Tear_L`/`Tear_R`, `Blush`, `TearDrop1_L` - and models exported then are still in people's projects, so both
-#: spellings are looked for everywhere a name is matched.
-DEPLOY_LABELS = (
+#: Friendly labels for the deploy keys, whose raw names carry the exporter's spelling rather than what they do. Matched
+#: against every spelling a naming scheme may have written.
+MORPH_LABELS = (
     (("Cheek_Blush", "Blush"), "Blush"),
     (("Manga_Spin_L", "@_@_L"), "@_@ left"), (("Manga_Spin_R", "@_@_R"), "@_@ right"),
     (("Manga_Star_L", "✦_✦_L"), "✦_✦ left"), (("Manga_Star_R", "✦_✦_R"), "✦_✦ right"),
@@ -477,34 +460,16 @@ DEPLOY_LABELS = (
     (("Tear_Static_L", "Tear_L"), "Static tears left"), (("Tear_Static_R", "Tear_R"), "Static tears right"),
 )
 
-#: The prefixes an *animated* tear card's deploy key is found under, new spelling first.
-TEAR_CARD_PREFIXES = ("Tear_Stream_", "Tear_Pool_", "TearDrop")
-
-
-def _matching_key(key_blocks, names):
-    """The first of `names` present in a shape-key collection, or None.
-
-    `key_blocks`, not the Key datablock: `name in shape_keys` is False for every name, so passing the wrong one
-    lists nothing and looks exactly like a model with no morphs.
-    """
-    for name in names:
-        block = key_blocks.get(name)
-        if block is not None:
-            return block
-    return None
-
-
-def _is_tear_card(name):
-    return name.startswith(TEAR_CARD_PREFIXES) and "_roll" not in name and "_Sheet" not in name and "_scr" not in name
 
 @reg_order(4)
 class MorphPanel(BasePanel, bpy.types.Panel):
-    """The advanced morphs: the deploy keys and the two clocks that drive the animated decals.
+    """The character's morphs, one family at a time, and the two clocks that drive the animated decals.
 
-    The animated parts are not shape keys - the @_@ turn and the tear sheets are texture motion in the
-    material, driven by properties on the root empty (see operators/MorphDrivers.py) - so they are shown here
-    next to the keys rather than only in the object's custom properties, which is where they used to live. The
-    eye highlights used to sit here too; they animate themselves now, inside the shader library's own graph.
+    A shaded character carries around two hundred morph keys across a handful of families, so the panel lists one
+    family at a time behind a dropdown: the family is the text before a morph's first underscore (`Brow_WaraiA_R` is a
+    Brow morph), which holds across all three naming schemes. The animated parts are not shape keys - the @_@ turn and
+    the tear sheets are texture motion in the material, driven by properties on the root empty
+    (`operators/MorphDrivers.py`) - so their clocks stay beside the keys.
     """
 
     bl_label = "Morphs"
@@ -517,7 +482,7 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         if root is None:
             layout.label(text="Select a uma to see its morphs", icon='INFO')
             return
-        mesh = _uma_mesh_of(root)
+        scene_props = getattr(context.scene, "uma_scene", None)
 
         # The rows below need the deploy keys and the two clocks, and **nothing drew the operator that
         # makes them**: `uma.build_morph_drivers` was reachable only from F3, while this panel's own error
@@ -534,54 +499,44 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             else:
                 box.label(text="%s: run Set Up Advanced Morphs" % label, icon='ERROR')
 
-
-        # the morphs are spread over every mesh under the root once a shading run has separated the face, so the
-        # rows come from all of them - the tear card, for one, stays on the body while the eye and mouth morphs
-        # move to the face piece
-        meshes = _uma_meshes_of(root)
+        _root, meshes = MorphFamilies.character(context)
         if not meshes:
-            layout.box().label(text="No shape keys on this model", icon='INFO')
+            layout.box().label(text="No morphs on this model", icon='INFO')
             return
+        families = list(MorphFamilies.groups(meshes))
+        if scene_props is None or not families:
+            layout.box().label(text="No morphs on this model", icon='INFO')
+            return
+
         box = layout.box()
-        box.label(text="Advanced morphs", icon='SHAPEKEY_DATA')
-        found = False
-        drawn = set()
-        for mesh in meshes:
-            # `key_blocks`, not the Key datablock: `"Name" in shape_keys` is false for every name, which is a
-            # silent way to list nothing at all
-            keys = mesh.data.shape_keys.key_blocks
-            for spellings, label in DEPLOY_LABELS:
-                block = _matching_key(keys, spellings)
-                if block is None or block.name in drawn:
-                    continue
-                box.prop(block, "value", text=label, toggle=True)
-                drawn.add(block.name)
-                found = True
-        # morphs whose name marks them as driven rather than hand-set are left out of the sliders - a value the
-        # user sets by hand would be overwritten by the driver on the next frame
-        tears = [(mesh, block) for mesh in meshes for block in mesh.data.shape_keys.key_blocks
-                 if _is_tear_card(block.name) and block.name not in drawn]
-        if tears:
+        box.label(text="Morphs", icon='SHAPEKEY_DATA')
+        box.prop(scene_props, "morph_family")
+        chosen = scene_props.morph_family
+        if chosen not in families and chosen != "All":
+            # the dropdown remembers a family from the previous character; fall back to All rather than drawing nothing
+            chosen = "All"
+        listed = [(family, entries) for family, entries in MorphFamilies.groups(meshes).items()
+                  if chosen == "All" or family == chosen]
+        total = 0
+        for family, entries in listed:
+            if chosen == "All":
+                box.label(text=family)
             column = box.column(align=True)
-            column.label(text="Animated tears")
-            for mesh, block in tears:
-                column.prop(block, "value", text=block.name, toggle=True)
-                drawn.add(block.name)
-            found = True
-        if not found:
-            box.label(text="No deploy morphs on this model", icon='INFO')
+            for _mesh, block in entries:
+                column.prop(block, "value", text=_morph_label(block.name), slider=True)
+                total += 1
+        if not total:
+            box.label(text="This family has no morphs", icon='INFO')
 
 def _draw_shading_switches(layout, scene_props, context=None):
     """The scene's look switches, drawn under the shader chooser rather than at the bottom of the panel.
 
-    They were the last rows of `ShadingLookPanel.draw` until 2.33.14, which put them under every value table of
-    every shader in the scene - the user: *"the toggles should also live right under the shader selector"*. They
-    are scene settings for the shading run, not per-shader values, so they stay plain rows rather than moving into
-    `UmaShaderControl`'s own block; the panel hands this function to that draw.
+    They are scene settings for the shading run, not per-shader values, so they stay plain rows rather than moving
+    into `UmaShaderControl`'s own block; the panel hands this function to that draw.
 
-    `context` is passed by that draw and defaults to `bpy.context` here, because the face-rig row below needs it to
-    ask how many controls a character has and the first version of that row used the name without it - a `NameError`
-    on every redraw, which `Tools/verify_face_rig.py`'s panel smoke test is what catches.
+    `context` is passed by that draw and defaults to `bpy.context` here, because the face-rig row below needs it to ask
+    how many controls a character has, and a row that reads the name without it raises `NameError` on every redraw -
+    which `Tools/verify_face_rig.py`'s panel smoke test catches.
     """
     context = context or bpy.context
     layout.prop(scene_props, "fix_outlines")
@@ -612,8 +567,8 @@ def _draw_shading_switches(layout, scene_props, context=None):
             box.label(text="%d control(s), %d driver(s)" % (controls, drivers))
         box.operator(FaceRigBuild.bl_idname, text="", icon='ARMATURE_DATA')
         box.operator(FaceRigRemove.bl_idname, text="", icon='TRASH')
-    # a joke row the user asked to keep, and to make one-way: Blender has no latching property, so the row
-    # itself is the latch - while it is off it is a checkbox, and once it is on there is nothing to click.
+    # a joke row that stays, and is one-way: Blender has no latching property, so the row itself is the latch - while
+    # it is off it is a checkbox, and once it is on there is nothing to click.
     if scene_props.pregnancy_toggle:
         layout.row(align=True).label(text="You have to take responibility", icon='CHECKMARK')
     else:
