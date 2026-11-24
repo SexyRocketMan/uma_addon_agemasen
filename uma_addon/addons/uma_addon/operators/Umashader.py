@@ -88,6 +88,66 @@ def _steps(title):
 WORLD_LIGHT_TAG = "world-light-1"
 
 
+def modifier_input_value(modifier, name, default=None):
+    """Read one input of a geometry nodes modifier, the other direction of `set_modifier_input`."""
+    group = getattr(modifier, "node_group", None)
+    if group is None:
+        return default
+    item = next((entry for entry in getattr(getattr(group, "interface", None), "items_tree", [])
+                 if entry.item_type == 'SOCKET' and entry.in_out == 'INPUT' and entry.name == name), None)
+    if item is None:
+        return default
+    for key in _outline_socket_candidates(modifier, name, item.identifier):
+        inputs = getattr(getattr(modifier, "properties", None), "inputs", None)
+        if inputs is None or key not in inputs.keys():
+            continue
+        entry = inputs[key]
+        try:
+            return entry["value"]
+        except (TypeError, KeyError):
+            return getattr(entry, "value", default)
+    return default
+
+
+def static_mechanisms(group):
+    """Whether this group builds the cutout and the exported set *itself*, as the library now does.
+
+    The library's `Uma Outlines` carries both mechanisms behind four interface switches, so nothing has to be injected
+    into a per-character copy: everything that varies per model is a modifier value or a mesh attribute. A library
+    older than that answers False here and the injection below still runs, which is what keeps both routes working
+    while a file catches up.
+    """
+    if group is None:
+        return False
+    for item in getattr(getattr(group, "interface", None), "items_tree", []):
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == CUTOUT_SWITCH:
+            return True
+    return False
+
+
+def set_static_switches(modifier, cut, blended, direction, width):
+    """Point the library's own switches at what this mesh carries. Returns how many sockets were set.
+
+    A mesh that never had the attribute must not be *cut* by a node that reads it: `uma_shell_slot` missing reads 0,
+    which is a real slot, and `UMA_OutlineWidth` missing reads 0, which the drop gate treats as "no shell here". So
+    the switches follow the data rather than defaulting on.
+    """
+    wanted = {"Cut Shell At Material Cutouts": cut,
+              "No Shell On Transparent Materials": blended,
+              "Use Exported Outline Normals": direction,
+              "Use Exported Width": width}
+    group = getattr(modifier, "node_group", None)
+    if group is None:
+        return 0
+    set_count = 0
+    for item in getattr(getattr(group, "interface", None), "items_tree", []):
+        if item.item_type != 'SOCKET' or item.in_out != 'INPUT' or item.name not in wanted:
+            continue
+        if set_modifier_input(modifier, item.name, item.identifier, bool(wanted[item.name])):
+            set_count += 1
+    return set_count
+
+
 def set_modifier_input(modifier, name, identifier, value):
     """Set one input of a geometry nodes modifier on Blender 4.2 through 5.2.
 
@@ -2290,6 +2350,25 @@ def bind_cutout(modifier, template, attribute_name, manifest_id, mesh_obj=None, 
     """
     if template is None or not attribute_name:
         return None
+    if static_mechanisms(template):
+        # The library builds both mechanisms itself, so nothing is injected - but the modifier still gets its own
+        # **copy**, because `contain_outline` retargets every attribute-reading node in the group it is handed and
+        # pointing that at the library's own group changes what every other character in the scene draws (a defect
+        # this repository has had once already, with the injected wiring). The copy is the whole cost now.
+        base = template.name.split(" [")[0]
+        name = "%s [cutout]" % base
+        copy = None
+        for group in bpy.data.node_groups:
+            if group.name == name and group.get(ShaderManifest.SOURCE_PROPERTY) == manifest_id:
+                copy = group
+                break
+        if copy is None:
+            copy = template.copy()
+            copy.name = name
+            copy[ShaderManifest.SOURCE_PROPERTY] = manifest_id
+        modifier.node_group = copy
+        print("%s: the library builds both mechanisms, so the group is copied and nothing is injected" % name)
+        return copy
     base = template.name.split(" [")[0]
     name = "%s [cutout]" % base
     copy = None
@@ -2385,6 +2464,12 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
               f"so the outline shell is left as the shipped group builds it")
         return None
     shell = outline_material
+    if shell is None and static_mechanisms(template):
+        # With the mechanisms in the library the group's `Set Material` is fed by the modifier's own `Outline
+        # Material` value, so *that* is the material the shell draws with - the per-character copy the containment
+        # step made. The node's default is the library's own `Uma Outline Material`, and pointing the shell's faces at
+        # a slot wearing it is what put 709 of 709 faces of the face piece on the wrong material.
+        shell = modifier_input_value(modifier, "Outline Material")
     if shell is None:
         for node in template.nodes:
             if node.type == 'SET_MATERIAL' and node.inputs["Material"].default_value is not None:
@@ -2418,6 +2503,16 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     write_shell_slots(mesh_obj, faces_of, plain_slot)
     if bind_cutout(modifier, template, SHELL_SLOT_ATTRIBUTE, manifest["id"], mesh_obj, width_attribute) is None:
         return None
+    # With the mechanisms in the library the modifier points at it, and what this model carries is said by the four
+    # switches. The width is asked of the *model* rather than the mesh's attribute list: `contain_outline` writes that
+    # attribute after this runs, so reading the attribute list here answers "no width" and the shell comes out wider
+    # than it should (measured: 8,536 shell vertices against 6,827).
+    width_ready = exported_outline_width(mesh_obj)[0] is not None if width_attribute else False
+    switched = set_static_switches(modifier,
+                                   cut=bool(specs),
+                                   blended=bool(excluded),
+                                   direction=not absent,
+                                   width=bool(width_attribute) and width_ready)
     spent = {}
     for image, channel, threshold, where in specs.values():
         spent[(image.name, channel, threshold)] = spent.get((image.name, channel, threshold), 0) + 1

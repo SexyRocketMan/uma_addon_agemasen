@@ -1,10 +1,11 @@
 # Setting up the outlines without the add-on
 
 The outline is one geometry-nodes group and one material. This is how to wire them by hand, on any `.pmx` you have
-already imported and shaded - no add-on, no scripting. It assumes the **build of the library that carries the mechanism
-itself** (`Tools/build_static_outline_group.py --write` in the exporter checkout); the 2.40.0 archive ships the same
-arithmetic injected per character instead, so there the group's switches are absent and this page's last section does
-not apply.
+already imported and shaded - no add-on, no scripting.
+
+The library `Uma Outlines` carries both mechanisms itself, behind four switches, so a file shaded by the add-on and a
+file wired by hand run the same nodes; the add-on's contribution is the data (the attributes, the material slots and
+the switch values), not the graph. `docs/STATIC_OUTLINE_GROUP.md` in the exporter checkout has the measurements.
 
 ## What you need
 
