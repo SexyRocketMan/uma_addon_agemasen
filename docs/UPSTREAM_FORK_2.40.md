@@ -142,10 +142,32 @@ history with this repository, so a three-way merge would present as whole-file r
    every socket the manifest names is reachable. This is the pattern that retires the defect class in
    `REGRESSIONS.md`; it wants the two rules above written into it, not just copied.
 
-**What not to port blind.** The easter-egg frames and text datablocks: `add_easter_egg` is called from inside
-`addfaceselector`, so taking the selector takes the signature into every user's material. That is a decision for
-the owner, not a merge side effect. And the four `.py` files all carry their line's other history, so each port
-is a re-implementation against this repository's structure, not a copy.
+**What not to port blind.** The four `.py` files all carry their line's other history, so each port is a
+re-implementation against this repository's structure, not a copy. And the easter egg has been stripped from the
+baseline this plan works from - see below - so taking `addfaceselector` no longer takes it along.
+
+## The stripped baseline
+
+Their 2.40.2 writes a signature into every material it gives a face selector: two `NodeFrame`s and two text
+datablocks per material, one Korean and one English line, placed 900 units left of the selector. Measured on
+`1002_Silence Suzuka.pmx`, that is **10 frames across 5 materials** plus `UMA_NOISER_EGG_KO` / `_EN` in the
+file's text list. Nothing in it executes; it is a marker that travels inside other people's models, which is
+why it is a decision rather than a merge detail.
+
+| | |
+|---|---|
+| file | `BuildDev/uma_addon-2.40.2-stripped-upstream.zip` in the viewer checkout (git-ignored), 6.77 MB |
+| sha256 | `A495312B41EBE41B0F4803461432F077DBE44380C7D1834DD3DD5E9C184C5463` |
+| what was removed | `MINI_EASTER_EGG_LINES`, `def add_easter_egg(...)`, and the one call from inside `addfaceselector`. Three edits, nothing else in the file changed |
+| builds and runs | `fixmini` on the same mini logs **the same five lines** as theirs, to the same numbers: 50 face0 vertices by UV, 1 eye material split, selector in 5 materials, the sealed face outline, 5 objects outlined at width 0.00461 |
+| the difference | **0 egg frames and 0 egg text datablocks**, against 10 and 2 |
+
+It **reports 2.40.2**, because it is their code with three blocks deleted - so it is a local baseline for
+porting and comparing, never something to hand out. This repository's next build is 2.41.0.
+
+If a signature of our own is wanted later, `addfaceselector` is where theirs hooked in: it runs after the
+selector group is appended and wired, once per material, and its anchor node is the selector. That is a hook
+point, not an endorsement of writing into users' materials.
 
 ## Reproducing this comparison
 
