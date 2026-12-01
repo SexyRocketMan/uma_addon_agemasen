@@ -133,15 +133,22 @@ history with this repository, so a three-way merge would present as whole-file r
 2. **The weld before the shell.** Same defect, same place. A `Merge by Distance` ahead of the hull is a two-node
    change; A/B it the same way, and re-check the Blender 5.3 Edit Mode note (`docs/BLENDER_53_OUTLINE_EDITMODE_CRASH.md`)
    since it depends on the group's instance shape.
-3. **The chibi feature set** — `spliteyes`, the Solidify outline with its weld, the sealed face outline and the
-   face selector — as one topic, **around** this repository's deletion planner rather than instead of it. Their
-   operator structure (select-all → `separate_by_materials` → steps) also drops this repository's refusal on a
-   model with no `_face0`; that guard stays. `Tools/verify_mini_uma.py` gains their steps as checks, and the
-   expected numbers are in `their log`: 50 ring vertices removed by UV, one eye material split, five materials
-   given the selector, one sealed face outline, five objects outlined.
-4. **The socket-drawn panel** for the outline group's own switches, replacing hand-wired rows, with a gate that
-   every socket the manifest names is reachable. This is the pattern that retires the defect class in
+3. ~~**The chibi feature set** — `spliteyes`, the Solidify outline with its weld, the sealed face outline and the
+   face selector — as one topic, **around** this repository's deletion planner rather than instead of it.~~
+   **Done in 2.41.0.** Their operator structure's missing refusal on a model with no `_face0` was kept, the
+   selector's library ships with the add-on now that it is confirmed as this repository's own work, and
+   `Tools/verify_mini_uma.py` grew four checks for the new steps and runs them over 12 minis: 98 checks, 0 failures.
+4. **The socket-drawn panel**: the *pattern* is in, for the face selector - two panels that list the group's own
+   unlinked sockets and `poll` on the group being present. Moving **the outline group's switches** onto it was
+   deliberately not done: a socket name is a schema, and the rebuild from `Uma Outlines` to `Uma Outline v2`
+   renamed sockets, so a user's switch would have been reset by our own release. Configuration that has to survive
+   a rebuild stays on the modifier. This is the pattern that retires the defect class in
    `REGRESSIONS.md`; it wants the two rules above written into it, not just copied.
+
+**Still unported from that line**: the chibi rig path - `MMRRigChibi` and the nine `chibi_*` helpers that fit a
+metarig to chibi proportions, retry rigify when it refuses a chain connection, align finger rolls, drop the middle
+and pinky controls, hide the eye controls and raise the head control above the neck. It wants its own topic and
+its own gates.
 
 **What not to port blind.** The four `.py` files all carry their line's other history, so each port is a
 re-implementation against this repository's structure, not a copy. And the easter egg has been stripped from the

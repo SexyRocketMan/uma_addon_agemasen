@@ -80,10 +80,20 @@ Running `Fix mini` on a model that has already been through it is refused with a
 than splitting each eye half again: the parts are separate objects by then, so the names the operator looks
 for are gone from the selection while the model still carries the shell.
 
-These four steps are verified by a run, not by a gate: the log on `1002_Silence Suzuka` matches the fork they
-came from line for line (50 ring vertices by UV, 1 eye object split, the selector in 5 materials, 1 sealed face
-outline, 5 objects outlined at 0.00461), and the selector's node values were read back out of the saved file.
-`Tools/verify_mini_uma.py` still covers the deletion only, and the checks for these steps are owed.
+## The gate
+
+`Tools/verify_mini_uma.py` in the viewer repository asks five questions per model, and the last one asks four
+things about the steps above:
+
+1. the eye split left two objects, one named `_L` and one `_R`, and no material is worn by both;
+2. every material that was given a selector says what it is - `1` eye, `2` mouth, `3` brows - exactly once;
+3. every part that should carry the outline does, with the weld immediately in front of it, and the eyes, brows
+   and blush carry none; the sealed face copy's stack is `Armature -> Mini Outline -> Mini Outline Shell Only`;
+4. a second `Fix mini` over the result is refused rather than attempted.
+
+Measured over 12 mini exports plus one full-size model: **98 checks, 98 pass, 0 fail**, with each of the four
+above run once per mini. `--selftest` feeds every judgement a case it has to reject, so a gate that stopped
+noticing one of them goes red without a model.
 
 ## What broke: the rings were found by vertex index
 
