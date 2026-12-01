@@ -988,14 +988,21 @@ def _add_driver(tree, path, index, expression, targets):
     curves = added if isinstance(added, list) else [added]
     for curve in curves:
         driver = curve.driver
-        driver.type = 'SCRIPTED'
+        if expression is None and len(targets) == 1:
+            # A copy: `AVERAGE` of one variable **is** that variable, so there is no expression to evaluate. This is
+            # the cheapest driver Blender has, and it is why the control no longer costs a Python call per setting per
+            # copy per frame - the old `local if local >= 0 else glob` was a scripted expression over two properties.
+            driver.type = 'AVERAGE'
+        else:
+            driver.type = 'SCRIPTED'
         for name, id_object, data_path in targets:
             variable = driver.variables.new()
             variable.name = name
             variable.type = 'SINGLE_PROP'
             variable.targets[0].id = id_object
             variable.targets[0].data_path = data_path
-        driver.expression = expression
+        if expression is not None:
+            driver.expression = expression
     return curves
 
 
@@ -1131,8 +1138,10 @@ def hook(context, roots=None, materials=None):
             use_table(context, manifest=manifest)          # this copy's own table, and nothing else's
             host = hosts.get(TABLE_ID)
             if host is None:
-                entry["missing"].append("%s / every setting (no host)" % material.name)
-                continue
+                # No host is no longer a reason to skip the slot: the values are the character's own, and a character
+                # with none of them takes the shader's defaults. The note stays, because a shader whose library names
+                # a host it has not got is still worth saying.
+                entry["missing"].append("%s / every setting (no host to seed from)" % material.name)
             if (root.name, TABLE_ID) not in seeded:
                 seeded.add((root.name, TABLE_ID))
                 written = seed_from_host(context, root, host)
@@ -1159,9 +1168,10 @@ def hook(context, roots=None, materials=None):
                         entry["missing"].append("%s / %s (%s)"
                                                 % (material.name, setting_label(setting), TABLE_ID))
                     continue
-                expression = "local if local >= 0 else glob"
                 for path, _socket in targets:
-                    variables = [("local", root, '["%s"]' % key), ("glob", host, '["%s"]' % key)]
+                    # The character's own value, and nothing else: there is no file-wide fallback to invalidate, so
+                    # editing one character's row re-evaluates that character's copies and not the whole file's.
+                    variables = [("local", root, '["%s"]' % key)]
                     if setting["kind"] == "colour":
                         # **one decision for all four channels**, not one per channel. The sentinel is written
                         # into every component, so a colour edited half-way through a picker used to resolve
@@ -1170,18 +1180,13 @@ def hook(context, roots=None, materials=None):
                         # value slider of the picker appearing dead because the channels it had not touched kept
                         # inheriting). `flag` is channel 0, so the whole colour follows the override as soon as
                         # the property stops being the sentinel, and the global otherwise.
-                        flag = [("flag", root, '["%s"][0]' % key), ("local", root, '["%s"]' % key),
-                                ("glob", host, '["%s"]' % key)]
                         for component in range(4):
-                            per_component = [
-                                (name, id_object, data_path if name == "flag" else '%s[%d]' % (data_path, component))
-                                for name, id_object, data_path in flag]
-                            curves = _add_driver(tree, path, component, "local if flag >= 0 else glob",
-                                                 per_component)
+                            per_component = [("local", root, '["%s"][%d]' % (key, component))]
+                            curves = _add_driver(tree, path, component, None, per_component)
                             entry["drivers"] += len(curves)
                             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
                     else:
-                        curves = _add_driver(tree, path, -1, expression, variables)
+                        curves = _add_driver(tree, path, -1, None, variables)
                         entry["drivers"] += len(curves)
                         report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
             # which shader made the settings on this host, so the panel can say when they belong to another one
@@ -1592,6 +1597,103 @@ class ShaderControlOverrideAll(Operator):
             self.report({'INFO'}, "%s follows the global everywhere again (%d override(s) removed)"
                         % (root.name, changed))
         return {'FINISHED'}
+
+
+
+def characters_on_shader(context, manifest_id, exclude=None):
+    """`[root]` for the characters whose copies were made from `manifest_id`, minus `exclude`."""
+    found = []
+    for root, _objects, copies in all_characters(context):
+        if root is exclude:
+            continue
+        for material in copies:
+            manifest = shader_of(material, context)
+            if (manifest or {}).get("id") == manifest_id:
+                found.append(root)
+                break
+    return found
+
+
+def copy_setting_values(source_root, targets):
+    """Write every setting `source_root` holds onto each root in `targets`. Returns `(root_count, value_count)`."""
+    written = 0
+    for target in targets or []:
+        for key in KEYS:
+            setting = SETTING_BY_KEY[key]
+            value = read_value(source_root, key, setting)
+            if value is None:
+                continue
+            try:
+                write_value(target, key, value)
+                written += 1
+            except (TypeError, AttributeError):
+                continue
+    return len(targets or []), written
+
+
+def _copy_targets(context, scope):
+    """`(source root, [target roots], manifest id)` for one of the two copy scopes, or `(root, None, id)`."""
+    root, _objects = character_objects(context)
+    if root is None:
+        return None, None, None
+    catalogs = all_characters(context)
+    source_id = None
+    for candidate, _meshes, copies in catalogs:
+        if candidate is not root:
+            continue
+        for material in copies:
+            manifest = shader_of(material, context)
+            if manifest is not None:
+                source_id = manifest.get("id")
+                break
+    if scope == 'all':
+        return root, characters_on_shader(context, source_id, exclude=root), source_id
+    selected = {root_object(obj) for obj in context.selected_objects if obj is not None}
+    selected.discard(root)
+    selected.discard(None)
+    targets = [candidate for candidate, _meshes, _copies in catalogs
+               if candidate in selected and candidate is not root]
+    return root, targets, source_id
+
+
+def _run_copy(operator, context, scope):
+    """The body both copy buttons share: this character's values onto the other characters on its shader."""
+    root, targets, manifest_id = _copy_targets(context, scope)
+    if root is None:
+        operator.report({'ERROR'}, "Select a uma first (her root empty, mesh or armature)")
+        return {'CANCELLED'}
+    if not targets:
+        operator.report({'WARNING'}, "No other uma on this shader was found to copy the values to"
+                        if scope == 'all' else "No other uma on this shader is selected")
+        return {'CANCELLED'}
+    characters, values = copy_setting_values(root, targets)
+    _settle(context, root, *targets)
+    print("[uma_addon] %s: %d value(s) copied from %r to %d character(s) on %s: %s"
+          % (TAG, values, root.name, characters, manifest_id,
+             ", ".join(sorted(target.name for target in targets))))
+    operator.report({'INFO'}, "Copied %d value(s) to %d uma(s)" % (values, characters))
+    return {'FINISHED'}
+
+
+class UmaShaderCopyToAll(bpy.types.Operator):
+    """Give every other character wearing this shader the values this one has."""
+
+    bl_idname = "uma.shader_copy_to_all"
+    bl_label = "Copy settings to all umas on this shader"
+
+    def execute(self, context):
+        return _run_copy(self, context, 'all')
+
+
+class UmaShaderCopyToSelected(bpy.types.Operator):
+    """Give the selected characters that wear this shader the values this one has."""
+
+    bl_idname = "uma.shader_copy_to_selected"
+    bl_label = "Copy settings to selected umas"
+
+    def execute(self, context):
+        return _run_copy(self, context, 'selected')
+
 
 
 class ShaderControlResetRow(Operator):
