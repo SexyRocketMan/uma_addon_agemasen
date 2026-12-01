@@ -621,6 +621,64 @@ def ensure_properties(obj, keys=None, seed=None, inherit=False):
     return created
 
 
+#: (object, keys) pairs whose properties a refused draw asked for and a timer is about to create.
+_DEFERRED = set()
+
+
+def ensure_properties_from_draw(obj, keys=None, inherit=False):
+    """`ensure_properties`, from a panel's draw - where Blender 5.3 refuses to write.
+
+    A draw context may not create ID properties ("Writing to ID classes in this context is not allowed"), and this
+    used to be called on every redraw to repair a host whose settings were missing. On a file that ran Shading the
+    repair had already happened, so nothing was written and nothing raised; on a file where only Outlines had run the
+    keys were still missing, so every redraw raised and the panel stopped drawing below that line.
+
+    So the write is attempted and, when the context refuses it, **retried from a timer**, which is not a draw. The
+    frame that was refused draws the rows it can (`_draw_global_row` skips a key that is not there yet), and the next
+    one has them.
+    """
+    try:
+        return ensure_properties(obj, keys, inherit=inherit)
+    except (AttributeError, RuntimeError):
+        if obj is not None:
+            marker = (obj.as_pointer(), tuple(keys or KEYS), inherit)
+            if marker not in _DEFERRED:
+                _DEFERRED.add(marker)
+
+                def seed():
+                    _DEFERRED.discard(marker)
+                    try:
+                        ensure_properties(obj, keys, inherit=inherit)
+                    except (AttributeError, RuntimeError, ReferenceError):
+                        pass
+                    return None
+
+                bpy.app.timers.register(seed, first_interval=0.0)
+        return []
+
+
+def seed_for_operators(context):
+    """Create the hosts' settings from an operator, so the panel never has to create them from a draw.
+
+    Blender 5.3 refuses a write to an Object's ID properties from a draw callback, and the panel used to repair a host
+    whose settings were missing on every redraw - which raised on a file where only `Outlines` had run (the sentence
+    "Writing to ID classes in this context is not allowed" repeated per redraw, and every row below it lost). The
+    operators call this instead, and the panel's draw keeps a deferred fallback for files that predate it.
+
+    Returns `[(host name, number of settings created)]`.
+    """
+    seeded = []
+    for manifest in shaders_in_use(context).values():
+        use_table(context, manifest=manifest)
+        host = shader_host(context, manifest)
+        if host is None:
+            continue
+        created = ensure_properties(host, KEYS)
+        if created:
+            seeded.append((host.name, len(created)))
+    return seeded
+
+
 def describe_property(obj, key):
     """The description this property already carries, or None when it has none (or the API is absent)."""
     try:
@@ -1620,6 +1678,10 @@ def _differs(value, reference, setting):
 def _draw_global_row(layout, host, key, shader_id=""):
     """One global row: the setting's own name, its value, and a reset once it is no longer the shader's default."""
     setting = SETTING_BY_KEY[key]
+    if key not in host.keys():
+        # the deferred seeding has not run yet: skip the row rather than ask Blender to draw a property that is not
+        # there (a missing ID property is not a value, it is a TypeError from `prop`)
+        return
     row = layout.row(align=True)
     row.prop(host, '["%s"]' % key, text=setting_label(setting), slider=setting["kind"] == "number")
     if _differs(read_value(host, key, setting), setting["default"], setting):
@@ -1845,8 +1907,8 @@ def draw_shading_control(layout, context, switches=None):
         if host is None:
             box.label(text="No sun empty for %s in this scene" % TABLE_ID, icon='ERROR')
             return
-        ensure_properties(host, KEYS)
-        ensure_properties(character, KEYS, inherit=True)
+        ensure_properties_from_draw(host, KEYS)
+        ensure_properties_from_draw(character, KEYS, inherit=True)
         _draw_local_block(box, character, host, scene_props, manifest)
         return
 
@@ -1860,7 +1922,7 @@ def draw_shading_control(layout, context, switches=None):
         _draw_host_note(box, host, manifest)
         if host is None or not SETTINGS:
             continue
-        ensure_properties(host, KEYS)
+        ensure_properties_from_draw(host, KEYS)
         _draw_global_block(box, host, scene_props, manifest)
         drawn += 1
 
