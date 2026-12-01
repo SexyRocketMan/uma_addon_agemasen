@@ -1,7 +1,7 @@
-"""What version made the model, and whether it carries the outline normal set.
+"""What version made the model, whether it carries the outline normal set, and whether it is a mini.
 
-Two rows, both cheap enough for a panel redraw: the version line an export writes into its own model info, and whether
-the outline normal layer is present.
+The panel rows here are cheap enough for a redraw, and `is_mini_model` is what the operators route on: a mini's export
+carries neither the maps the shader is built from nor the geometry group a full-size model's outline comes from.
 """
 import re
 
@@ -14,6 +14,19 @@ _METADATA_LINE = re.compile(r"metadata format:\s*(\d+)", re.IGNORECASE)
 _MORPH_NAMES_LINE = re.compile(r"morph_names\s*=\s*([a-z_]+)", re.IGNORECASE)
 #: The exporter's morph naming schemes, as its own tokens and as a name a user recognises.
 MORPH_NAMES = {"tagged": "tagged (0)", "short_english": "short english (1)", "unified": "unified (2)"}
+
+#: The bone a mini rig drops. A full-size export carries it; `Waist` and `Hip` are on both, so the absence of this one
+#: name is the rig signal.
+MINI_ABSENT_BONE = "Spine"
+
+#: The material-name substrings a mini export carries and a full-size one does not: the `mchr` family rather than `chr`,
+#: and a `face0` material rather than `face`. Matched case-insensitively.
+MINI_MATERIAL_MARKERS = ("mchr", "face0")
+
+#: How the three signals are named in the log line, in the order `mini_signals` reports them.
+MINI_SIGNALS = ("no %s bone" % MINI_ABSENT_BONE,
+                "%s material" % MINI_MATERIAL_MARKERS[0],
+                "%s material" % MINI_MATERIAL_MARKERS[1])
 
 
 def model_object(context=None):
@@ -57,6 +70,98 @@ def export_version(root):
     return (version.group(1) if version else None,
             metadata.group(1) if metadata else None,
             morphs.group(1).lower() if morphs else None)
+
+
+def model_meshes(obj):
+    """Every mesh of `obj`'s model: the pieces sharing its root empty, or `obj` alone when it has no root.
+
+    Read from the root rather than from the selection, because `Fix mini` separates a model into one object per
+    material and a selection is whatever happened to be picked when the operator ran.
+    """
+    if obj is None or obj.type != 'MESH':
+        return []
+    root = model_root(obj)
+    if root is None:
+        return [obj]
+    return [other for other in bpy.context.scene.objects
+            if other.type == 'MESH' and model_root(other) is root]
+
+
+def model_armature(meshes):
+    """The armature the model's meshes deform to, or None when the model carries none."""
+    meshes = list(meshes or [])
+    for mesh in meshes:
+        for modifier in mesh.modifiers:
+            if modifier.type == 'ARMATURE' and modifier.object is not None:
+                return modifier.object
+    root = model_root(meshes[0]) if meshes else None
+    if root is not None:
+        for child in root.children_recursive:
+            if child.type == 'ARMATURE':
+                return child
+    return None
+
+
+def model_materials(meshes):
+    """Every material a model's meshes wear, in slot order, without repeats."""
+    found = []
+    for mesh in meshes or []:
+        for slot in mesh.material_slots:
+            material = slot.material
+            if material is not None and material not in found:
+                found.append(material)
+    return found
+
+
+def mini_signals(meshes=None, armature=None):
+    """Which of the three mini signals a model trips, as the tokens `MINI_SIGNALS` names.
+
+    A mini trips all three and a full-size model none. They are three because any one alone is wrong somewhere: a rig
+    with no armature at all has no `Spine` bone either, and `chr` - the full-size family - is a substring of `mchr`.
+    """
+    meshes = list(meshes or [])
+    if armature is None:
+        armature = model_armature(meshes)
+    fired = []
+    if armature is not None and MINI_ABSENT_BONE not in {bone.name for bone in armature.data.bones}:
+        fired.append(MINI_SIGNALS[0])
+    names = [material.name.lower() for material in model_materials(meshes)]
+    for marker, token in zip(MINI_MATERIAL_MARKERS, MINI_SIGNALS[1:]):
+        if any(marker in name for name in names):
+            fired.append(token)
+    return fired
+
+
+def is_mini_model(context=None):
+    """True when the selected model trips every mini signal - the three together, never two of them."""
+    context = context or bpy.context
+    meshes = model_meshes(model_object(context))
+    return bool(meshes) and len(mini_signals(meshes)) == len(MINI_SIGNALS)
+
+
+def describe_mini(context=None):
+    """One line for the console: the verdict, and which of the three signals said so.
+
+    A model that trips one or two is named as such rather than quietly reported as full-size, because that is a signal
+    that has moved under the detection and not a model the routing has no opinion about.
+    """
+    context = context or bpy.context
+    obj = model_object(context)
+    meshes = model_meshes(obj)
+    if not meshes:
+        return "no mesh selected, so nothing to detect"
+    armature = model_armature(meshes)
+    fired = mini_signals(meshes, armature)
+    where = obj.name if obj is not None else "the model"
+    rig = "%d bone(s)" % len(armature.data.bones) if armature is not None else "no armature"
+    if len(fired) == len(MINI_SIGNALS):
+        return "%s is a mini (%s; %s, %d material(s))" % (where, ", ".join(fired), rig,
+                                                          len(model_materials(meshes)))
+    if fired:
+        missing = [token for token in MINI_SIGNALS if token not in fired]
+        return ("%s trips %d of %d mini signals (%s) and not %s - it is treated as full-size"
+                % (where, len(fired), len(MINI_SIGNALS), ", ".join(fired), ", ".join(missing)))
+    return "%s is full-size (none of %d mini signals; %s)" % (where, len(MINI_SIGNALS), rig)
 
 
 def facts(context=None):

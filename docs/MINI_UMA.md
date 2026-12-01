@@ -80,6 +80,28 @@ Running `Fix mini` on a model that has already been through it is refused with a
 than splitting each eye half again: the parts are separate objects by then, so the names the operator looks
 for are gone from the selection while the model still carries the shell.
 
+## What identifies a mini
+
+`ModelInfo.is_mini_model` decides what a model *is*, from three signals that have to **all** fire:
+
+| signal | mini | full-size |
+|---|---|---|
+| the armature has no `Spine` bone | absent | present (`Waist`, `Hip` and the rest are on both) |
+| a material name contains `mchr` | `mtl_mchr0001_00_face0` | `mtl_chr1001_00_face` |
+| a material name contains `face0` | `mtl_mchr0001_00_face0` | the face material is `_face` |
+
+Measured with `Tools/verify_mini_detection.py`: **3 of 3 on 10 mini exports, 0 of 3 on 3 full-size models**, and both
+answers survive `separate_by_materials`. Bone count and height are printed by that gate as context and are deliberately
+**not** signals - minis measure 150-178 bones and 1.12-1.24 tall against 389-455 and 1.57-1.63 - because they are
+properties of the exporter's scale rather than of the model.
+
+Three rather than one because each alone is wrong somewhere: a mesh with no armature has no `Spine` bone either, and
+the gate's synthetic check wears both material markers with no rig and must read 2 of 3. `chr` - the full-size family -
+is a substring of `mchr`, so the markers are matched as written.
+
+`describe_mini` prints the verdict and the signals that fired, and names a model that trips one or two as such rather
+than reporting it as full-size: that is a signal that has moved, and the log line is what a report of it arrives with.
+
 ## The gate
 
 `Tools/verify_mini_uma.py` in the viewer repository asks five questions per model, and the last one asks four
