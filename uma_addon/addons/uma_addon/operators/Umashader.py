@@ -148,6 +148,19 @@ def set_static_switches(modifier, cut, blended, direction, width):
     return set_count
 
 
+def group_has_input(group, name):
+    """Whether a node group offers an input socket with this name.
+
+    The two shipped shells differ in what they expose - the rebuilt `Uma Outline v2` has no `Camera` and no
+    `Depth Offset`, because both only ever fed a view-ray term the project sets to zero - so a step whose socket the
+    group does not offer is a step with nothing to do, not a failure to report.
+    """
+    for item in getattr(getattr(group, "interface", None), "items_tree", []):
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == name:
+            return True
+    return False
+
+
 def set_modifier_input(modifier, name, identifier, value):
     """Set one input of a geometry nodes modifier on Blender 4.2 through 5.2.
 
@@ -1045,6 +1058,8 @@ def contain_outline(operator, modifier, mesh_obj, blend_file, manifest, masters=
     # 1. the camera the right_offset term measures from
     camera = bpy.context.scene.camera
     spec = inputs.get("camera") or {}
+    if spec and group is not None and not group_has_input(group, spec.get("name", "")):
+        spec = {}                                  # this shell has no camera term to point anywhere
     if camera is not None:
         if spec and set_modifier_input(modifier, spec["name"], spec["identifier"], camera):
             print(f"[uma_addon] outline camera set to {camera.name!r}: without it the outline offsets away "
@@ -1883,6 +1898,8 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
 
     # the depth offset the manifests carry (0.0), written per modifier so every model gets it
     depth = (outline.get("inputs") or {}).get("depth_offset") or {}
+    if depth and geom_mod.node_group is not None and not group_has_input(geom_mod.node_group, depth["name"]):
+        depth = {}
     if depth:
         set_modifier_input(geom_mod, depth["name"], depth["identifier"], depth["value"])
 
