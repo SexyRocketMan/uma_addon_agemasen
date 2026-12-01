@@ -306,6 +306,10 @@ def shader_of(material, context=None):
     return MANIFEST
 
 
+#: Shader ids already told about a library with no host of its own, so it is said once.
+_REPORTED_MISSING_HOSTS = set()
+
+
 def shader_host(context, manifest):
     """The empty one shader's *global* values live on: the sun inside that shader's own library collection.
 
@@ -315,7 +319,21 @@ def shader_host(context, manifest):
     setting, which is impossible when everything is driven from the selected shader's sun.
     """
     host = _find_sun(library_collection(context, (manifest or {}).get("id")))
-    return host if host is not None else _find_sun()
+    if host is not None:
+        return host
+    # Borrowing another shader's host is not a fallback worth having in silence: the values then live on an object
+    # that belongs to a different library, they are edited by whichever panel is looking at that sun, and a file that
+    # has not got the other library at all resolves every setting to its default. Said once per shader.
+    name = (manifest or {}).get("id") or "?"
+    if name not in _REPORTED_MISSING_HOSTS:
+        _REPORTED_MISSING_HOSTS.add(name)
+        named = (manifest or {}).get("sun") or SUN_NAME
+        borrowed = _find_sun()
+        print("[uma_addon] %s names no %r in its own library, so its global values have no home of their own%s"
+              % (name, named,
+                 "; the scene's %r is standing in" % borrowed.name if borrowed is not None
+                 else "; every setting of it resolves to its manifest default"))
+    return _find_sun()
 
 
 def shaders_in_use(context, materials=None):
@@ -981,6 +999,38 @@ def _add_driver(tree, path, index, expression, targets):
     return curves
 
 
+
+def seed_from_host(context, root, host, settings=None):
+    """Write the values `host` yields onto `root`, where the root is still inheriting them.
+
+    The drivers read `root["key"]` and fall back to the host when the property is the inherit sentinel, which makes a
+    character's appearance depend on a datablock in *another* library: appended into a file that has not got that
+    library, every value falls back to the manifest default and the character quietly changes. So the run stamps what
+    it resolved onto the root. The host stays the file-wide seed - a row put back to inherit follows it again - and an
+    override the user set is left alone.
+
+    Returns how many properties were written.
+    """
+    written = 0
+    for setting in settings if settings is not None else SETTINGS:
+        key = setting["key"]
+        current = read_value(root, key, setting)
+        if current is not None and not is_inheriting(current, setting):
+            continue                                # the user's own value, not ours to overwrite
+        value = read_value(host, key, setting) if host is not None else None
+        if value is None:
+            value = setting["default"]
+        try:
+            if setting["kind"] == "colour":
+                root[key] = tuple(value) if isinstance(value, (list, tuple)) else (float(value),) * 4
+            else:
+                root[key] = float(value)
+            written += 1
+        except (TypeError, AttributeError):
+            continue
+    return written
+
+
 def hook(context, roots=None, materials=None):
     """Put the drivers on every copy of every character, resolving override -> global.
 
@@ -1073,6 +1123,7 @@ def hook(context, roots=None, materials=None):
                                    "overrides" % (name, ", ".join(sorted(set(owners)))))
 
     offered_by_role = {}
+    seeded = set()
     for root, _objects, copies in characters:
         entry = {"root": root.name, "materials": len(copies), "drivers": 0, "missing": [], "shaders": []}
         for material in copies:
@@ -1082,6 +1133,11 @@ def hook(context, roots=None, materials=None):
             if host is None:
                 entry["missing"].append("%s / every setting (no host)" % material.name)
                 continue
+            if (root.name, TABLE_ID) not in seeded:
+                seeded.add((root.name, TABLE_ID))
+                written = seed_from_host(context, root, host)
+                if written:
+                    entry["seeded"] = entry.get("seeded", 0) + written
             if TABLE_ID not in entry["shaders"]:
                 entry["shaders"].append(TABLE_ID)
             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0)
