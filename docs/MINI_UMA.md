@@ -34,9 +34,47 @@ second, untextured eye. That is what "Fix mini" removes.
    result is welded at `0.0001`, its normals made outward and smoothed.
 4. `fixuv` — the mouth material's UVs are moved into the face atlas (`v += 0.885`, `u = (u - 0.804) * 1.8`), so the
    mouth samples the skin disc instead of the mouth map.
-5. `separate_by_materials()` again, everything selected.
+5. `separate_by_materials()` again, everything selected — the model is per-material objects again, which is
+   what the three steps below need.
+6. `spliteyes` — each `_eye` object is cut at its own mid-`x` into `_L` and `_R`, the right half's materials
+   copied so the two sides can be painted apart. An object already ending `_L` / `_R` is skipped.
+7. `sealfaceoutline` — a joined, welded copy of `_face0` + `_mouth` carrying only the shell material, with
+   `Armature -> Solidify -> Mask` live so the line follows the pose and its thickness can be dialled to 0.
+8. `addoutline` — a `Solidify` shell on every remaining part, each with a `Weld` in front of it.
 
-Step 3 is where this operator broke.
+Steps 7 and 8 replace the honest bug in step 3 below.
+
+## The chibi outline
+
+A mini gets a **`Solidify` shell of its own**, not the shader library's geometry group: its parts are small,
+the shell has to be editable per part, and a mini export carries no `UMA_OutlineWidth` for the group to read.
+
+| | |
+|---|---|
+| modifier | `Mini Outline`, `material_offset` = the part's own slot count, flipped normals, no rim |
+| material | `Mini Outline Material` — flat emission of `(0.159, 0.0513, 0.0262)`, backface culled. Deliberately unlit: a lit shell on a chibi reads as a dark band rather than a line |
+| width | `0.004 × the model's height`, reported per run (0.00461 on `1002_Silence Suzuka`) |
+| thickness | `0.0025 m ÷ the object's own scale`, so every part gets the same line |
+| no shell on | `_eye`, `_mayu`, `_cheek`, `_normals_static` — flat cards over the face, where a shell draws a line *inside* the face |
+| the weld | `Mini Outline Weld` in front of every shell: a pmx stores one vertex per (position, normal, uv), so a hair tip is several vertices at one point and `Solidify` pushes each along its own normal — the line forks into one prong per vertex. Welded first, the tip is one vertex with one normal and closes into a point |
+
+The face is the exception: a `Solidify` on the face disc draws its line inside the face, so `sealfaceoutline`
+makes a welded duplicate of the face and mouth, gives it the shell material, and masks it down to the shell
+(`Mini Outline Shell Only`, driven by the vertex group `Solidify` writes). Measured on `1002_Silence Suzuka`:
+**5 objects outlined**, one of them the sealed face copy, at width 0.00461.
+
+**The face selector is not ported.** It is the 37-node `MiniUma Face Selector` group from
+`Uma_Utils.blend`, a third party's library, and `THIRD_PARTY.md` names neither the file nor its licence.
+`UPSTREAM_FORK_2.40.md` records what it does and what blocks it.
+
+Running `Fix mini` on a model that has already been through it is refused with a message saying so, rather
+than splitting each eye half again: the parts are separate objects by then, so the names the operator looks
+for are gone from the selection while the model still carries the shell.
+
+These three steps are verified by a run, not by a gate: the log on `1002_Silence Suzuka` matches the fork
+they came from line for line (50 ring vertices by UV, 1 eye object split, 1 sealed face outline, 5 objects
+outlined at 0.00461). `Tools/verify_mini_uma.py` still covers the deletion only, and the checks for these
+steps are owed.
 
 ## What broke: the rings were found by vertex index
 

@@ -874,6 +874,113 @@ FIXMINI_MOUTH_RESIDUE_SHARE = 0.5
 #: model without one loses only the blush step, which says so on its own.
 FIXMINI_PARTS = ("_mouth", "_eye", "_face0")
 
+#: The chibi outline is a `Solidify` shell of its own rather than the shader library's geometry group: a mini's parts
+#: are small, the shell has to be per-part editable, and the width follows the model's height instead of the game's
+#: per-vertex attribute, which a mini export does not carry. The thickness is in metres and divided by each object's
+#: own scale, so every part gets a line of the same width.
+FIXMINI_OUTLINE_MODIFIER = "Mini Outline"
+FIXMINI_OUTLINE_MATERIAL = "Mini Outline Material"
+FIXMINI_OUTLINE_WIDTH = 0.004
+FIXMINI_OUTLINE_THICKNESS = 0.0025
+FIXMINI_OUTLINE_CLAMP = 1.0
+FIXMINI_OUTLINE_COLOR = (0.159, 0.0513, 0.0262, 1.0)
+
+#: Parts that get no shell of their own. The eyes, brows and blush are flat cards laid over the face, so a shell
+#: behind them draws a line inside the face; `_normals_static` is the face-normal transfer's own copy of the face.
+FIXMINI_OUTLINE_SKIP = ("_eye", "_mayu", "_cheek", "_normals_static")
+
+#: The weld in front of the shell. A pmx stores one vertex per (position, normal, uv), so a hair tip is several
+#: vertices at one point and `Solidify` pushes each of them along its own normal - which forks the line into one prong
+#: per vertex. Welded first, the tip is one vertex with one normal and the shell closes into a point.
+FIXMINI_WELD_MODIFIER = "Mini Outline Weld"
+FIXMINI_WELD_DISTANCE = 5e-4
+
+#: Where `Solidify` writes its shell, and what the mask keeps. The pair is what lets the face outline's thickness be
+#: turned down to nothing in the modifier tab without the original faces coming back with it.
+FIXMINI_SHELL_GROUP = "Mini Outline Shell"
+
+
+def mini_outline_material():
+    """The shell's material, created or repaired. It is a flat emission of `FIXMINI_OUTLINE_COLOR` on purpose.
+
+    The line is deliberately not lit: a shaded shell takes the scene's light and reads as a dark band rather than an
+    outline on a chibi, whose surfaces are small and mostly facing the key.
+    """
+    mat = bpy.data.materials.get(FIXMINI_OUTLINE_MATERIAL)
+    if mat is None:
+        mat = bpy.data.materials.new(FIXMINI_OUTLINE_MATERIAL)
+        try:
+            mat.use_nodes = True
+        except Exception:
+            pass
+    mat.diffuse_color = FIXMINI_OUTLINE_COLOR
+    if mat.node_tree is not None:
+        nodes = mat.node_tree.nodes
+        emission = next((node for node in nodes if node.type == 'EMISSION'), None)
+        if emission is None:
+            nodes.clear()
+            emission = nodes.new('ShaderNodeEmission')
+            emission.location = (0, 0)
+            output = nodes.new('ShaderNodeOutputMaterial')
+            output.location = (220, 0)
+            mat.node_tree.links.new(emission.outputs['Emission'], output.inputs['Surface'])
+        emission.inputs['Color'].default_value = FIXMINI_OUTLINE_COLOR
+        emission.inputs['Strength'].default_value = 1.0
+    mat.use_backface_culling = True
+    if hasattr(mat, "use_backface_culling_shadow"):
+        mat.use_backface_culling_shadow = True
+    return mat
+
+
+def add_mini_weld(obj, outline_modifier):
+    """Put the weld directly before `outline_modifier` on `obj`, creating it if it is not there."""
+    weld = obj.modifiers.get(FIXMINI_WELD_MODIFIER)
+    if weld is None:
+        weld = obj.modifiers.new(name=FIXMINI_WELD_MODIFIER, type='WELD')
+    weld.mode = 'ALL'
+    weld.merge_threshold = FIXMINI_WELD_DISTANCE
+    try:
+        weld.loop_merge_type = 'ALL'
+    except (AttributeError, TypeError):
+        pass
+    weld.show_expanded = False
+    target = list(obj.modifiers).index(outline_modifier)
+    current = list(obj.modifiers).index(weld)
+    if current > target:
+        obj.modifiers.move(current, target)
+    return weld
+
+
+def add_solidify_shell(obj, material, scale):
+    """Give `obj` a shell material slot for every slot it has, then a `Solidify` that draws the shell with them.
+
+    `material_offset` counts from an object's own slot list, so the shell faces can only be a different material if
+    the slots they point at exist: one copy of the shell material per original slot, appended in order.
+    """
+    mats = obj.data.materials
+    count = len(mats)
+    while count and mats[count - 1] == material:
+        count -= 1
+    if count == 0:
+        return None
+    for _ in range(2 * count - len(mats)):
+        mats.append(material)
+    solidify = obj.modifiers.get(FIXMINI_OUTLINE_MODIFIER)
+    if solidify is not None:
+        obj.modifiers.remove(solidify)
+    solidify = obj.modifiers.new(name=FIXMINI_OUTLINE_MODIFIER, type='SOLIDIFY')
+    solidify.thickness = FIXMINI_OUTLINE_THICKNESS / scale
+    solidify.thickness_clamp = FIXMINI_OUTLINE_CLAMP
+    solidify.offset = 1.0
+    solidify.use_flip_normals = True
+    solidify.use_rim = False
+    solidify.use_even_offset = False
+    solidify.use_quality_normals = True
+    solidify.material_offset = count
+    return solidify
+
+
+
 
 def face_islands(bm, material_indices):
     """The connected islands among the faces whose material index is in `material_indices`, each as a list of vertices."""
@@ -945,6 +1052,7 @@ class FixMini(bpy.types.Operator):
 
     def execute(self, context: bpy.types.Context):
         
+        root = self.uppermost(context.active_object)
         bpy.ops.mmd_tools.separate_by_materials()
         mesh_objs = context.selected_objects
         for obj in mesh_objs:
@@ -953,6 +1061,14 @@ class FixMini(bpy.types.Operator):
         missing = [part for part in FIXMINI_PARTS
                    if not any(obj.type == 'MESH' and part in obj.name for obj in mesh_objs)]
         if missing:
+            # A model that has already been through this carries the shell, and its parts are separate objects by
+            # then - so the same refusal would be right about the names and wrong about the reason.
+            if any(modifier.name == FIXMINI_OUTLINE_MODIFIER
+                   for obj in self.model_meshes(context, root) for modifier in obj.modifiers):
+                self.report({'WARNING'}, "This mini has already been fixed: its parts are separate objects and it "
+                                       "carries a '%s' shell. Import it again to run this from the start"
+                            % FIXMINI_OUTLINE_MODIFIER)
+                return {'CANCELLED'}
             self.report({'ERROR'}, "Not a mini umamusume model: nothing is named %s, so there is no face to fix - "
                                    "this operator expects the parts _mouth, _eye and _face0" % ", ".join(missing))
             return {'CANCELLED'}
@@ -963,6 +1079,10 @@ class FixMini(bpy.types.Operator):
         bpy.ops.object.mode_set(mode='OBJECT')
         bpy.ops.mmd_tools.separate_by_materials()
         bpy.ops.object.select_all()
+
+        self.spliteyes(context, root)
+        if self.addoutline(context, root) == 0:
+            self.report({'WARNING'}, "The chibi outline was not added, see the console")
 
         self.report({'INFO'}, "Mini umamusume model fixed")
         return {'FINISHED'}
@@ -1122,3 +1242,208 @@ class FixMini(bpy.types.Operator):
         for face in bm.faces:
             face.select = False
         bmesh.update_edit_mesh(face_obj.data)
+
+    @staticmethod
+    def uppermost(obj):
+        """The top of the object's parent chain, which is where the model's own meshes hang from."""
+        while obj is not None and obj.parent is not None:
+            obj = obj.parent
+        return obj
+
+    def model_meshes(self, context, root):
+        """Every mesh of the model under `root`, plus whatever is selected - the operator runs on a selection."""
+        found = []
+
+        def add(obj):
+            try:
+                if obj.type == 'MESH' and obj not in found and getattr(obj, "mmd_type", "NONE") == "NONE":
+                    found.append(obj)
+            except ReferenceError:
+                pass
+
+        def walk(obj):
+            add(obj)
+            for child in obj.children:
+                walk(child)
+
+        try:
+            if root is not None:
+                walk(root)
+        except ReferenceError:
+            pass
+        for obj in list(context.selected_objects) + [context.active_object]:
+            if obj is not None:
+                add(obj)
+        return found
+
+    def spliteyes(self, context, root):
+        """Split each eye object at its own middle into a left and a right, with a material copy per side.
+
+        One eye object per side is what makes a side's texture editable on its own: while both halves share a
+        material, every texel painted for the left eye is painted on the right one too. An object already named
+        `_L` / `_R` is skipped, because a second run would halve each half again.
+
+        The parts come from the model's own hierarchy, not from the selection: `bpy.ops.object.select_all()`
+        defaults to `TOGGLE`, so after the steps before this one the selection is whatever they left, and the
+        eye is regularly not in it.
+        """
+        eyes = [obj for obj in self.model_meshes(context, root)
+                if "_eye" in obj.name.lower() and obj.data.materials
+                and not obj.name.endswith(("_L", "_R"))]
+        copies = {}
+        split = 0
+        for obj in eyes:
+            bpy.ops.object.select_all(action='DESELECT')
+            context.view_layer.objects.active = obj
+            obj.select_set(True)
+            bpy.ops.object.mode_set(mode='EDIT')
+            mesh = bmesh.from_edit_mesh(obj.data)
+            mesh.faces.ensure_lookup_table()
+            centres = [(obj.matrix_world @ face.calc_center_median()).x for face in mesh.faces]
+            if len(centres) < 2 or max(centres) - min(centres) < 1e-4:
+                bpy.ops.object.mode_set(mode='OBJECT')
+                continue
+            middle = (max(centres) + min(centres)) / 2.0
+            for face, centre in zip(mesh.faces, centres):
+                face.select_set(centre > middle)
+            mesh.select_flush_mode()
+            bmesh.update_edit_mesh(obj.data)
+            before = set(bpy.data.objects)
+            bpy.ops.mesh.separate(type='SELECTED')
+            bpy.ops.object.mode_set(mode='OBJECT')
+            created = [item for item in bpy.data.objects if item not in before and item.type == 'MESH']
+            if not created:
+                continue
+            base = obj.name
+            obj.name = base + "_L"
+            for new in created:
+                new.name = base + "_R"
+                for index, material in enumerate(new.data.materials):
+                    if material is None:
+                        continue
+                    if material not in copies:
+                        copy = material.copy()
+                        copy.name = material.name + "_R"
+                        copies[material] = copy
+                    new.data.materials[index] = copies[material]
+            split += 1
+        for material in copies:
+            if not material.name.endswith("_L"):
+                material.name = material.name + "_L"
+        bpy.ops.object.select_all(action='DESELECT')
+        print(f"Fix mini: split {split} eye object(s) into L/R, {len(copies)} material(s) copied per side")
+        return split
+
+    def sealfaceoutline(self, context, meshes, material):
+        """Give the face and mouth one shell of their own, as a welded copy wearing only the shell material.
+
+        The face is a flat disc with a jaw shell behind it, and a `Solidify` on it draws its line *inside* the face -
+        so the copy is joined, welded and masked down to the shell, with the armature ahead of the solidify so the
+        line follows the pose. Returns the two originals, which must then be left alone.
+        """
+        faces = [obj for obj in meshes if "_face0" in obj.name.lower() and not obj.name.endswith("_outline")]
+        mouths = [obj for obj in meshes if "_mouth" in obj.name.lower() and not obj.name.endswith("_outline")]
+        if not faces or not mouths:
+            return []
+        sources = [faces[0], mouths[0]]
+        armature = None
+        for modifier in sources[0].modifiers:
+            if modifier.type == 'ARMATURE':
+                armature = modifier.object
+                break
+        name = sources[0].name + "_outline"
+        previous = bpy.data.objects.get(name)
+        if previous is not None:
+            bpy.data.objects.remove(previous, do_unlink=True)
+        created = []
+        try:
+            for source in sources:
+                duplicate = source.copy()
+                duplicate.data = source.data.copy()
+                for collection in source.users_collection:
+                    collection.objects.link(duplicate)
+                created.append(duplicate)
+                duplicate.shape_key_clear()
+                duplicate.modifiers.clear()
+            bpy.ops.object.select_all(action='DESELECT')
+            for duplicate in created:
+                duplicate.select_set(True)
+            context.view_layer.objects.active = created[0]
+            bpy.ops.object.join()
+            obj = context.active_object
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_all(action='SELECT')
+            bpy.ops.mesh.remove_doubles(threshold=1e-4)
+            bpy.ops.object.mode_set(mode='OBJECT')
+
+            mats = obj.data.materials
+            for _ in range(len(mats)):
+                mats.append(material)
+            if armature is not None:
+                bone = obj.modifiers.new(name="Armature", type='ARMATURE')
+                bone.object = armature
+                bone.use_vertex_groups = True
+            group = obj.vertex_groups.get(FIXMINI_SHELL_GROUP) or obj.vertex_groups.new(name=FIXMINI_SHELL_GROUP)
+            scale = sum(abs(value) for value in obj.matrix_world.to_scale()) / 3.0 or 1.0
+            solidify = obj.modifiers.new(name=FIXMINI_OUTLINE_MODIFIER, type='SOLIDIFY')
+            solidify.thickness = FIXMINI_OUTLINE_THICKNESS / scale
+            solidify.thickness_clamp = FIXMINI_OUTLINE_CLAMP
+            solidify.offset = 1.0
+            solidify.use_flip_normals = True
+            solidify.use_rim = False
+            solidify.use_even_offset = False
+            solidify.use_quality_normals = True
+            solidify.material_offset = len(mats) // 2
+            solidify.shell_vertex_group = group.name
+            mask = obj.modifiers.new(name="Mini Outline Shell Only", type='MASK')
+            mask.mode = 'VERTEX_GROUP'
+            mask.vertex_group = group.name
+            for source in sources:
+                stale = source.modifiers.get(FIXMINI_OUTLINE_MODIFIER)
+                if stale is not None:
+                    source.modifiers.remove(stale)
+            obj.name = name
+            obj.data.name = name
+            print(f"Fix mini: sealed face outline object {name}")
+            return sources
+        except Exception as error:                        # noqa: BLE001 - a shell is not worth losing the model for
+            print(f"Fix mini: the face outline failed and was rolled back: {error}")
+            try:
+                bpy.ops.object.mode_set(mode='OBJECT')
+            except Exception:
+                pass
+            for duplicate in created:
+                try:
+                    bpy.data.objects.remove(duplicate, do_unlink=True)
+                except Exception:
+                    pass
+            return []
+
+    def addoutline(self, context, root):
+        """Give every part of the model a chibi outline, and the face the sealed copy from `sealfaceoutline`."""
+        meshes = self.model_meshes(context, root)
+        heights = [(obj.matrix_world @ Vector(corner)).z for obj in meshes for corner in obj.bound_box]
+        height = (max(heights) - min(heights)) if heights else 0.0
+        if height <= 0.0:
+            height = max((max(obj.dimensions) for obj in meshes), default=1.0) or 1.0
+        width = height * FIXMINI_OUTLINE_WIDTH
+
+        material = mini_outline_material()
+        sealed = self.sealfaceoutline(context, meshes, material)
+        targets = [obj for obj in meshes
+                   if obj not in sealed and not obj.name.endswith("_outline") and obj.data.materials
+                   and not any(key in obj.name.lower() for key in FIXMINI_OUTLINE_SKIP)]
+        if not targets and not sealed:
+            print("Fix mini: no mesh to outline")
+            return 0
+        added = 1 if sealed else 0
+        for obj in targets:
+            scale = sum(abs(value) for value in obj.matrix_world.to_scale()) / 3.0 or 1.0
+            solidify = add_solidify_shell(obj, material, scale)
+            if solidify is None:
+                continue
+            add_mini_weld(obj, solidify)
+            added += 1
+        print(f"Fix mini: added outline to {added} object(s) (width {width:.5f})")
+        return added
+
