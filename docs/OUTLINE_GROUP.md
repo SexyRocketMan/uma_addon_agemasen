@@ -7,6 +7,11 @@ and 108 once the add-on has wired its two mechanisms in), it sums **two** offset
 input it exposes is inert. This document is the census, the attribution that follows from it, and the two defects
 that reading it made visible.
 
+The one stage this census does not look at is the output - `Geometry to Instance` into `Join Geometry` - and that is
+where Blender 5.3 crashes when Edit Mode is entered with a UV editor open: the result carries instances, the edit cage
+is derived from the evaluated geometry set, and it comes back null. `docs/BLENDER_53_OUTLINE_EDITMODE_CRASH.md` has
+the bisection, the one-node fix, and the guard Blender itself needs.
+
 Everything here is measured on `1030_00_with_outline_normals.pmx` (Rice Shower, costume 00, 12,103 vertices, one
 shaded mesh) and is re-runnable - see *Reproducing this* at the end for the exact commands. The raw reports are
 committed beside it in the viewer checkout under `docs/evidence/`.
