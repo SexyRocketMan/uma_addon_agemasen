@@ -26,6 +26,7 @@ keep working with a shader that is only half described: the parts of the look th
 """
 import json
 import os
+import re
 
 #: Where the manifests live, beside the `.blend` files they describe (`"blend"` is resolved against this folder).
 DIRECTORY = os.path.join(os.path.dirname(__file__), "shaders")
@@ -249,8 +250,9 @@ def load(manifest_id=None):
 #: The field that names the interface a manifest inherits from: the id of another manifest in this folder.
 EXTENDS_FIELD = "extends"
 
-#: Keys a shader states for itself and never inherits: they name the shader or its file.
-OWN_KEYS = ("id", "name", "blend", "group_hints", "supports")
+#: Keys a shader states for itself and never inherits: they name the shader, its file, or the namespace its settings
+#: properties live in.
+OWN_KEYS = ("id", "name", "blend", "group_hints", "supports", "key_prefix")
 
 #: Keys merged entry by entry rather than replaced. A missing entry in the child keeps the parent's; a `null` in the
 #: child removes the role.
@@ -259,6 +261,62 @@ LAID_OVER_KEYS = ("materials", "shipped_textures")
 #: Keys replaced per recipe: a shader that binds different nodes writes the whole recipe, one that binds the same
 #: nodes writes nothing and keeps the parent's.
 PER_RECIPE_KEYS = ("textures",)
+
+#: What a settings row's range fields fall back to when it does not state them - the same numbers
+#: `UmaShaderControl.ensure_properties` applies when a row leaves them out. Applied to number rows only: a colour row
+#: has no range at all, in either shipped file.
+ROW_DEFAULTS = (("max", 8.0), ("soft_min", 0.0), ("soft_max", 2.0))
+
+
+def snake(label):
+    """`"Shaded Color"` -> `"shaded_color"` - a row's `stem` when it states neither a key nor a stem."""
+    cleaned = re.sub(r"[^0-9a-zA-Z]+", "_", str(label or "")).strip("_").lower()
+    return cleaned
+
+
+def rows_from_settings(value):
+    """A settings table as a flat list of rows, each carrying its `section`.
+
+    Two shapes are accepted: today's flat list, where every row names its own `section`, and the block form the split
+    uses - `{"Eye highlights": [rows]}` - where the section is the key the rows sit under. A row that names its own
+    section keeps it, so a hand-written file can mix the two without a surprise.
+    """
+    if isinstance(value, dict):
+        rows = []
+        for section, block in value.items():
+            for row in block or []:
+                entry = dict(row)
+                entry.setdefault("section", section)
+                rows.append(entry)
+        return rows
+    return list(value or [])
+
+
+def normalise_row(row, key_prefix=""):
+    """One settings row with the fields a reader needs filled in from the row's own words.
+
+    `key` is the ID-property name. A row may state it verbatim - the two decal rows are shared by both shipped shaders
+    under one name - or leave it to `stem`, which the shader's `key_prefix` completes: that is what keeps
+    `spork_eye_cry` and `uma_shader_eye_cry` two properties while the interface writes the row once. `kind` follows
+    `default`'s type, and a number row's range falls back to what the control applies anyway.
+    """
+    row = dict(row)
+    if not row.get("key"):
+        stem = row.get("stem") or snake(row.get("name") or row.get("input"))
+        if stem:
+            row["key"] = "%s%s" % (key_prefix, stem)
+    # Only a row that states its own `default` is a whole row. A restatement - `{stem, description}` - carries no
+    # `default` on purpose, and filling a range into it would overwrite the range of the row it is restating.
+    if "default" in row:
+        if not row.get("kind"):
+            row["kind"] = "colour" if isinstance(row["default"], list) else "number"
+        if row.get("kind") == "number":
+            for field, fallback in ROW_DEFAULTS:
+                row.setdefault(field, fallback)
+    # The two schema fields have done their work: `stem` named the row and `key_prefix` completed it. What is left is
+    # the row a reader knows, so an expansion of a split manifest is the same object as the file it replaced.
+    row.pop("stem", None)
+    return row
 
 
 def _sections(rows):
@@ -344,11 +402,25 @@ def expand(manifest, seen=()):
             recipes.update(value or {})
             merged[key] = recipes
         elif key == "settings":
-            merged[key] = merge_settings(parent.get(key) or [], value or [])
+            # Both sides are resolved to their property names **before** the merge, with the shader's own prefix: the
+            # interface writes a shared row once as a `stem`, and the child's copy of it has to come out with the same
+            # `key` for the merge to see them as one row rather than two.
+            prefix = manifest.get("key_prefix") or ""
+            merged[key] = merge_settings(
+                [normalise_row(row, prefix) for row in rows_from_settings(parent.get(key))],
+                [normalise_row(row, prefix) for row in rows_from_settings(value)])
         else:
             # `parts`, `source_image_nodes`, `part_inputs` and anything added later: the child's list or table is
             # behaviour of its own - a part list is ordered, first substring wins - so it is taken whole.
             merged[key] = value
+    # A part rule that names no material means the `default` role: the interface writes the shared table once without
+    # repeating it on every row, and `validate` would otherwise refuse the expansion for naming `None`.
+    if isinstance(merged.get("parts"), list):
+        merged["parts"] = [dict(rule, material=rule.get("material", "default")) if isinstance(rule, dict) else rule
+                           for rule in merged["parts"]]
+    # `key_prefix` named the namespace the rows' keys were completed from; the expansion is the flat object a reader
+    # knows, so it does not carry the field that built it.
+    merged.pop("key_prefix", None)
     return merged, problems
 
 

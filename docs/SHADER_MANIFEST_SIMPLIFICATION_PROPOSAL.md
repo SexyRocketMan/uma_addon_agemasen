@@ -1,5 +1,17 @@
 # The shader manifests: what the code reads, what the two files share, and a split interface
 
+**Landed.** The schema in §5 is now the shipped format: `operators/shaders/uma-shader.interface.json` holds what the two
+manifests state identically, each shader names it with `extends`, and the prose is in `docs/SHADER_UMASHADER_0_2_6.md`
+and `docs/SHADER_SPORK_1_0.md`. The census below is the state *before* the split and is kept as the record of what it
+was measured against; the files are now **3,027 + 8,104 + 5,064 bytes over 47 + 83 + 58 lines**, against 39,114 bytes
+over 982 lines. `Tools/split_shader_manifests.py` in the exporter repository is the conversion (it refuses to run on an
+already-split pair), and `Tools/verify_shader_manifest_expansion.py` is the proof: each shader expands through the real
+loader to the file it replaced, `notes` and `settings[].min` set aside.
+
+Two things the split needed that this page's cost table did not list: a part rule with no `material` means the `default`
+role - `validate` refused it and the expander now fills it in - and a settings row's range fields fall back to what the
+control applies, for a row that states its own `default`.
+
 Two shader manifests ship: `operators/shaders/umashader-0.2.6.json` (id `umashader-0.2.6`, name `Looper`, 19,925
 bytes) and `operators/shaders/spork-1.0.json` (id `spork-1.0`, name `Spork`, 19,189 bytes). Together 39,114 bytes and
 982 lines, for 2 shaders and 39 settings rows.

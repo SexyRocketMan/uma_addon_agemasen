@@ -1,581 +1,83 @@
 {
+  "extends": "uma-shader.interface",
   "id": "umashader-0.2.6",
   "name": "Looper",
   "supports": ["big"],
-  "notes": "**Eye highlights (2.34):** `Uma Eyes` now carries the wet-eye highlight motion itself - three `UMA Hi N` UV rotators whose angles come from a `NoiseGenerator` graph driven by `Scene Time`, gated through two `SmoothThreshold` groups, with two colour nodes (`Color`, `Color.001`) tinting the main eye texture and the first highlight. The third highlight (`eyehi02`, the overlay) is parked: its colour is black. Nothing drives it from the add-on any more - the old route (`Hi_Limit`/`Hi_Throb`/`Hi_Swirl`/`Hi_Jitter`/`Hi_Jitter_Rate` properties written by `MorphDrivers.build_highlights`) is retired, because it wrote drivers onto the very sockets this graph drives by link and a linked socket ignores its default_value. The graph is measured at 39 nodes with the four image nodes unbound, so the apply step binds them exactly as before. The measurements behind the retiral are in the export repository's `docs/HANDOFF_ADVANCED_MORPHS.md`. Upstream's released library was the starting point (sha256 97f2aa03e5f581398690bc66f856bd408d23490e9dc08e20bb7075a2d07f97e5 for its release, 198 532 bytes; **no longer the shipped file's hash** - the shipped library has been edited since: descriptive node names in 2.35.10, the eye-highlight graph, and 2.36.0 removed the rain/dirt nodes, after which it is sha256 9157B21A7F3837780D5A0DE972E8FED68935FF3A93B5C195C6FCE56447693CAC, 243 002 bytes): appending and copying materials is all this add-on does with it. Measured with shader_manifest_names.py: the collection, the two objects in it, the three material names, the image node names inside both shader materials and the outline group's socket names and identifiers are the same as 0.2.4's, which is why every section but `blend`, the id/name and `settings` is copied from that manifest unchanged. Its `Uma Shader` group has two sockets ours does not: `Toggle World Light Influence` (float, min 0, max 1, default 0.0, after `Toggle If Face`) and `Global Color` (colour, white, after `Light Threshold`) - both rows are in `settings` below, in the interface's own order, so a chooser that reads this manifest draws 20 rows instead of 18. Note that its file carries no actions (ours carries the ear/tail library) and no `Uma Sun` override of ours: nothing but the shading is expected from it. Its outline group is 64 nodes against our 71 and lacks our `Only Depth Offset` and `Value` sockets, so `outline.blend` above names `Umashaders.blend` and the shell comes out of *that* file instead: our outline, upstream's shading. Before 2.24.0 this manifest left the outline to 0.2.6's own file, which silently gave upstream's shell while our code wrote at socket names that were not there - it reports rather than raising, so nothing looked broken. **Brows (2.34):** the brows now get a material of their own, `Uma Brows`, because the fix that draws them in front of the fringe is a *displacement*, and the brows used to share the `default` template with every body, hair and tail slot - displacing that template pushes the whole character towards the camera. The trick is the user's own and was read out of their character file rather than remembered: `Geometry.Incoming -> Vector Math (SCALE, 0.05) -> Material Output.Displacement`, `material.displacement_method = 'BOTH'`, framed as `Eyebrows in front`. It is **vertex** displacement along the view vector, so a brow vertex is nudged towards the camera at draw time and wins the depth test against the hair in front of it; measured on that file with flat materials, 106 brow pixels without it and 970 with it. `Incoming` is load-bearing - `Normal` pushes them out along the face and does not move them against the hair at all. The part rule is `['mayu']` and it is listed **before** `face`, because the `face` rule lists `mayu` itself and a part rule is the first substring that wins; a character's brow slot is named `mtl_chr1001_00_mayu`, one material, measured. Everything else about the brows stays the face's: `textures.brows` is the `default` recipe rule for rule (the brow slots bind the *face* atlas - measured, `tex_chr1001_00_face_diff/ctrl/shad_c/base`, there is no `mayu` texture anywhere), and `part_inputs` gives them the face's `Toggle If Face` (measured 1.0 on the user's own brow material), so the displacement is the only difference from a face slot. A library material is copied *from* and never worn, so `Uma Brows` carries no images and no `uma_shader_source`, and it sits in a slot on the carrier sphere - that sphere's slots are where `Umashader.library_masters` reads a role's master from, so a material in the file but in no slot would be invisible to the apply step. `Tools/patch_brows_material.py` in the exporter repository puts it in the library and re-asserts the graph; it is idempotent. **Eyebrows are a plain diffuse (2.36.0).** `Uma Brows` is one image node into the material output - the eyebrows are painted, not lit, so the diff/shad split has nothing to apply to. The `brows` recipe therefore binds only its `Diffuse Map`, and the brows `Toggle If Face` row is gone with the `Uma Shader` group it set that socket on.",
   "blend": "Umashaders-0.2.6.blend",
-  "collection": "Icosphere of Materials Collection",
-  "materials": {
-    "default": "Uma Shader",
-    "brows": "Uma Brows",
-    "eye": "Uma Eyes",
-    "decal": "Uma Decal",
-    "outline": "Uma Outline Material"
-  },
-  "source_image_nodes": [
-    "mmd_base_tex",
-    "Image Texture",
-    "Diffuse Map",
-    "Iris Map",
-    "Decal Map"
-  ],
+  "key_prefix": "uma_shader_",
+  "group_hints": ["Uma Shader", "Uma Eyes"],
+  "materials": {"default": "Uma Shader", "eye": "Uma Eyes"},
   "parts": [
-    {
-      "id": "bdy",
-      "match": [
-        "bdy",
-        "body"
-      ],
-      "material": "default"
-    },
-    {
-      "id": "hair",
-      "match": [
-        "hair"
-      ],
-      "material": "default"
-    },
-    {
-      "id": "brows",
-      "match": [
-        "mayu"
-      ],
-      "material": "brows"
-    },
-    {
-      "id": "face",
-      "match": [
-        "face",
-        "mayu"
-      ],
-      "material": "default"
-    },
-    {
-      "id": "tail",
-      "match": [
-        "tail"
-      ],
-      "material": "default"
-    },
-    {
-      "id": "eye",
-      "match": [
-        "eye"
-      ],
-      "material": "eye"
-    }
+    {"id": "bdy", "match": ["bdy", "body"]},
+    {"id": "hair", "match": ["hair"]},
+    {"id": "brows", "match": ["mayu"], "material": "brows"},
+    {"id": "face", "match": ["face", "mayu"]},
+    {"id": "tail", "match": ["tail"]},
+    {"id": "eye", "match": ["eye"], "material": "eye"}
+  ],
+  "part_inputs": [
+    {"part": "face", "group": "Uma Shader", "input": "Toggle If Face [0=Off,1=On]", "value": 1}
   ],
   "textures": {
     "default": [
-      {
-        "node": "Diffuse Map",
-        "source": true,
-        "colorspace": "sRGB"
-      },
-      {
-        "node": "Ctrl Map",
-        "replace": [
-          "diff",
-          "ctrl"
-        ],
-        "colorspace": "Non-Color",
-        "keywords": [
-          "ctrl"
-        ]
-      },
-      {
-        "node": "Shaded Map",
-        "replace": [
-          "diff",
-          "shad_c"
-        ],
-        "colorspace": "sRGB"
-      },
-      {
-        "node": "Base Map",
-        "replace": [
-          "diff",
-          "base"
-        ],
-        "colorspace": "Non-Color",
-        "keywords": [
-          "base"
-        ]
-      },
-      {
-        "node": "Emi Map",
-        "replace": [
-          "diff",
-          "emi"
-        ],
-        "colorspace": "Non-Color",
-        "set_inputs": [
-          {
-            "group": "Uma Shader",
-            "input": "Emmission Toggle",
-            "value": 1
-          }
-        ]
-      }
-    ],
-    "brows": [
-      {
-        "node": "Diffuse Map",
-        "source": true,
-        "colorspace": "sRGB"
-      }
-    ],
-    "eye": [
-      {
-        "node": "Iris Map",
-        "source": true,
-        "colorspace": "sRGB"
-      },
-      {
-        "node": "Highlight Map 0",
-        "replace": [
-          "eye0",
-          "eyehi00"
-        ],
-        "colorspace": "Non-Color",
-        "optional": true
-      },
-      {
-        "node": "Highlight Map 1",
-        "replace": [
-          "eye0",
-          "eyehi01"
-        ],
-        "colorspace": "Non-Color",
-        "optional": true
-      },
-      {
-        "node": "Highlight Map 2",
-        "replace": [
-          "eye0",
-          "eyehi02"
-        ],
-        "colorspace": "Non-Color",
-        "optional": true
-      }
-    ],
-    "decal": [
-      {
-        "node": "Decal Map",
-        "source": true,
-        "colorspace": "sRGB"
-      }
+      {"node": "Diffuse Map", "source": true, "colorspace": "sRGB"},
+      {"node": "Ctrl Map", "replace": ["diff", "ctrl"], "colorspace": "Non-Color", "keywords": ["ctrl"]},
+      {"node": "Shaded Map", "replace": ["diff", "shad_c"], "colorspace": "sRGB"},
+      {"node": "Base Map", "replace": ["diff", "base"], "colorspace": "Non-Color", "keywords": ["base"]},
+      {"node": "Emi Map", "replace": ["diff", "emi"], "colorspace": "Non-Color", "set_inputs": [{"group": "Uma Shader", "input": "Emmission Toggle", "value": 1}]}
     ]
   },
-  "part_inputs": [
-    {
-      "part": "face",
-      "group": "Uma Shader",
-      "input": "Toggle If Face [0=Off,1=On]",
-      "value": 1
-    }
-  ],
-  "outline": {
-    "group": "Uma Outline v2",
-    "modifier": "Uma Outlines",
-    "material": "outline",
-    "blend": "Umashaders.blend",
-    "inputs": {
-      "depth_offset": {
-        "name": "Depth Offset",
-        "identifier": "Input_15",
-        "value": 0.0
-      },
-      "camera": {
-        "name": "Camera",
-        "identifier": "Input_13"
-      },
-      "material": {
-        "name": "Outline Material",
-        "identifier": "Input_18"
-      }
-    },
-    "source_attribute": "UV3",
-    "width_attribute": "UMA_OutlineWidth",
-    "width": 0.25
+  "settings": {
+    "World Light": [
+      {"key": "uma_shader_world_light", "input": "Toggle World Light Influence", "section": "World Light", "kind": "number", "default": 0.0, "max": 1.0, "soft_min": 0.0, "soft_max": 1.0, "description": "Off: the shader's own light direction (the sun empty) decides which side is lit. On: the scene's real lighting does, sampled through a Diffuse BSDF and Shader to RGB - the release note's option for the shader to react to world lighting. 0 is off, 1 is on"}
+    ],
+    "Light Threshold": [
+      {"key": "uma_shader_light_threshold", "input": "Light Threshold", "section": "Light Threshold", "kind": "number", "default": 0.2, "max": 4.0, "soft_min": 0.0, "soft_max": 1.0, "description": "How dark a shaded area has to be before it counts as shadow. Lower catches more of the model; higher keeps more of the flat colour"}
+    ],
+    "Global Color": [
+      {"key": "uma_shader_global_color", "input": "Global Color", "section": "Global Color", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint multiplied over the whole character, over both the lit and the shaded side - the release note's global colour tint"}
+    ],
+    "Diffuse": [
+      {"key": "uma_shader_diffuse_intensity", "input": "Diffuse Intensity", "section": "Diffuse", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the lit (diffuse) side of the character"},
+      {"key": "uma_shader_diffuse_saturation", "input": "Diffuse Saturation", "section": "Diffuse", "kind": "number", "default": 1.0, "max": 4.0, "soft_min": 0.0, "soft_max": 2.0, "description": "Colour saturation of the lit side. 0 is greyscale, 1 is the texture's own colours"},
+      {"key": "uma_shader_diffuse_color", "input": "Diffuse Color", "section": "Diffuse", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint of the lit side, multiplied over the texture"}
+    ],
+    "Shaded": [
+      {"key": "uma_shader_shaded_intensity", "input": "Shaded Intensity", "section": "Shaded", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the shadowed side"},
+      {"key": "uma_shader_shaded_saturation", "input": "Shaded Saturation", "section": "Shaded", "kind": "number", "default": 1.0, "max": 4.0, "soft_min": 0.0, "soft_max": 2.0, "description": "Colour saturation of the shadowed side"},
+      {"key": "uma_shader_shaded_color", "input": "Shaded Color", "section": "Shaded", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint of the shadowed side, multiplied over the texture"}
+    ],
+    "Metallic": [
+      {"key": "uma_shader_metallic_intensity", "input": "Metallic Intensity", "section": "Metallic", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the metallic response"},
+      {"key": "uma_shader_metallic_color", "input": "Metallic Color", "section": "Metallic", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint of the metallic response"}
+    ],
+    "Highlight": [
+      {"key": "uma_shader_highlight_intensity", "input": "Highlight Intensity", "section": "Highlight", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the specular highlight"},
+      {"key": "uma_shader_highlight_color", "input": "Highlight Color", "section": "Highlight", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint of the specular highlight"}
+    ],
+    "Ambient Rimlight": [
+      {"key": "uma_shader_ambient_rimlight_size", "input": "Ambient Rimlight Size", "section": "Ambient Rimlight", "kind": "number", "default": 0.1, "max": 4.0, "soft_min": 0.0, "soft_max": 1.0, "description": "Width of the ambient rim, the light that wraps the whole silhouette"},
+      {"key": "uma_shader_ambient_rimlight_intensity", "input": "Ambient Rimlight Intensity", "section": "Ambient Rimlight", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the ambient rim"},
+      {"key": "uma_shader_ambient_rimlight_color", "input": "Ambient Rimlight Color", "section": "Ambient Rimlight", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint of the ambient rim"}
+    ],
+    "Rimlight": [
+      {"key": "uma_shader_rimlight_size", "input": "Rimlight Size", "section": "Rimlight", "kind": "number", "default": 0.1, "max": 4.0, "soft_min": 0.0, "soft_max": 1.0, "description": "Width of the directional rim, the edge light on the lit side"},
+      {"key": "uma_shader_rimlight_intensity", "input": "Rimlight Intensity", "section": "Rimlight", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the directional rim"},
+      {"key": "uma_shader_rimlight_color", "input": "Rimlight Color", "section": "Rimlight", "kind": "colour", "default": [1.0, 1.0, 1.0, 1.0], "description": "Tint of the directional rim"}
+    ],
+    "Emission": [
+      {"key": "uma_shader_emission_intensity", "input": "Emission Intensity", "section": "Emission", "kind": "number", "default": 1.0, "max": 8.0, "soft_min": 0.0, "soft_max": 3.0, "description": "Strength of the glow on the parts that have an emission texture (the eyes, mostly)"}
+    ],
+    "Eye highlights": [
+      {"description": "0 rests the eyes dry, 1 is the wet-eye look: the highlights grow and start to wander. This is the library's own `CrySwitch` - the highlight graph reads it by link, so this is the only thing that decides whether the highlights move", "stem": "eye_cry"},
+      {"description": "How fast the highlight angles wander (the library's NoiseGenerator TimeScale). 2 is the shipped value; 0 freezes the wander and leaves only the size change", "stem": "eye_tremble_rate"},
+      {"description": "How far the highlights wander from where they rest (NoiseGenerator Gain). 0 holds them still, 0.15 is the shipped value, and larger values start to slide the highlights off the eye", "stem": "eye_tremble_amount"},
+      {"description": "Tint multiplied into the first highlight layer (the library's `Color` node). White leaves the map alone; a dimmer colour makes that highlight fainter without touching the threshold that gates it", "stem": "eye_color_hi0"},
+      {"description": "Tint multiplied into the second highlight layer (`Color.001`), the same way as the first", "stem": "eye_color_hi1"}
+    ],
+    "Decals": [
+      {"description": "How strongly every decal is painted - the blush, the eye manga, the tears. It multiplies the map's own alpha, so 1 is the map as drawn and 0 hides them all. One value for all of them", "stem": "decal_opacity"}
+    ]
   },
-  "sun": "Uma Sun [DO NOT DELETE]",
-  "group_hints": [
-    "Uma Shader",
-    "Uma Eyes"
-  ],
-  "settings": [
-    {
-      "key": "uma_shader_world_light",
-      "input": "Toggle World Light Influence",
-      "section": "World Light",
-      "kind": "number",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "Off: the shader's own light direction (the sun empty) decides which side is lit. On: the scene's real lighting does, sampled through a Diffuse BSDF and Shader to RGB - the release note's option for the shader to react to world lighting. 0 is off, 1 is on"
-    },
-    {
-      "key": "uma_shader_light_threshold",
-      "input": "Light Threshold",
-      "section": "Light Threshold",
-      "kind": "number",
-      "default": 0.2,
-      "min": 0.0,
-      "max": 4.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "How dark a shaded area has to be before it counts as shadow. Lower catches more of the model; higher keeps more of the flat colour"
-    },
-    {
-      "key": "uma_shader_global_color",
-      "input": "Global Color",
-      "section": "Global Color",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint multiplied over the whole character, over both the lit and the shaded side - the release note's global colour tint"
-    },
-    {
-      "key": "uma_shader_diffuse_intensity",
-      "input": "Diffuse Intensity",
-      "section": "Diffuse",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the lit (diffuse) side of the character"
-    },
-    {
-      "key": "uma_shader_diffuse_saturation",
-      "input": "Diffuse Saturation",
-      "section": "Diffuse",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 4.0,
-      "soft_min": 0.0,
-      "soft_max": 2.0,
-      "description": "Colour saturation of the lit side. 0 is greyscale, 1 is the texture's own colours"
-    },
-    {
-      "key": "uma_shader_diffuse_color",
-      "input": "Diffuse Color",
-      "section": "Diffuse",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint of the lit side, multiplied over the texture"
-    },
-    {
-      "key": "uma_shader_shaded_intensity",
-      "input": "Shaded Intensity",
-      "section": "Shaded",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the shadowed side"
-    },
-    {
-      "key": "uma_shader_shaded_saturation",
-      "input": "Shaded Saturation",
-      "section": "Shaded",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 4.0,
-      "soft_min": 0.0,
-      "soft_max": 2.0,
-      "description": "Colour saturation of the shadowed side"
-    },
-    {
-      "key": "uma_shader_shaded_color",
-      "input": "Shaded Color",
-      "section": "Shaded",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint of the shadowed side, multiplied over the texture"
-    },
-    {
-      "key": "uma_shader_metallic_intensity",
-      "input": "Metallic Intensity",
-      "section": "Metallic",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the metallic response"
-    },
-    {
-      "key": "uma_shader_metallic_color",
-      "input": "Metallic Color",
-      "section": "Metallic",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint of the metallic response"
-    },
-    {
-      "key": "uma_shader_highlight_intensity",
-      "input": "Highlight Intensity",
-      "section": "Highlight",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the specular highlight"
-    },
-    {
-      "key": "uma_shader_highlight_color",
-      "input": "Highlight Color",
-      "section": "Highlight",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint of the specular highlight"
-    },
-    {
-      "key": "uma_shader_ambient_rimlight_size",
-      "input": "Ambient Rimlight Size",
-      "section": "Ambient Rimlight",
-      "kind": "number",
-      "default": 0.1,
-      "min": 0.0,
-      "max": 4.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "Width of the ambient rim, the light that wraps the whole silhouette"
-    },
-    {
-      "key": "uma_shader_ambient_rimlight_intensity",
-      "input": "Ambient Rimlight Intensity",
-      "section": "Ambient Rimlight",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the ambient rim"
-    },
-    {
-      "key": "uma_shader_ambient_rimlight_color",
-      "input": "Ambient Rimlight Color",
-      "section": "Ambient Rimlight",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint of the ambient rim"
-    },
-    {
-      "key": "uma_shader_rimlight_size",
-      "input": "Rimlight Size",
-      "section": "Rimlight",
-      "kind": "number",
-      "default": 0.1,
-      "min": 0.0,
-      "max": 4.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "Width of the directional rim, the edge light on the lit side"
-    },
-    {
-      "key": "uma_shader_rimlight_intensity",
-      "input": "Rimlight Intensity",
-      "section": "Rimlight",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the directional rim"
-    },
-    {
-      "key": "uma_shader_rimlight_color",
-      "input": "Rimlight Color",
-      "section": "Rimlight",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint of the directional rim"
-    },
-    {
-      "key": "uma_shader_emission_intensity",
-      "input": "Emission Intensity",
-      "section": "Emission",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 8.0,
-      "soft_min": 0.0,
-      "soft_max": 3.0,
-      "description": "Strength of the glow on the parts that have an emission texture (the eyes, mostly)"
-    },
-    {
-      "key": "uma_shader_eye_cry",
-      "material": "eye",
-      "target": {
-        "node": "Cry Switch",
-        "socket": "Value"
-      },
-      "name": "Crying",
-      "section": "Eye highlights",
-      "kind": "number",
-      "default": 0.0,
-      "min": 0.0,
-      "max": 1.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "0 rests the eyes dry, 1 is the wet-eye look: the highlights grow and start to wander. This is the library's own `CrySwitch` - the highlight graph reads it by link, so this is the only thing that decides whether the highlights move"
-    },
-    {
-      "key": "uma_shader_eye_tremble_rate",
-      "material": "eye",
-      "target": {
-        "group": "NoiseGenerator",
-        "socket": "TimeScale"
-      },
-      "name": "Tremble rate",
-      "section": "Eye highlights",
-      "kind": "number",
-      "default": 2.0,
-      "min": 0.0,
-      "max": 20.0,
-      "soft_min": 0.0,
-      "soft_max": 8.0,
-      "description": "How fast the highlight angles wander (the library's NoiseGenerator TimeScale). 2 is the shipped value; 0 freezes the wander and leaves only the size change"
-    },
-    {
-      "key": "uma_shader_eye_tremble_amount",
-      "material": "eye",
-      "target": {
-        "group": "NoiseGenerator",
-        "socket": "Gain"
-      },
-      "name": "Tremble amount",
-      "section": "Eye highlights",
-      "kind": "number",
-      "default": 0.15,
-      "min": 0.0,
-      "max": 2.0,
-      "soft_min": 0.0,
-      "soft_max": 0.6,
-      "description": "How far the highlights wander from where they rest (NoiseGenerator Gain). 0 holds them still, 0.15 is the shipped value, and larger values start to slide the highlights off the eye"
-    },
-    {
-      "key": "uma_shader_eye_color_hi0",
-      "material": "eye",
-      "target": {
-        "node": "Highlight Colour 0",
-        "socket": "Color"
-      },
-      "name": "Highlight colour",
-      "section": "Eye highlights",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint multiplied into the first highlight layer (the library's `Color` node). White leaves the map alone; a dimmer colour makes that highlight fainter without touching the threshold that gates it"
-    },
-    {
-      "key": "uma_shader_eye_color_hi1",
-      "material": "eye",
-      "target": {
-        "node": "Highlight Colour 1",
-        "socket": "Color"
-      },
-      "name": "Second highlight colour",
-      "section": "Eye highlights",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Tint multiplied into the second highlight layer (`Color.001`), the same way as the first"
-    },
-    {
-      "key": "uma_shader_decal_opacity",
-      "material": "decal",
-      "target": {
-        "node": "UMA Decal Opacity",
-        "socket": "Value"
-      },
-      "name": "Decal opacity",
-      "section": "Decals",
-      "kind": "number",
-      "default": 1.0,
-      "min": 0.0,
-      "max": 1.0,
-      "soft_min": 0.0,
-      "soft_max": 1.0,
-      "description": "How strongly every decal is painted - the blush, the eye manga, the tears. It multiplies the map's own alpha, so 1 is the map as drawn and 0 hides them all. One value for all of them"
-    },
-    {
-      "key": "uma_shader_decal_tint",
-      "material": "decal",
-      "target": {
-        "node": "UMA Decal Tint",
-        "socket": "Color"
-      },
-      "name": "Decal tint",
-      "section": "Decals",
-      "kind": "colour",
-      "default": [
-        1.0,
-        1.0,
-        1.0,
-        1.0
-      ],
-      "description": "Colour multiplied into every decal's map. White leaves the art alone; dimming it pulls the whole set back without touching their alpha"
-    }
-  ],
-  "shipped_textures": {
-    "blush": "shipped_textures/blush.png"
-  }
+  "source_image_nodes": ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
 }
