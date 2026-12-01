@@ -1,20 +1,23 @@
 {
   "extends": "uma-shader.interface",
   "id": "example-1.0",
-  "name": "Example (one image)",
+  "name": "Example (diffuse only)",
   "supports": [
     "big"
   ],
-  "blend": "ExampleShaders.blend",
+  "blend": "ExampleShader.blend",
   "key_prefix": "example_",
   "group_hints": [
-    "Example Image"
+    "Example Shader"
   ],
   "materials": {
     "default": "Example Shader",
     "eye": "Example Shader"
   },
-  "settings": null,
+  "source_image_nodes": [
+    "mmd_base_tex",
+    "Image Texture"
+  ],
   "parts": [
     {
       "id": "bdy",
@@ -53,16 +56,23 @@
     "default": [
       {
         "node": "Diffuse Map",
-        "source": true,
+        "replace": [
+          "diff",
+          "diff"
+        ],
         "colorspace": "sRGB"
       }
     ],
     "eye": [
       {
         "node": "Diffuse Map",
-        "source": true,
+        "replace": [
+          "diff",
+          "diff"
+        ],
         "colorspace": "sRGB"
       }
     ]
-  }
+  },
+  "settings": null
 }
