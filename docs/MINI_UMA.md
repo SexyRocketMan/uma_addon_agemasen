@@ -27,21 +27,26 @@ second, untextured eye. That is what "Fix mini" removes.
 
 ## The steps
 
-1. `bpy.ops.mmd_tools.separate_by_materials()` — one object per material, then everything deselected.
+1. `bpy.ops.mmd_tools.separate_by_materials()` — one object per material, then everything deselected. **The selection is
+   scoped to this model first**, and it is only the body that is handed to the operator: a file can hold several minis,
+   and every operator called here works on whatever is selected.
 2. `fixblush` — the `_cheek` object's map becomes its own alpha (a multiply node, tint `(1, 0.799, 0.597)`).
 3. `fixnormal` — the mouth is split into loose parts and **one of the two pieces is deleted**; the eyes are joined into
    the face object; the eye rings are deleted from the face; the remaining mouth piece is joined into the face; the
    result is welded at `0.0001`, its normals made outward and smoothed.
 4. `fixuv` — the mouth material's UVs are moved into the face atlas (`v += 0.885`, `u = (u - 0.804) * 1.8`), so the
    mouth samples the skin disc instead of the mouth map.
-5. `separate_by_materials()` again, everything selected — the model is per-material objects again, which is
-   what the three steps below need.
+5. `separate_by_materials()` on the face `fixnormal` joined, with that object active — the eyes come back out as
+   objects of their own, which step 6 needs. **Not the whole model**: this operator works on the active object, so a
+   selection of every part leaves the eyes inside the face and the split below with nothing to split.
 6. `spliteyes` — each `_eye` object is cut at its own mid-`x` into `_L` and `_R`, the right half's materials
    copied so the two sides can be painted apart. An object already ending `_L` / `_R` is skipped.
-7. `addfaceselector` — the atlas classifier goes into every face material, one `Type` each.
-8. `sealfaceoutline` — a joined, welded copy of `_face0` + `_mouth` carrying only the shell material, with
-   `Armature -> Solidify -> Mask` live so the line follows the pose and its thickness can be dialled to 0.
-9. `addoutline` — a `Solidify` shell on every remaining part, each with a `Weld` in front of it.
+7. `addfaceselector` — the atlas classifier goes into every face material of **this** model, one `Type` each; a
+   material that already carries one is refreshed rather than given a second.
+8. the root empty is stamped `uma_mini_fixed`, so a second run is refused before anything is separated or joined.
+
+**The outline is not one of these steps.** It belongs to `Outlines` - see *Which button builds the outline* below -
+and a run leaves no shell and no sealed face copy behind.
 
 Steps 7 and 8 replace the honest bug in step 3 below.
 
@@ -101,36 +106,58 @@ is a substring of `mchr`, so the markers are matched as written.
 
 `describe_mini` prints the verdict and the signals that fired, and names a model that trips one or two as such rather
 than reporting it as full-size: that is a signal that has moved, and the log line is what a report of it arrives with.
+The **Model info panel** carries the same answer as a `Type` row - `chibi` or `big uma` - beside a `Model` row naming
+the root empty, so the class is visible without a console. Measured: the five rows cost 0.024 ms per redraw on a mini
+and 0.041 ms on a full-size model.
 
 ## Which button builds the outline
 
-Both `Fix mini` and `Outlines` call the same builder - `outline_mini` in `operators/AddonOperators.py`, which is
-`Fix mini`'s outline step moved to module level - so a mini gets the `Solidify` shell whichever button was pressed, and
-a second press refreshes it instead of stacking another. `Outlines` decides by class before it reads any manifest: a
-mini's shell comes from this add-on rather than from a shader library, so it must not be refused for want of a manifest
-that says nothing about minis.
+`Outlines` owns the chibi shell: the builder is `outline_mini` in `operators/AddonOperators.py` (the code `Fix mini`
+used to call), and `Outlines` decides by class before it reads any manifest - a mini's shell comes from this add-on
+rather than from a shader library, so it must not be refused for want of a manifest that says nothing about minis.
+`Fix mini` builds no shell at all: its job is the face, and the two buttons are pressed in that order.
 
 | model | what `Outlines` builds |
 |---|---|
 | full-size | the shader library's geometry group, unchanged (`Uma Outlines` -> `Uma Outline v2`) |
-| mini, parts separate | `outline_mini`: a `Solidify` + `Weld` per part, the face sealed, no card shelled |
+| mini, fixed | `outline_mini`: a `Solidify` + `Weld` per part, the face sealed, no card shelled |
 | mini, not fixed yet | **refused**, with a message saying to run `Fix mini` first |
 
 The refusal is the third case because the shell keys off part *names* - `_face0` is the face to seal, and `_eye`,
 `_mayu`, `_cheek` are flat cards to skip - and a freshly imported mini is one object wearing every material: nothing
 would be sealed and the body's shell would be drawn inside the face. Measured: that refusal adds no modifier at all.
 
-Measured with `Tools/verify_outline_routing.py`: **62 checks, 0 failures** over 10 mini exports and one full-size model
+Measured with `Tools/verify_outline_routing.py`: **72 checks, 0 failures** over 10 mini exports and one full-size model
 (437 bones). Per mini, `Outlines` alone shells 4 parts and seals the face at width 0.00447-0.00474, the sealed copy's
-stack comes out `Armature -> Mini Outline -> Mini Outline Shell Only`, and `Fix mini` followed by `Outlines` leaves one
-shell per part and one sealed copy - not two of either. On the full-size model the same press builds the library's
-group and no `Mini Outline` at all.
+stack comes out `Armature -> Mini Outline -> Mini Outline Shell Only`, `Fix mini` leaves no shell for it, and a second
+`Outlines` press refreshes that shell rather than stacking a second one. On the full-size model the same press builds
+the library's group and no `Mini Outline` at all.
 
 **The trap that run found:** sealing removes the *previous* copy from `bpy.data` before making the new one, which leaves
 the caller's list of the model's meshes holding a dead reference - so rebuilding a mini that already carried a shell
 raised `ReferenceError: StructRNA of type Object has been removed` part-way through the part list. The parts are now
-chosen before the face is sealed. `Fix mini` could not hit it, because a second `Fix mini` is refused; `Outlines` can be
-pressed twice.
+chosen before the face is sealed, which is what makes a second press safe.
+
+## Several minis in one file
+
+Each run is scoped to the model it was pressed on, in two places that used to be file-wide:
+
+| what | why it leaked | now |
+|---|---|---|
+| the selection | `separate_by_materials` acts on what is selected, and a selection left over from another mini had this run separate, join and delete *that* model's parts | the model's own meshes are made the whole selection before the first operator, and nothing else is ever selected |
+| the materials | `addfaceselector` walked `bpy.data.materials`, and every mini wears the same `_eye` / `_mouth` / `_mayu` names - so fixing one mini gave each *other* mini a second `MiniUma Face Selector` | the model's own slots, and a material that already carries a selector is refreshed in place |
+
+Measured with `Tools/verify_mini_uma.py`'s two-model section, which imports two minis into one file and fixes them one
+after the other: each mini ends with **exactly one selector per face material**, the first mini's materials and part
+count are unchanged by the second run, and the first run leaves the second mini's face materials without a selector at
+all. Before the scoping, that last check reads one selector on the other mini's materials - which the second run then
+turns into two.
+
+**The second run was refused by accident before this.** All three parts the operator looks for survive a successful
+run, and the eyes become `_eye_L` / `_eye_R`, so the missing-parts test cannot tell a fixed model from a fresh one: the
+old code only refused because its selection was narrow enough to make the test fire. The refusal is now the first thing
+the operator does, and reads a `uma_mini_fixed` stamp on the root empty - or, for files made before the stamp, the
+split eyes or the outline the run used to build.
 
 ## Shading a mini is refused, and says why
 
@@ -156,13 +183,14 @@ things about the steps above:
 
 1. the eye split left two objects, one named `_L` and one `_R`, and no material is worn by both;
 2. every material that was given a selector says what it is - `1` eye, `2` mouth, `3` brows - exactly once;
-3. every part that should carry the outline does, with the weld immediately in front of it, and the eyes, brows
-   and blush carry none; the sealed face copy's stack is `Armature -> Mini Outline -> Mini Outline Shell Only`;
+3. **nothing the run left carries an outline** - no `Mini Outline` modifier and no sealed face copy, because that is
+   `Outlines`' work and this gate is what keeps the two apart;
 4. a second `Fix mini` over the result is refused rather than attempted.
 
-Measured over 12 mini exports plus one full-size model: **98 checks, 98 pass, 0 fail**, with each of the four
-above run once per mini. `--selftest` feeds every judgement a case it has to reject, so a gate that stopped
-noticing one of them goes red without a model.
+Two further checks per line come from the two-model section (*Several minis in one file*), which imports two minis into
+one file and fixes them one after the other. Measured over 10 mini exports plus one full-size model: **89 checks, 0
+failures**. `--selftest` feeds every judgement a case it has to reject, so a gate that stopped noticing one of them
+goes red without a model.
 
 ## What broke: the rings were found by vertex index
 

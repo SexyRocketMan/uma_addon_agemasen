@@ -1130,6 +1130,30 @@ def seal_mini_face_outline(context, meshes, material):
         return []
 
 
+#: The ID property a fixed model's root carries. `Fix mini` refuses a second run, and the parts being separate objects
+#: is the only other evidence of that - the outline used to be the second witness, but it belongs to `Outlines` now, so
+#: a mini nobody has outlined yet is still a fixed mini.
+MINI_FIXED_PROPERTY = "uma_mini_fixed"
+
+
+def mini_is_fixed(root, meshes):
+    """True when this model has been through `Fix mini`.
+
+    Three witnesses, because the operator cannot be run twice safely and a fixed model still carries every part it
+    looks for: the stamp it writes, and - for files made before the stamp - the split eyes it leaves, or the outline
+    the same run used to build before that became `Outlines`' work.
+    """
+    if root is not None and root.get(MINI_FIXED_PROPERTY):
+        return True
+    for obj in meshes or []:
+        if any(modifier.name == FIXMINI_OUTLINE_MODIFIER for modifier in obj.modifiers):
+            return True
+        name = obj.name
+        if "_eye" in name.lower() and name.endswith(("_L", "_R")):
+            return True
+    return False
+
+
 def mini_parts_missing(meshes):
     """The parts of `FIXMINI_PARTS` that no object is named after - what `separate_by_materials` creates on a mini.
 
@@ -1193,22 +1217,24 @@ class FixMini(bpy.types.Operator):
     def execute(self, context: bpy.types.Context):
         
         root = self.uppermost(context.active_object)
+        # A model that has been through this is refused **before** anything is separated or joined. Every part the
+        # test below looks for is still there afterwards - the eyes are `_eye_L` / `_eye_R` and the mouth survives -
+        # so that test cannot tell a fixed model from a fresh one.
+        if mini_is_fixed(root, self.model_meshes(context, root)):
+            self.report({'WARNING'}, "This mini has already been fixed: its parts are separate objects and its eyes "
+                                   "are split per side. Import it again to run this from the start")
+            return {'CANCELLED'}
+        # The selection is scoped to this model before anything acts on one, and it stays that way: a file can hold
+        # several minis, and every step below hands a selection to an operator that would work on theirs too.
+        self.select_only(context, self.model_meshes(context, root))
         bpy.ops.mmd_tools.separate_by_materials()
-        mesh_objs = context.selected_objects
-        for obj in mesh_objs:
+        mesh_objs = self.model_meshes(context, root)
+        for obj in bpy.data.objects:
             obj.select_set(False)
 
         missing = [part for part in FIXMINI_PARTS
                    if not any(obj.type == 'MESH' and part in obj.name for obj in mesh_objs)]
         if missing:
-            # A model that has already been through this carries the shell, and its parts are separate objects by
-            # then - so the same refusal would be right about the names and wrong about the reason.
-            if any(modifier.name == FIXMINI_OUTLINE_MODIFIER
-                   for obj in self.model_meshes(context, root) for modifier in obj.modifiers):
-                self.report({'WARNING'}, "This mini has already been fixed: its parts are separate objects and it "
-                                       "carries a '%s' shell. Import it again to run this from the start"
-                            % FIXMINI_OUTLINE_MODIFIER)
-                return {'CANCELLED'}
             self.report({'ERROR'}, "Not a mini umamusume model: nothing is named %s, so there is no face to fix - "
                                    "this operator expects the parts _mouth, _eye and _face0" % ", ".join(missing))
             return {'CANCELLED'}
@@ -1217,17 +1243,21 @@ class FixMini(bpy.types.Operator):
         self.fixnormal(mesh_objs, context)
         self.fixuv(context)
         bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.ops.mmd_tools.separate_by_materials()
-        bpy.ops.object.select_all()
+        # Only the face `fixnormal` joined is separated here, and it is made active first: `separate_by_materials`
+        # works on the active object, so selecting the whole model for it leaves the eyes inside the face and the
+        # split below with nothing to split.
+        if context.active_object is not None:
+            self.select_only(context, [context.active_object])
+            bpy.ops.mmd_tools.separate_by_materials()
+        bpy.ops.object.select_all(action='DESELECT')
 
         self.spliteyes(context, root)
-        if self.addfaceselector() == 0:
+        if self.addfaceselector(self.model_meshes(context, root)) == 0:
             self.report({'WARNING'}, "The face selector was not added, see the console")
 
-        if self.addoutline(context, root) == 0:
-            self.report({'WARNING'}, "The chibi outline was not added, see the console")
-
-        self.report({'INFO'}, "Mini umamusume model fixed")
+        if root is not None:
+            root[MINI_FIXED_PROPERTY] = 1
+        self.report({'INFO'}, "Mini umamusume model fixed - press Outlines for its line")
         return {'FINISHED'}
 
     def fixblush(self, mesh_objs):
@@ -1293,9 +1323,21 @@ class FixMini(bpy.types.Operator):
         bpy.ops.mesh.select_all(action='SELECT')
         bpy.ops.mesh.separate(type='LOOSE')
 
-        # 删除
+        # 删除: the piece `separate` just made, when there was one - a mouth in a single island makes none, and an
+        # empty selection here used to raise IndexError out of the whole operator.
         bpy.ops.object.mode_set(mode='OBJECT')
-        bpy.data.objects.remove(context.selected_objects[-1], do_unlink=True)
+        if context.selected_objects:
+            bpy.data.objects.remove(context.selected_objects[-1], do_unlink=True)
+        # The removal can be the mouth object itself, which leaves the caller's list holding a dead reference: every
+        # read of it raises `ReferenceError`, so the survivors are what this hands back.
+        live = []
+        for obj in mesh_objs:
+            try:
+                obj.name
+            except ReferenceError:
+                continue
+            live.append(obj)
+        mesh_objs = live
 
         # 合并eye和face对象
         for obj in mesh_objs:
@@ -1393,8 +1435,26 @@ class FixMini(bpy.types.Operator):
             obj = obj.parent
         return obj
 
+    @staticmethod
+    def select_only(context, objects):
+        """Make `objects` the whole selection, with the first of them active - and nothing else in the file.
+
+        The steps below hand a selection to `mmd_tools.separate_by_materials`, and it separates whatever is selected:
+        in a file holding two minis, a selection left over from the other one has this run separate, join and delete
+        the other model's parts.
+        """
+        for obj in context.view_layer.objects:
+            if obj.select_get():
+                obj.select_set(False)
+        objects = [obj for obj in objects if obj is not None]
+        for obj in objects:
+            obj.select_set(True)
+        if objects:
+            context.view_layer.objects.active = objects[0]
+        return objects
+
     def model_meshes(self, context, root):
-        """Every mesh of the model under `root`, plus whatever is selected - the operator runs on a selection."""
+        """Every mesh of the model under `root`, or - only when `root` yields none - whatever is selected."""
         found = []
 
         def add(obj):
@@ -1414,6 +1474,8 @@ class FixMini(bpy.types.Operator):
                 walk(root)
         except ReferenceError:
             pass
+        if found:
+            return found
         for obj in list(context.selected_objects) + [context.active_object]:
             if obj is not None:
                 add(obj)
@@ -1478,13 +1540,17 @@ class FixMini(bpy.types.Operator):
         return split
 
 
-    def addfaceselector(self):
-        """Point every face part's base texture at the atlas classifier, one `Type` per material.
+    def addfaceselector(self, meshes):
+        """Point each of this model's face parts at the atlas classifier, one `Type` per material.
 
         `Uma_Utils.blend` carries `MiniUma Face Selector`, a 37-node classifier that picks the right region of the
         face atlas from a part's own UVs, so the eyes, mouth and brows sample their own pages instead of the skin
         disc. The group is appended into the file rather than linked: the model has to keep working when the add-on
         does not.
+
+        The materials come from `meshes`, this model's own parts, and not from `bpy.data.materials`: every mini in a
+        file wears the same `_eye` / `_mouth` / `_mayu` names, so a file-wide pass gives each *other* mini a second
+        selector every time one of them is fixed. A material that already carries one is refreshed in place.
         """
         from . import ShaderManifest
 
@@ -1506,9 +1572,15 @@ class FixMini(bpy.types.Operator):
             print(f"Fix mini: {group_name} is not in {FIXMINI_SELECTOR_BLEND}")
             return 0
 
-        added = 0
-        for material in bpy.data.materials:
-            if material.users == 0 or material.node_tree is None:
+        materials = []
+        for mesh in meshes:
+            for slot in mesh.material_slots:
+                if slot.material is not None and slot.material not in materials:
+                    materials.append(slot.material)
+
+        added = refreshed = 0
+        for material in materials:
+            if material.node_tree is None:
                 continue
             face_type = next((kind for key, kind in face_types if key in material.name), None)
             if face_type is None:
@@ -1524,22 +1596,26 @@ class FixMini(bpy.types.Operator):
             if tex_uv is None or base_tex is None:
                 print(f"Fix mini: {material.name} has no MMDTexUV or Base Tex node")
                 continue
-            selector = nodes.new('ShaderNodeGroup')
-            selector.node_tree = group
-            selector.location = (base_tex.location.x - 240, base_tex.location.y - 120)
+            selector = next((node for node in nodes if node.type == 'GROUP' and node.node_tree is not None
+                             and node.node_tree.name.startswith(group_name)), None)
+            if selector is None:
+                selector = nodes.new('ShaderNodeGroup')
+                # The tree first: a group node that has none has no sockets, so a link made before this raises
+                # `IndexError: index 0 out of range, size 0`.
+                selector.node_tree = group
+                selector.location = (base_tex.location.x - 240, base_tex.location.y - 120)
+                links.new(tex_uv.outputs['Base UV'], selector.inputs[0])
+                links.new(selector.outputs[0], base_tex.inputs['Vector'])
+                added += 1
+            else:
+                selector.node_tree = group
+                refreshed += 1
             selector.inputs[1].default_value = 0
             selector.inputs[2].default_value = face_type
-            links.new(tex_uv.outputs['Base UV'], selector.inputs[0])
-            links.new(selector.outputs[0], base_tex.inputs['Vector'])
-            added += 1
-        print(f"Fix mini: added face selector to {added} material(s)")
-        return added
+        print(f"Fix mini: added face selector to {added} material(s), refreshed {refreshed}")
+        return added + refreshed
 
     def sealfaceoutline(self, context, meshes, material):
         """The sealed face copy, from `seal_mini_face_outline`."""
         return seal_mini_face_outline(context, meshes, material)
-
-    def addoutline(self, context, root):
-        """Give every part of the model a chibi outline, as `outline_mini` does for `Outlines` too."""
-        return outline_mini(context, self.model_meshes(context, root))[0]
 
