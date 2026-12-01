@@ -102,6 +102,53 @@ is a substring of `mchr`, so the markers are matched as written.
 `describe_mini` prints the verdict and the signals that fired, and names a model that trips one or two as such rather
 than reporting it as full-size: that is a signal that has moved, and the log line is what a report of it arrives with.
 
+## Which button builds the outline
+
+Both `Fix mini` and `Outlines` call the same builder - `outline_mini` in `operators/AddonOperators.py`, which is
+`Fix mini`'s outline step moved to module level - so a mini gets the `Solidify` shell whichever button was pressed, and
+a second press refreshes it instead of stacking another. `Outlines` decides by class before it reads any manifest: a
+mini's shell comes from this add-on rather than from a shader library, so it must not be refused for want of a manifest
+that says nothing about minis.
+
+| model | what `Outlines` builds |
+|---|---|
+| full-size | the shader library's geometry group, unchanged (`Uma Outlines` -> `Uma Outline v2`) |
+| mini, parts separate | `outline_mini`: a `Solidify` + `Weld` per part, the face sealed, no card shelled |
+| mini, not fixed yet | **refused**, with a message saying to run `Fix mini` first |
+
+The refusal is the third case because the shell keys off part *names* - `_face0` is the face to seal, and `_eye`,
+`_mayu`, `_cheek` are flat cards to skip - and a freshly imported mini is one object wearing every material: nothing
+would be sealed and the body's shell would be drawn inside the face. Measured: that refusal adds no modifier at all.
+
+Measured with `Tools/verify_outline_routing.py`: **62 checks, 0 failures** over 10 mini exports and one full-size model
+(437 bones). Per mini, `Outlines` alone shells 4 parts and seals the face at width 0.00447-0.00474, the sealed copy's
+stack comes out `Armature -> Mini Outline -> Mini Outline Shell Only`, and `Fix mini` followed by `Outlines` leaves one
+shell per part and one sealed copy - not two of either. On the full-size model the same press builds the library's
+group and no `Mini Outline` at all.
+
+**The trap that run found:** sealing removes the *previous* copy from `bpy.data` before making the new one, which leaves
+the caller's list of the model's meshes holding a dead reference - so rebuilding a mini that already carried a shell
+raised `ReferenceError: StructRNA of type Object has been removed` part-way through the part list. The parts are now
+chosen before the face is sealed. `Fix mini` could not hit it, because a second `Fix mini` is refused; `Outlines` can be
+pressed twice.
+
+## Shading a mini is refused, and says why
+
+`supports` is a top-level field in each shader manifest - `["big"]`, `["mini"]` or both - **absent meaning `["big"]`**,
+so a manifest that forgets the field cannot enable a mini. `Shading`'s `poll` refuses the wrong class with
+`poll_message_set`, naming the shader and where a mini's outline and face come from instead; a greyed-out button on its
+own is what this replaces. The run makes the same check itself (`unsupported_class`), because a poll is a UI state that
+a keymap or a script steps around.
+
+Both shipped manifests declare `["big"]`. The failure mode behind the field is that shading a mini *does not fail*: the
+shader asks for maps the export does not carry and `bind_texture` returns False without raising.
+
+Measured with `Tools/verify_shader_supports.py`: **19 checks, 0 failures** - each shipped manifest declares its classes
+and the reader returns them, `Shading` allows a full-size model and refuses a mini with a message naming the shader,
+`Outlines` and `Fix mini`, and the direction reverses for a manifest declaring `["mini"]`, planted for the length of the
+run and removed afterwards: that one is allowed on a mini and refused on a full-size model. The reversal is what says
+the declaration is read rather than the class alone.
+
 ## The gate
 
 `Tools/verify_mini_uma.py` in the viewer repository asks five questions per model, and the last one asks four

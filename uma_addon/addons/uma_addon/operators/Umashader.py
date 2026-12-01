@@ -23,6 +23,7 @@ from ..config import __addon_name__
 from ..utils.Utils import find_file_by_keywords
 from ..utils import audit
 from . import ShaderManifest
+from . import ModelInfo
 
 # The central shading control (one place to set the look, per-character overrides) lives in its own file so it can
 # be removed on its own; the panel still draws and Shading still runs without it. Same for the face-normal step.
@@ -2786,6 +2787,33 @@ def leave_mode_as_found(context, mode):
     return True
 
 
+def unsupported_class(manifest, context):
+    """`(model class, classes the manifest supports)` when this shader cannot shade this model, else `None`.
+
+    A manifest declares what it was built for (`supports`, absent meaning `("big",)`), and the classes are not
+    interchangeable: a mini's export carries `_diff` textures and none of the `_ctrl`/`_base`/`_shad_c`/`_emi` maps the
+    shader reads, so the run does not fail - it produces nonsense. Both the button's `poll` and the run itself ask here,
+    because a poll a keymap or a script can step around is not the whole answer.
+    """
+    model = ModelInfo.model_class(context)
+    declared = ShaderManifest.supports(manifest)
+    if model in declared:
+        return None
+    return model, declared
+
+
+def unsupported_message(manifest, model, declared):
+    """What to say when a shader meets the wrong class of model: two sentences, no measurements."""
+    name = (manifest or {}).get("id") or "this shader"
+    supported = " and ".join(declared) if declared else "no"
+    if model == "mini":
+        return ("%s shades %s models, and this is a mini: a mini's export has none of the maps the shader is built "
+                "from, so shading it produces nonsense rather than failing. Its line comes from Outlines, and Fix mini "
+                "gives it its face" % (name, supported))
+    return ("%s shades %s models only, and this is a full-size one. Choose a shader that supports it in the Shading "
+            "panel" % (name, supported))
+
+
 class ApplyShader(bpy.types.Operator):
     '''Apply uma shader to the model'''
     bl_idname = "uma.apply_shader"
@@ -2794,7 +2822,17 @@ class ApplyShader(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return context.active_object and context.active_object.type == 'MESH' and len(context.selected_objects) == 1
+        if not (context.active_object and context.active_object.type == 'MESH'
+                and len(context.selected_objects) == 1):
+            return False
+        manifest, _problems = ShaderManifest.active(context)
+        refused = unsupported_class(manifest, context)
+        if refused is not None:
+            # A greyed-out button says nothing about why, and this refusal is a fact about the model rather than a
+            # state the user can leave; the message is what makes it actionable.
+            cls.poll_message_set(unsupported_message(manifest, *refused))
+            return False
+        return True
 
     def execute(self, context: bpy.types.Context):
         """One `Shading` pass, which leaves the mode exactly as it found it.
@@ -2854,6 +2892,14 @@ class ApplyShader(bpy.types.Operator):
             self.report({'ERROR'}, "no shader manifest: %s" % "; ".join(problems or ["unknown reason"]))
             return {'CANCELLED'}
         audit.log("Shading", "shader %r, library %r", manifest.get("id"), manifest.get("blend"))
+        # The same refusal the button's poll makes, reached by a keymap, a script or a re-run of a macro: a poll is a
+        # UI state, and the run is what must not happen.
+        refused = unsupported_class(manifest, context)
+        if refused is not None:
+            audit.check("Shading", "the shader supports this model's class", False,
+                        "%s against %s" % (refused[0], list(refused[1])))
+            self.report({'ERROR'}, unsupported_message(manifest, *refused))
+            return {'CANCELLED'}
         for problem in problems:
             audit.warn("Shading", "the manifest of %s: %s" % (manifest.get('id'), problem))
             print(f"[uma_addon] the manifest of {manifest.get('id')}: {problem}")
@@ -3253,8 +3299,10 @@ class ApplyOutlines(bpy.types.Operator):
     """Build or update the outline shell on the selected model: a displaced, flipped copy of the mesh, drawn with the
     outline's own materials.
 
-    The cutout finds the model's own cut holes by sampling the *shaded* material's base map, so shade first; a re-run
-    adopts a shell that is already there and re-wires what is missing.
+    A mini gets a `Solidify` shell of its own instead, built per part: its export carries no `UMA_OutlineWidth` and no
+    `UV4` normal set for the geometry group to read. The cutout finds the model's own cut holes by sampling the
+    *shaded* material's base map, so shade first; a re-run adopts a shell that is already there and re-wires what is
+    missing.
     """
 
     bl_idname = "uma.apply_outlines"
@@ -3265,7 +3313,32 @@ class ApplyOutlines(bpy.types.Operator):
     def poll(cls, context: bpy.types.Context):
         return context.active_object is not None and context.active_object.type == 'MESH'
 
+    def build_mini(self, context):
+        """The chibi half: `Fix mini`'s own shell builder, so both routes produce the same object."""
+        from . import AddonOperators as mini
+        meshes = ModelInfo.model_meshes(ModelInfo.model_object(context))
+        missing = mini.mini_parts_missing(meshes)
+        if missing:
+            self.report({'ERROR'}, "This mini is one object wearing every material, so nothing is named %s: the "
+                                   "shell would be drawn inside its own face. Run \"Fix mini umamusume model\" "
+                                   "first, then this" % ", ".join(missing))
+            return {'CANCELLED'}
+        outlined, sealed = mini.outline_mini(context, meshes)
+        if not outlined:
+            self.report({'WARNING'}, "no part of the mini took a shell, see the console")
+            return {'CANCELLED'}
+        audit.log("Outlines", "mini: %d part(s), face sealed %s", outlined, sealed)
+        self.report({'INFO'}, "Chibi outline built on %d part(s)%s"
+                    % (outlined - (1 if sealed else 0), ", with the face sealed" if sealed else ""))
+        return {'FINISHED'}
+
     def execute(self, context: bpy.types.Context):
+        # The class is decided and logged before the manifest is read: a mini's shell comes from this add-on rather
+        # than from a shader library, so it must not be refused for want of a manifest that says nothing about it.
+        print("[uma_addon] outlines: %s" % ModelInfo.describe_mini(context))
+        if ModelInfo.is_mini_model(context):
+            return self.build_mini(context)
+
         manifest, problems = ShaderManifest.active(context)
         if manifest is None:
             self.report({'ERROR'}, "no shader manifest: %s" % "; ".join(problems or ["unknown reason"]))

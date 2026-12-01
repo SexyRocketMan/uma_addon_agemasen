@@ -60,6 +60,15 @@ REQUIRED_TEXT = ("id", "name", "blend", "collection", "sun")
 REQUIRED_LIST = ("parts",)
 REQUIRED_DICT = ("textures",)
 
+#: The classes of model a shader can be built for, and what a manifest that says nothing is taken to support.
+#:
+#: **Absent means `("big",)`**, which is what this add-on was written against: a manifest that forgets the field must
+#: not enable a mini, because a mini's export carries none of the maps the shader reads (`_ctrl`, `_base`, `_shad_c`,
+#: `_emi`) - the run produces nonsense rather than failing, so nothing about it announces itself.
+SUPPORTS_FIELD = "supports"
+SUPPORTS = ("big", "mini")
+DEFAULT_SUPPORTS = ("big",)
+
 _LOADED = {}
 
 
@@ -79,6 +88,21 @@ def blend_path(name):
     so a library file has one address in the code and one place to look when a path is wrong.
     """
     return os.path.join(DIRECTORY, name)
+
+
+def supports(manifest):
+    """The classes of model `manifest` declares it can shade, as tokens from `SUPPORTS`.
+
+    A manifest that says nothing supports `DEFAULT_SUPPORTS`; one that names a token this add-on does not know
+    supports nothing at all, so a typo locks a shade out loudly instead of quietly enabling a class it cannot draw.
+    """
+    declared = (manifest or {}).get(SUPPORTS_FIELD)
+    if declared is None:
+        return DEFAULT_SUPPORTS
+    if not isinstance(declared, list):
+        return ()
+    return tuple(class_name for class_name in SUPPORTS
+                 if class_name in [str(value).lower() for value in declared])
 
 
 def _read(path):
@@ -158,6 +182,17 @@ def validate(manifest):
         # `outline.blend` is optional and means "take the outline group out of this other library" (2.24.0). A
         # non-text value there would be silently ignored by the apply step, so it is a problem rather than a shrug.
         problems.append("'outline.blend' is present but not a file name")
+
+    if SUPPORTS_FIELD in manifest:
+        declared = manifest.get(SUPPORTS_FIELD)
+        if not isinstance(declared, list):
+            problems.append("'%s' is not a list of model classes" % SUPPORTS_FIELD)
+        else:
+            unknown = [value for value in declared if str(value).lower() not in SUPPORTS]
+            if unknown:
+                problems.append("'%s' names %s, and the classes are %s" % (SUPPORTS_FIELD, unknown, list(SUPPORTS)))
+            elif not declared:
+                problems.append("'%s' is empty, so this shader would shade no model at all" % SUPPORTS_FIELD)
 
     seen = set()
     for row in manifest.get("settings") if isinstance(manifest.get("settings"), list) else []:
@@ -241,9 +276,9 @@ def items():
     for manifest_id in order:
         manifest = found[manifest_id]
         entries.append((manifest_id, manifest.get("name") or manifest_id,
-                        "%s: %d setting(s), shaded from %s"
+                        "%s: %d setting(s), for %s model(s), shaded from %s"
                         % (manifest.get("name") or manifest_id, len(manifest.get("settings") or []),
-                           manifest.get("blend") or "?")))
+                           " and ".join(supports(manifest)) or "no", manifest.get("blend") or "?")))
     return entries
 
 

@@ -75,6 +75,7 @@ Three modules read fields out of a manifest: `ShaderManifest.py` (load/validate/
 | `group_hints` | `Umashader.py:1152-1158`; `UmaShaderControl.py:147, 394-399` | which group nodes count as this shader (exact match plus a `.NNN` suffix) |
 | `settings` | `UmaShaderControl.py:133-149` and everything downstream | the panel rows, the ID properties, the drivers |
 | `shipped_textures` | `Umashader.py:359-364` | path of the blush map, resolved beside the manifest |
+| `supports` | `ShaderManifest.supports`; `Umashader.unsupported_class` and `ApplyShader.poll` | which classes of model this shader can shade (`["big"]`, `["mini"]`, both), **absent meaning `["big"]`** so a manifest that omits it cannot enable a mini. Added after this census; see `docs/MINI_UMA.md` |
 
 A settings row is read for exactly these sub-fields:
 
@@ -103,7 +104,8 @@ A settings row is read for exactly these sub-fields:
 * `settings[].name` is optional: the label falls back to `input` and then `key` (`UmaShaderControl.py:774`).
 
 So of 14 top-level keys, 13 are read; of the 13 fields a settings row can carry, 12 are read and `min` is not;
-`notes` is read by nothing.
+`notes` is read by nothing. A fifteenth key, `supports`, was added after this census and is read by
+`ShaderManifest.supports`.
 
 ## 3. Prose and data
 

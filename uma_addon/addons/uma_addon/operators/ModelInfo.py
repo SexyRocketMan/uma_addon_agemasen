@@ -28,6 +28,10 @@ MINI_SIGNALS = ("no %s bone" % MINI_ABSENT_BONE,
                 "%s material" % MINI_MATERIAL_MARKERS[0],
                 "%s material" % MINI_MATERIAL_MARKERS[1])
 
+#: The classes of model this add-on tells apart: a full-size character and a mini. A shader manifest's `supports` is
+#: written in these two tokens.
+MODEL_CLASSES = ("big", "mini")
+
 
 def model_object(context=None):
     """The mesh the rows describe: the active one, else the first selected."""
@@ -137,6 +141,15 @@ def is_mini_model(context=None):
     context = context or bpy.context
     meshes = model_meshes(model_object(context))
     return bool(meshes) and len(mini_signals(meshes)) == len(MINI_SIGNALS)
+
+
+def model_class(context=None):
+    """`"mini"` or `"big"` - the token a shader manifest's `supports` is written in.
+
+    Two classes and not a boolean, because a manifest declares a list: a shader written for one class can say so, and
+    one that some day suits both names both.
+    """
+    return MODEL_CLASSES[1] if is_mini_model(context) else MODEL_CLASSES[0]
 
 
 def describe_mini(context=None):
