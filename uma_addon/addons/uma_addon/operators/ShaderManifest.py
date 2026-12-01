@@ -226,7 +226,12 @@ def validate(manifest):
 
 
 def load(manifest_id=None):
-    """`(manifest, problems)` for one id, read once. `None` only when the JSON cannot be read at all."""
+    """`(manifest, problems)` for one id, read once and **expanded**. `None` only when the JSON cannot be read at all.
+
+    A manifest that names an `extends` parent is merged with it here, so every reader downstream - `Umashader`,
+    `UmaShaderControl`, the gates - sees one flat object and needs no knowledge of the schema: the expansion is what
+    they already understand.
+    """
     manifest_id = manifest_id or DEFAULT_ID
     if manifest_id in _LOADED:
         return _LOADED[manifest_id]
@@ -234,9 +239,117 @@ def load(manifest_id=None):
     if manifest is not None and not isinstance(manifest, dict):
         manifest, problems = None, ["%s does not hold a JSON object" % path_for(manifest_id)]
     if manifest is not None:
-        problems = validate(manifest)
+        expanded, expansion_problems = expand(manifest, (manifest_id,))
+        manifest = expanded
+        problems = list(expansion_problems) + (validate(manifest) if manifest is not None else [])
     _LOADED[manifest_id] = (manifest, problems)
     return manifest, problems
+
+
+#: The field that names the interface a manifest inherits from: the id of another manifest in this folder.
+EXTENDS_FIELD = "extends"
+
+#: Keys a shader states for itself and never inherits: they name the shader or its file.
+OWN_KEYS = ("id", "name", "blend", "group_hints", "supports")
+
+#: Keys merged entry by entry rather than replaced. A missing entry in the child keeps the parent's; a `null` in the
+#: child removes the role.
+LAID_OVER_KEYS = ("materials", "shipped_textures")
+
+#: Keys replaced per recipe: a shader that binds different nodes writes the whole recipe, one that binds the same
+#: nodes writes nothing and keeps the parent's.
+PER_RECIPE_KEYS = ("textures",)
+
+
+def _sections(rows):
+    """The section names in the order they first appear."""
+    found = []
+    for row in rows:
+        if row.get("section") not in found:
+            found.append(row.get("section"))
+    return found
+
+
+def _identical_row(left, right):
+    """True when two settings rows are the same row: the same `stem`, or else the same `key`."""
+    if left.get("stem") and right.get("stem"):
+        return left["stem"] == right["stem"]
+    return bool(left.get("key")) and left.get("key") == right.get("key")
+
+
+def merge_settings(parent_rows, child_rows):
+    """The two lists as one panel, in the order the shipped files already have.
+
+    The child's sections come first, in the order it wrote them; the parent's follow, in the parent's order. Inside a
+    section the child's rows keep their order and a parent row the child restates is replaced **field by field in
+    place**, which is how a shader corrects one tooltip without restating the row or moving it down the panel.
+    """
+    child_sections = _sections(child_rows)
+    parent_sections = [section for section in _sections(parent_rows) if section not in child_sections]
+    merged = []
+    for section in child_sections + parent_sections:
+        rows = [dict(row) for row in child_rows if row.get("section") == section]
+        for parent_row in (row for row in parent_rows if row.get("section") == section):
+            match = next((row for row in rows if _identical_row(row, parent_row)), None)
+            if match is None:
+                rows.append(dict(parent_row))
+            else:
+                restated = dict(parent_row)
+                restated.update(match)
+                rows[rows.index(match)] = restated
+        merged.extend(rows)
+    return merged
+
+
+def expand(manifest, seen=()):
+    """`(expanded, problems)` - `manifest` with everything it inherits from its `extends` parent folded in.
+
+    The schema is additive: a manifest with no `EXTENDS_FIELD` comes back as itself, so every file that exists today
+    loads exactly as it did. A loop, a parent that cannot be read and a parent that is not an object are **reported**
+    rather than raised, like everything else in this module - the caller gets what could be built and a sentence saying
+    what could not.
+    """
+    parent_id = manifest.get(EXTENDS_FIELD) if isinstance(manifest, dict) else None
+    if not parent_id:
+        return dict(manifest), []
+    if parent_id in seen:
+        return None, ["'%s' loops: %s" % (EXTENDS_FIELD, " -> ".join(list(seen) + [parent_id]))]
+    parent, problems = _read(path_for(parent_id))
+    if parent is None:
+        return None, ["'%s' names %r, and %s" % (EXTENDS_FIELD, parent_id, "; ".join(problems))]
+    if not isinstance(parent, dict):
+        return None, ["'%s' names %r, and that file does not hold a JSON object" % (EXTENDS_FIELD, parent_id)]
+    parent, inherited = expand(parent, tuple(seen) + (parent_id,))
+    problems = list(problems) + list(inherited)
+    if parent is None:
+        return None, problems
+
+    merged = dict(parent)
+    merged.pop(EXTENDS_FIELD, None)
+    for key, value in manifest.items():
+        if key == EXTENDS_FIELD:
+            continue
+        if key in OWN_KEYS:
+            merged[key] = value
+        elif key in LAID_OVER_KEYS:
+            table = dict(parent.get(key) or {})
+            for entry, name in (value or {}).items():
+                if name is None:
+                    table.pop(entry, None)
+                else:
+                    table[entry] = name
+            merged[key] = table
+        elif key in PER_RECIPE_KEYS:
+            recipes = dict(parent.get(key) or {})
+            recipes.update(value or {})
+            merged[key] = recipes
+        elif key == "settings":
+            merged[key] = merge_settings(parent.get(key) or [], value or [])
+        else:
+            # `parts`, `source_image_nodes`, `part_inputs` and anything added later: the child's list or table is
+            # behaviour of its own - a part list is ordered, first substring wins - so it is taken whole.
+            merged[key] = value
+    return merged, problems
 
 
 def chosen_id(context=None):
