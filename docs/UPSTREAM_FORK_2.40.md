@@ -118,9 +118,10 @@ been handed out. The next build from this repository takes **2.41.0**, so no rep
 add-ons at one number, and the extension system sees an update rather than a reinstall of "the same" version.
 Keep the extension `id` (`uma_addon`) and name: it *is* the same add-on, and changing the id orphans installs.
 
-**Then attribution.** `Uma_Utils.blend` is a third party's library and ships inside their archive with no entry
-in `THIRD_PARTY.md`. It either gets an entry naming the source and its licence, or the face selector does not
-ship. This is a decision for whoever owns distribution, and it blocks that one topic only.
+**Then attribution - settled, it is not a third party.** `Uma_Utils.blend` and its `MiniUma Face Selector` are
+the repository owner's own work (`github.com/SexyRocketMan`), so there is nothing to attribute and nothing
+blocking. It now ships as `operators/shaders/Uma_Utils.blend` and the selector is ported; the fork's archive
+carried it with no entry anywhere, which is what made it look like someone else's.
 
 **Then port, topic by topic, each with its own commit and its own gate.** Not a `git merge`: their files share no
 history with this repository, so a three-way merge would present as whole-file rewrites.

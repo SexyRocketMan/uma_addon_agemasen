@@ -38,9 +38,10 @@ second, untextured eye. That is what "Fix mini" removes.
    what the three steps below need.
 6. `spliteyes` — each `_eye` object is cut at its own mid-`x` into `_L` and `_R`, the right half's materials
    copied so the two sides can be painted apart. An object already ending `_L` / `_R` is skipped.
-7. `sealfaceoutline` — a joined, welded copy of `_face0` + `_mouth` carrying only the shell material, with
+7. `addfaceselector` — the atlas classifier goes into every face material, one `Type` each.
+8. `sealfaceoutline` — a joined, welded copy of `_face0` + `_mouth` carrying only the shell material, with
    `Armature -> Solidify -> Mask` live so the line follows the pose and its thickness can be dialled to 0.
-8. `addoutline` — a `Solidify` shell on every remaining part, each with a `Weld` in front of it.
+9. `addoutline` — a `Solidify` shell on every remaining part, each with a `Weld` in front of it.
 
 Steps 7 and 8 replace the honest bug in step 3 below.
 
@@ -63,18 +64,26 @@ makes a welded duplicate of the face and mouth, gives it the shell material, and
 (`Mini Outline Shell Only`, driven by the vertex group `Solidify` writes). Measured on `1002_Silence Suzuka`:
 **5 objects outlined**, one of them the sealed face copy, at width 0.00461.
 
-**The face selector is not ported.** It is the 37-node `MiniUma Face Selector` group from
-`Uma_Utils.blend`, a third party's library, and `THIRD_PARTY.md` names neither the file nor its licence.
-`UPSTREAM_FORK_2.40.md` records what it does and what blocks it.
+**The face selector is in.** `addfaceselector` appends the 37-node `MiniUma Face Selector` out of
+`operators/shaders/Uma_Utils.blend` - which ships with the add-on, is the repository owner's own library, and is
+appended into the file rather than linked so a model keeps working without this add-on - and points each face
+material's base texture at it. One `Type` per material says what the part is, measured on `1002_Silence Suzuka`:
+`1` on both eyes, `2` on the mouth, `3` on both brows, five materials in all.
+
+That value is **data in the material**, not a setting of ours: it is the group's own input socket, so it travels
+with the file, survives the add-on being removed, and can be driven. Two panels draw it without knowing what it
+means (`UMA_PT_mini_face_material` in the material tab, `UMA_PT_mini_face_data` in the object's), listing each
+unlinked socket of the group - a socket added to the classifier appears in the UI with no code here - and a third
+(`UMA_PT_mini_outline_modifier`) puts the chibi outline's colour on the object that wears one.
 
 Running `Fix mini` on a model that has already been through it is refused with a message saying so, rather
 than splitting each eye half again: the parts are separate objects by then, so the names the operator looks
 for are gone from the selection while the model still carries the shell.
 
-These three steps are verified by a run, not by a gate: the log on `1002_Silence Suzuka` matches the fork
-they came from line for line (50 ring vertices by UV, 1 eye object split, 1 sealed face outline, 5 objects
-outlined at 0.00461). `Tools/verify_mini_uma.py` still covers the deletion only, and the checks for these
-steps are owed.
+These four steps are verified by a run, not by a gate: the log on `1002_Silence Suzuka` matches the fork they
+came from line for line (50 ring vertices by UV, 1 eye object split, the selector in 5 materials, 1 sealed face
+outline, 5 objects outlined at 0.00461), and the selector's node values were read back out of the saved file.
+`Tools/verify_mini_uma.py` still covers the deletion only, and the checks for these steps are owed.
 
 ## What broke: the rings were found by vertex index
 

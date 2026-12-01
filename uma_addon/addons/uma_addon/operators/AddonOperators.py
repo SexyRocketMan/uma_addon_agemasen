@@ -899,6 +899,10 @@ FIXMINI_WELD_DISTANCE = 5e-4
 #: turned down to nothing in the modifier tab without the original faces coming back with it.
 FIXMINI_SHELL_GROUP = "Mini Outline Shell"
 
+#: The face atlas classifier `addfaceselector` appends, and the library it comes from.
+FIXMINI_SELECTOR_GROUP = "MiniUma Face Selector"
+FIXMINI_SELECTOR_BLEND = "Uma_Utils.blend"
+
 
 def mini_outline_material():
     """The shell's material, created or repaired. It is a flat emission of `FIXMINI_OUTLINE_COLOR` on purpose.
@@ -1081,6 +1085,9 @@ class FixMini(bpy.types.Operator):
         bpy.ops.object.select_all()
 
         self.spliteyes(context, root)
+        if self.addfaceselector() == 0:
+            self.report({'WARNING'}, "The face selector was not added, see the console")
+
         if self.addoutline(context, root) == 0:
             self.report({'WARNING'}, "The chibi outline was not added, see the console")
 
@@ -1333,6 +1340,64 @@ class FixMini(bpy.types.Operator):
         bpy.ops.object.select_all(action='DESELECT')
         print(f"Fix mini: split {split} eye object(s) into L/R, {len(copies)} material(s) copied per side")
         return split
+
+
+    def addfaceselector(self):
+        """Point every face part's base texture at the atlas classifier, one `Type` per material.
+
+        `Uma_Utils.blend` carries `MiniUma Face Selector`, a 37-node classifier that picks the right region of the
+        face atlas from a part's own UVs, so the eyes, mouth and brows sample their own pages instead of the skin
+        disc. The group is appended into the file rather than linked: the model has to keep working when the add-on
+        does not.
+        """
+        from . import ShaderManifest
+
+        group_name = "MiniUma Face Selector"
+        face_types = (("_eye", 1), ("_mouth", 2), ("_mayu", 3))
+
+        group = bpy.data.node_groups.get(group_name)
+        if group is None:
+            blend_file = ShaderManifest.blend_path(FIXMINI_SELECTOR_BLEND)
+            try:
+                with bpy.data.libraries.load(blend_file, link=False) as (data_from, data_to):
+                    if group_name in data_from.node_groups:
+                        data_to.node_groups = [group_name]
+            except Exception as error:                   # noqa: BLE001 - a missing library is reported below
+                print(f"Fix mini: could not read {FIXMINI_SELECTOR_BLEND}: {error}")
+                return 0
+            group = bpy.data.node_groups.get(group_name)
+        if group is None:
+            print(f"Fix mini: {group_name} is not in {FIXMINI_SELECTOR_BLEND}")
+            return 0
+
+        added = 0
+        for material in bpy.data.materials:
+            if material.users == 0 or material.node_tree is None:
+                continue
+            face_type = next((kind for key, kind in face_types if key in material.name), None)
+            if face_type is None:
+                continue
+            nodes, links = material.node_tree.nodes, material.node_tree.links
+            tex_uv = next((node for node in nodes if 'mmd_tex_uv' in node.name), None)
+            if tex_uv is None:
+                tex_uv = next((node for node in nodes if node.type == 'GROUP' and node.node_tree
+                               and 'MMDTexUV' in node.node_tree.name), None)
+            base_tex = next((node for node in nodes if 'mmd_base' in node.name), None)
+            if base_tex is None:
+                base_tex = next((node for node in nodes if node.type == 'TEX_IMAGE'), None)
+            if tex_uv is None or base_tex is None:
+                print(f"Fix mini: {material.name} has no MMDTexUV or Base Tex node")
+                continue
+            selector = nodes.new('ShaderNodeGroup')
+            selector.node_tree = group
+            selector.location = (base_tex.location.x - 240, base_tex.location.y - 120)
+            selector.inputs[1].default_value = 0
+            selector.inputs[2].default_value = face_type
+            links.new(tex_uv.outputs['Base UV'], selector.inputs[0])
+            links.new(selector.outputs[0], base_tex.inputs['Vector'])
+            added += 1
+        print(f"Fix mini: added face selector to {added} material(s)")
+        return added
 
     def sealfaceoutline(self, context, meshes, material):
         """Give the face and mouth one shell of their own, as a welded copy wearing only the shell material.

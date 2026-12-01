@@ -632,4 +632,102 @@ class ShadingLookPanel(BasePanel, bpy.types.Panel):
             return
         # The switches go *inside* that draw, directly under the shader chooser - see its `switches` argument.
         draw_shading_control(layout, context, switches=lambda lay: _draw_shading_switches(lay, scene_props))
-    
+
+
+# --- the mini face selector, as data rather than as settings ------------------------------------------------
+#
+# `addfaceselector` puts a `MiniUma Face Selector` group in each face material and sets its `Type` there, so the
+# value that says what a part is lives in the material's own node tree - in the file, next to the geometry it
+# describes, and readable without this add-on. These panels are a drawer over whatever that group exposes rather
+# than a row per setting: a socket added to the group shows up here with no code, and the panel cannot drift out of
+# step with the value it draws because the value is the thing it drew.
+
+
+def _mini_selector_nodes(material):
+    """The face-selector group nodes in a material, or nothing when it carries none."""
+    if material is None or material.node_tree is None:
+        return []
+    return [node for node in material.node_tree.nodes
+            if node.type == 'GROUP' and node.node_tree is not None
+            and node.node_tree.name.startswith(FIXMINI_SELECTOR_GROUP)]
+
+
+def _draw_mini_selector(layout, material):
+    """One row per unlinked input of the selector: what the classifier reads from the material, not from the UVs."""
+    for node in _mini_selector_nodes(material):
+        column = layout.column(align=True)
+        for socket in node.inputs:
+            if socket.is_linked or not hasattr(socket, "default_value"):
+                continue
+            column.prop(socket, "default_value", text=socket.name, translate=False)
+
+
+class UMA_PT_mini_face_material(bpy.types.Panel):
+    bl_label = "Mini Uma Face"
+    bl_idname = "UMA_PT_mini_face_material"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "material"
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_mini_selector_nodes(getattr(context, "material", None)))
+
+    def draw(self, context):
+        _draw_mini_selector(self.layout, context.material)
+
+
+class UMA_PT_mini_face_data(bpy.types.Panel):
+    """The same rows in the object's own tab, one box per face material, for a part whose materials are not in view."""
+
+    bl_label = "Mini Uma Face"
+    bl_idname = "UMA_PT_mini_face_data"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "data"
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return obj is not None and obj.type == 'MESH' and any(
+            _mini_selector_nodes(slot.material) for slot in obj.material_slots)
+
+    def draw(self, context):
+        layout = self.layout
+        for slot in context.object.material_slots:
+            if not _mini_selector_nodes(slot.material):
+                continue
+            box = layout.box()
+            box.label(text=slot.material.name, icon='MATERIAL')
+            _draw_mini_selector(box, slot.material)
+
+
+class UMA_PT_mini_outline_modifier(bpy.types.Panel):
+    """The chibi outline's colour, on the object that wears one.
+
+    The shell's material is shared by every part of every model, so this edits the line's colour everywhere at once;
+    it is here rather than in the library because the value a user wants to change while looking at a chibi is this
+    one, not the material's socket list.
+    """
+
+    bl_label = "Mini Outline Color"
+    bl_idname = "UMA_PT_mini_outline_modifier"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "modifier"
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return obj is not None and obj.type == 'MESH' and FIXMINI_OUTLINE_MODIFIER in obj.modifiers
+
+    def draw(self, context):
+        layout = self.layout
+        material = bpy.data.materials.get(FIXMINI_OUTLINE_MATERIAL)
+        if material is None or material.node_tree is None:
+            layout.label(text="Outline material not found", icon='ERROR')
+            return
+        emission = next((node for node in material.node_tree.nodes if node.type == 'EMISSION'), None)
+        if emission is not None:
+            layout.prop(emission.inputs['Color'], "default_value", text="Color")
+        layout.prop(material, "diffuse_color", text="Solid View Color")
