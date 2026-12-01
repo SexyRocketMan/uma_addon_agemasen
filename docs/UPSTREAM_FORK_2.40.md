@@ -1,0 +1,165 @@
+# The 2.40 fork: what their line carries, and how to take it
+
+Two archives arrived from the add-on's original author, built from a line that started at **2.20.0** and edited
+from there. They are not this repository's line, and this repository's line is not theirs: neither tree contains
+the other, and both shipped a `2.40.1` and a `2.40.2`. This page is the comparison and the plan for taking the
+parts that are worth taking. It is a record of a measurement, not a merge base.
+
+| | |
+|---|---|
+| their 2.40.1 | `C:\Users\user\Documents\misc\user_report\uma_addon-2.40.1.zip`, 7,089,196 B, `75A12A204C75…6A82` |
+| their 2.40.2 | `C:\Users\user\Documents\misc\user_report\uma_addon-2_40_2.zip`, 7,106,942 B, `60339EAF203E…247E` |
+| compared against | this repository at `109c11d` (manifest 2.40.2), `blender_manifest.toml` version `2.40.2` in both |
+
+## What actually differs
+
+Only eight Python files differ, and one of the eight is byte-identical in everything but its version tuple:
+
+| file | this repo | theirs |
+|---|---|---|
+| `operators/AddonOperators.py` | 1004 lines | **1255** |
+| `operators/Controller.py` | 1612 | **1919** |
+| `operators/Umashader.py` | 2971 | **3005** |
+| `operators/UmaShaderControl.py` | 1673 | **1623** |
+| `panels/AddonPanels.py` | 562 | **625** |
+| `__init__.py` | 111 | 112 (version tuple) |
+| `i18n/dictionary.py`, `image/ImageManager.py` | — | +1 line each (the new operator's label, the new icon) |
+
+Everything else that differs is data or provenance:
+
+| | |
+|---|---|
+| only theirs | `operators/shaders/Uma_Utils.blend` (603 KB, one group: `MiniUma Face Selector`, **37 nodes**), `image/CBCtrl icon` |
+| only ours | nothing that is *tracked*: the extra files on disk are `__pycache__/`, `*.blend1` and `*.bak`, which `.gitignore` covers and the build staging strips, so neither archive carries them |
+| `blender_manifest.toml` | ours 484 B, theirs 472 B: the difference is the comment recording why the floor is 5.2. Keep ours |
+| `operators/shaders/*.json` | 2 bytes each: our `spork-1.0.json` names `Uma Outline v2`, theirs names `Uma Outlines` in **both** manifests |
+| `Umashaders.blend` | ours 5,558,864 B (carries `Uma Outline v2` and its three sub-groups), theirs 5,509,011 B |
+
+Grepping each tree for the other's identifiers settles the question of containment:
+
+| identifier | theirs | ours |
+|---|---|---|
+| `Uma Outline v2` | 0 | 3 |
+| `seed_for_operators` (the 5.3 panel-write fix) | 0 | 3 |
+| `face0_verts_to_delete`, `FIXMINI_MOUTH_RESIDUE_SHARE` | 0 | 2 each |
+| `FIXMINI_DEL_UVS` | 2 | 0 |
+| `MiniUma Face Selector`, `Uma_Utils`, `Smooth Outline Tips` | 2 / 2 / 3 | 0 |
+
+So their tree predates every change this repository made after the shared ancestor, and this repository carries
+none of theirs. `MorphFamilies` and `model_info` match, which dates the split at or before those two landing.
+
+## What they added
+
+### 2.40.1 — the deletion by u/v, and the face selector
+
+* **`fixmini` deletes by u/v instead of by vertex index.** `FIXMINI_DEL_UVS` is fifty `(u, v)` pairs.
+  **It is the identical table this repository derived independently** — `FIXMINI_EYE_RING_UVS`, same fifty
+  pairs, same order, checked by parsing both files. Two lines measured the same atlas and wrote down the same
+  numbers. The difference that matters is what surrounds the table: theirs deletes the rings a u/v match finds
+  and nothing else, where this repository also removes **mouth residue** by island majority
+  (`FIXMINI_MOUTH_RESIDUE_SHARE`), which is the layout-B case (a 38-vertex piece of the mouth written inside
+  `face0`). **Keep ours; theirs is the subset.**
+* **`addfaceselector`** appends the `MiniUma Face Selector` group into every `face0` material and drives
+  `mmd_base_tex`'s Vector from it. That group is the 37-node UV-atlas classifier this repository's
+  `docs/archive/HANDOFF_OUTLINE_V2_AND_MINI_UMA.md` recorded as coming from
+  `github.com/SexyRocketMan/BlenderUmaUtils` — and **neither tree's `THIRD_PARTY.md` mentions it** (the two
+  files are byte-identical, 1,186 B). It ships as `Uma_Utils.blend`.
+* A node frame and two text datablocks (`UMA_NOISER_EGG_KO` / `_EN`, a two-line signature) are written into
+  the same material by `add_easter_egg`, called from inside `addfaceselector`.
+
+### 2.40.2
+
+| what | mechanism |
+|---|---|
+| **`spliteyes`** | cuts each `_eye` object at the mid-`x` of its own faces into `_L` / `_R`, copying the materials per side (`…_R`, and the original renamed `…_L`). Reported as `Fix mini: split N eye materials into L/R` |
+| **chibi-only outline** | a `Solidify` per part — `Mini Outline`, flipped normals, `material_offset`, `thickness = 0.0025 / object scale`, `thickness_clamp 1.0`, an emission material `Mini Outline Material` at `(0.159, 0.0513, 0.0262)` — on every mesh except `_eye`, `_mayu`, `_cheek`, `_normals_static`. Width is `0.004 × model height` (measured `0.00461` on the mini it ran on) |
+| **the weld** | a `Weld` (`Mini Outline Weld`, 0.0005, `mode='ALL'`) inserted **before** the Solidify, with the reason written down: a pmx stores one vertex per (position, normal, uv), so a hair tip is several vertices at one point, Solidify pushes each along its own normal, and the line forks into one prong per vertex at the tip |
+| **the sealed face outline** | `sealfaceoutline` duplicates `_face0` + `_mouth`, joins them, welds at 1e-4, gives every slot the outline material, and leaves `Armature -> Solidify -> Mask(shell vertex group)` as live modifiers so the face's shell can be dialled to zero in the modifier tab |
+| **`MMRRigChibi`** | a chibi rig path: fit the metarig to chibi proportions, snap chain-connected bones onto their parent's tail, retry rigify generation when it refuses a chain connection, align finger rolls, drop the middle/pinky controls (`CHIBI_FINGER_JOINT 0.9`), hide the eye controls, raise the head control above the neck (`CHIBI_HEAD_RAISE 0.25`) |
+| **`Smooth Outline Tips`** | in the shading path, gated to chibis by `is_chibi_mesh()` (a mesh wearing a `Mini Outline`): a `Blur Attribute` over mesh neighbours on *both* the width and the direction, `width = max(width, blur(width))` and `direction = normalize(direction + blur(direction))`, behind a `Smooth Outline Tips` switch and a `Tip Smoothing Steps` count (default 4). The zero-width drop gate keeps reading the **raw** width. Idempotent: a group already carrying `UMA_TipFix` nodes is left alone. Its own comment calls it **2.40.3** |
+| **three panels** | `UMA_PT_mini_face_material` (Material tab) and `UMA_PT_mini_face_data` (Object Data tab) draw the group's **unlinked input sockets** generically; `UMA_PT_mini_outline_modifier` edits the outline material's emission colour and solid-view colour, `poll`-ed on the modifier being present |
+
+## The state-in-the-file question
+
+Their face selector's state is not an add-on setting: it is the **unlinked input sockets of a node group living
+on the material**, and the panels are generic drawers over whatever sockets exist. Measured end to end on
+`1002_Silence Suzuka.pmx` (their `fixmini`, then saves and reloads), against this add-on's own registered
+properties (`scene.uma_scene.shader`, `object.uma_object.ik_generated`) in the same file:
+
+| | socket state, theirs | registered property, ours |
+|---|---|---|
+| load with the add-on absent | intact | intact |
+| load, **save**, reload — all without the add-on | intact | intact (`shader == 'spork-1.0'`, `ik_generated == True`) |
+| readable with the add-on absent | **yes**: the names and types are the group's interface, which is in the file | **no**: `hasattr` is False and `keys()` lists nothing, so it is invisible and uneditable |
+| scope | per material, so two characters differ | per scene, or per object/bone where this add-on uses those groups |
+
+Both survive an uninstall. The difference is **legibility**, and it is the reason to adopt the pattern: their
+value is self-describing in the `.blend` and ours is a Python type that has to exist for the value to mean
+anything. The pattern also brings two things this add-on's panels have failed at three times (see
+`../docs/REGRESSIONS.md` in the viewer checkout): a panel drawn from the data cannot disagree with the data, and
+`poll` on "the data is here" means the panel never appears where it has nothing to show.
+
+Two rules keep it safe, and they are why this is not a wholesale switch:
+
+* **A socket name is a schema.** Rebuilding a group with renamed sockets silently resets every stored value.
+  `Uma Outlines` → `Uma Outline v2` renamed and dropped sockets wholesale; had the four switches lived that way
+  instead of on the modifier, every user's setting would have gone. Configuration that must survive a rebuild
+  belongs in a registered property group.
+* **Sockets take no callbacks.** `BoneMapping.update_target` rewrites constraints when a value changes; a socket
+  value changes nothing but itself. Values that *do* something on assignment stay in property groups.
+
+Neither of their panels validates anything, and their `Type [Eyes-1, Mouth-2, Eyebrows-3]` is an int whose
+schema is entirely in its own name — which is legible, and is also the whole mechanism.
+
+## The plan
+
+**Numbering comes first.** Their `2.40.1` and `2.40.2` are in users' hands; ours were built today and have not
+been handed out. The next build from this repository takes **2.41.0**, so no report can mean two different
+add-ons at one number, and the extension system sees an update rather than a reinstall of "the same" version.
+Keep the extension `id` (`uma_addon`) and name: it *is* the same add-on, and changing the id orphans installs.
+
+**Then attribution.** `Uma_Utils.blend` is a third party's library and ships inside their archive with no entry
+in `THIRD_PARTY.md`. It either gets an entry naming the source and its licence, or the face selector does not
+ship. This is a decision for whoever owns distribution, and it blocks that one topic only.
+
+**Then port, topic by topic, each with its own commit and its own gate.** Not a `git merge`: their files share no
+history with this repository, so a three-way merge would present as whole-file rewrites.
+
+1. **`Smooth Outline Tips` into `Uma Outline v2 | Offset`.** The defect they found is this repository's too -
+   our hull is a displaced duplicate of the same split-vertex geometry. Port the blur, switch and step count;
+   the shell must be **unchanged with the switch off** (`Tools/diff_outline_renders.py`, which is an exact
+   comparison) and measurably closed at the tips with it on, on 1038/26 and on a mini.
+2. **The weld before the shell.** Same defect, same place. A `Merge by Distance` ahead of the hull is a two-node
+   change; A/B it the same way, and re-check the Blender 5.3 Edit Mode note (`docs/BLENDER_53_OUTLINE_EDITMODE_CRASH.md`)
+   since it depends on the group's instance shape.
+3. **The chibi feature set** — `spliteyes`, the Solidify outline with its weld, the sealed face outline and the
+   face selector — as one topic, **around** this repository's deletion planner rather than instead of it. Their
+   operator structure (select-all → `separate_by_materials` → steps) also drops this repository's refusal on a
+   model with no `_face0`; that guard stays. `Tools/verify_mini_uma.py` gains their steps as checks, and the
+   expected numbers are in `their log`: 50 ring vertices removed by UV, one eye material split, five materials
+   given the selector, one sealed face outline, five objects outlined.
+4. **The socket-drawn panel** for the outline group's own switches, replacing hand-wired rows, with a gate that
+   every socket the manifest names is reachable. This is the pattern that retires the defect class in
+   `REGRESSIONS.md`; it wants the two rules above written into it, not just copied.
+
+**What not to port blind.** The easter-egg frames and text datablocks: `add_easter_egg` is called from inside
+`addfaceselector`, so taking the selector takes the signature into every user's material. That is a decision for
+the owner, not a merge side effect. And the four `.py` files all carry their line's other history, so each port
+is a re-implementation against this repository's structure, not a copy.
+
+## Reproducing this comparison
+
+```powershell
+# their trees, side by side
+Expand-Archive uma_addon-2.40.1.zip <a>      # 2.40.1
+Expand-Archive uma_addon-2_40_2.zip <b>      # 2.40.2
+git diff --no-index <a>/uma_addon/addons/uma_addon <b>/uma_addon/addons/uma_addon     # their own 2.40.2 changes
+
+# against this repository, python only
+$theirs = "<b>/uma_addon/addons/uma_addon"; $ours = "uma_addon/addons/uma_addon"
+Compare-Object (Get-ChildItem $ours -Recurse -Filter *.py | % FullName) (Get-ChildItem $theirs -Recurse -Filter *.py | % FullName)
+
+# the two node graphs, in a picture
+blender -b --factory-startup --python Tools/dump_node_tree.py -- <file.blend> <out.json> --groups "Uma Outline v2"
+python Tools/draw_node_tree.py <out.json> <out-prefix>
+```
