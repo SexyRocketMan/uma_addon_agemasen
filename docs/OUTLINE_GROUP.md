@@ -146,6 +146,15 @@ this actually does. `OUTLINE_OFFSET_SCALE = 0.03` fixes the scale so that a brow
 scaled by `0.5 * _GlobalCameraFov + 0.75`, so its thickness is screen-constant. A node group has no projection
 matrix, so a world-space offset gives a thickness that varies with the surface's angle to the viewer.
 
+**v2, and how it was checked.** The two mechanisms now live in the library as sub-groups (`Uma Outline |
+Cutout`, `Uma Outline | Exported Offset` and the two they nest), and the group built on them from scratch -
+`Uma Outline v2` - is 9 nodes and 8 sockets where this census read 65 and 17. Two A/Bs say it is the same
+shell: every evaluated vertex position and every polygon's material index identical, on a fresh `extraUV=4`
+export and on an UmaViewer 2.1.33 one; and now the picture as well - **0 differing pixels** at three
+framings on 1038/26, against a control that differs by 24,365, so the shell is in both. Both measurements
+and the harness live in the viewer checkout: `docs/STATIC_OUTLINE_GROUP.md` and its
+`docs/evidence/outline_v2_render_ab.txt`.
+
 ## The silent defect this census found
 
 The direction chain was being rewired against the add-on's back, on every run. `contain_outline` runs **after**
