@@ -152,13 +152,19 @@ without a flag, because they are fixes to any rig whose metarig is imperfect rat
 
 | fix | what it does | measured |
 |---|---|---|
-| `snap_chain_bones` | moves a chain-connected bone's head onto its parent's tail before generating | 0 bones on a full-size rig, so nothing moves there |
-| `generate_rigify` | on a chain refusal, drops that connection and generates again, up to four times; anything else is raised | fired once on `1002_Silence Suzuka` (`spine.004`), never on `aston_machan_flare` |
-| `deform_parent_bone` | hangs a bone off the nearest deform bone when rigify made none by that name, instead of raising `KeyError` inside the binding loop | seven bones on the chibi; none on the full-size rig |
+| `snap_chain_bones` | moves a chain-connected bone's head onto its parent's tail before generating | 0 bones on a full-size rig, so nothing moves there - and **0 on the minis too**: the bone rigify refuses there already sits on its parent's tail, so the retry below is what carries them |
+| `generate_rigify` | on a chain refusal, drops that connection and generates again, up to four times; anything else is raised | fired once on **every** mini tested, naming `spine.004`; never on a full-size model |
+| `deform_parent_bone` | hangs a bone off the nearest deform bone when rigify made none by that name, instead of raising `KeyError` inside the binding loop | seven bones on every mini: rigify makes no `DEF-spine.003`, nor the third joints of the thumb, index and ring fingers on either side, so `ORG-spine.003_parent` hangs from `DEF-spine.002` and the six finger parents from their `.02`. None on the full-size rig |
 
-With those three, `uma.mmr_rig` finishes on a chibi: 723 bones generated, and 31 of the chibi's 150 mmd bones
-carry the copy-transforms that make them follow the controls. The full-size model is untouched by all three - no
-snap, no retry, no fallback - so the same operator now serves both.
+With those three, `uma.mmr_rig` finishes on a chibi: 723 bones generated on each of the ten minis measured, and
+**31 of the chibi's 150-178 mmd bones** carry the copy-transforms that make them follow the controls - the same 31 on
+every one of them. A full-size model comes out at 777 bones with 54 of its 437 mmd bones bound. The full-size model is
+untouched by all three - no snap, no retry, no fallback - so the same operator now serves both.
+
+`Tools/verify_controller.py` in the viewer repository holds both halves of that: a chibi must finish and take **at
+least one** of the three, and a full-size model in the same pass must print **none** of them, because a fallback that
+fires on a well-formed rig is a fault being papered over. It reads the operator's own console lines, and judges the rig
+by its constraints rather than its bone count - the `KeyError`'s symptom was a complete rig that nothing followed.
 
 **Still unported**: the five *cosmetic* chibi refinements behind their flag - fitting the metarig to chibi
 proportions, aligning finger rolls, dropping the middle and pinky controls, hiding the eye controls and lifting the
