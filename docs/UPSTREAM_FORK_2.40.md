@@ -145,10 +145,25 @@ history with this repository, so a three-way merge would present as whole-file r
    a rebuild stays on the modifier. This is the pattern that retires the defect class in
    `REGRESSIONS.md`; it wants the two rules above written into it, not just copied.
 
-**Still unported from that line**: the chibi rig path - `MMRRigChibi` and the nine `chibi_*` helpers that fit a
-metarig to chibi proportions, retry rigify when it refuses a chain connection, align finger rolls, drop the middle
-and pinky controls, hide the eye controls and raise the head control above the neck. It wants its own topic and
-its own gates.
+**The chibi rig path, in three parts.** Their `MMRRigChibi` is not a second implementation: it is a twenty-line
+wrapper (`chibi = True; execute = MMRRig.execute`) around the same operator body, with nine helpers called behind
+eight `if self.chibi:` sites. Three of those helpers are what `uma.mmr_rig` needed, and they are now in place
+without a flag, because they are fixes to any rig whose metarig is imperfect rather than chibi behaviour:
+
+| fix | what it does | measured |
+|---|---|---|
+| `snap_chain_bones` | moves a chain-connected bone's head onto its parent's tail before generating | 0 bones on a full-size rig, so nothing moves there |
+| `generate_rigify` | on a chain refusal, drops that connection and generates again, up to four times; anything else is raised | fired once on `1002_Silence Suzuka` (`spine.004`), never on `aston_machan_flare` |
+| `deform_parent_bone` | hangs a bone off the nearest deform bone when rigify made none by that name, instead of raising `KeyError` inside the binding loop | seven bones on the chibi; none on the full-size rig |
+
+With those three, `uma.mmr_rig` finishes on a chibi: 723 bones generated, and 31 of the chibi's 150 mmd bones
+carry the copy-transforms that make them follow the controls. The full-size model is untouched by all three - no
+snap, no retry, no fallback - so the same operator now serves both.
+
+**Still unported**: the five *cosmetic* chibi refinements behind their flag - fitting the metarig to chibi
+proportions, aligning finger rolls, dropping the middle and pinky controls, hiding the eye controls and lifting the
+head control above the neck. They change what the rig looks like and what a user can grab, not whether it builds,
+and they want a gate that can see a rig's shape before they land.
 
 **What not to port blind.** The four `.py` files all carry their line's other history, so each port is a
 re-implementation against this repository's structure, not a copy. And the easter egg has been stripped from the

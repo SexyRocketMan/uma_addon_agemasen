@@ -20,6 +20,101 @@ from ..utils import compat
 from .RigOptions import TEMPLATE_OBJECT, RigOptions, fill_default_weight_bone_parent
 
 
+def disjoint_chain_bones(rig):
+    """Metarig bones that ask rigify to join the parent chain while their head is not at the parent's tail.
+
+    rigify refuses such a bone outright - `Cannot connect chain - bone position is disjoint` - and one refusal loses
+    the whole generated rig, not just that bone. A chibi's spine is rebuilt from a five-bone map instead of the
+    full-size six, so the neck lands a hair off the chest's tail and the generation aborts.
+    """
+    found = []
+    for pose_bone in rig.pose.bones:
+        params = getattr(pose_bone, "rigify_parameters", None)
+        if params is None or not getattr(params, "connect_chain", False):
+            continue
+        parent = pose_bone.bone.parent
+        if parent is None:
+            continue
+        if (pose_bone.bone.head_local - parent.tail_local).length > 1e-6:
+            found.append(pose_bone.name)
+    return found
+
+
+def snap_chain_bones(rig):
+    """Put every chain-connected metarig bone's head exactly on its parent's tail, and say which ones moved."""
+    names = disjoint_chain_bones(rig)
+    if not names:
+        return names
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    for name in names:
+        bone = rig.data.edit_bones.get(name)
+        if bone is not None and bone.parent is not None:
+            bone.head = bone.parent.tail
+    bpy.ops.object.mode_set(mode='POSE')
+    print(f"[uma_addon] snapped {len(names)} chain bone(s) onto their parent's tail: {names}")
+    return names
+
+
+def generate_rigify(rig, attempts=4):
+    """Run rigify's generate; when it refuses a chain connection, drop that connection and try again.
+
+    The refusal names the bone, and turning its `connect_chain` off keeps it parented where it is - it only stops
+    rigify wiring the two controls into one chain, which a short neck does not need. Anything else is raised as it
+    came, so a real fault is not retried into silence.
+    """
+    for attempt in range(attempts):
+        bpy.context.view_layer.objects.active = rig
+        if bpy.context.object is not None and bpy.context.object.mode != 'POSE':
+            bpy.ops.object.mode_set(mode='POSE')
+        try:
+            return bpy.ops.pose.rigify_generate()
+        except RuntimeError as error:
+            text = str(error)
+            found = re.search(r"Bone '([^']+)'", text)
+            if (found is None or ("disjoint" not in text and "Cannot connect chain" not in text)
+                    or attempt == attempts - 1):
+                raise
+            named = rig.pose.bones.get(found.group(1))
+            if named is None:
+                raise
+            # The refusal names the bone whose position is wrong, but the bone that *asked* to be chained to it
+            # is the one carrying the flag: rigify's head rig connects the head to the neck it names. Try the
+            # named bone first, then the bones hanging off it, and stop at the first that owns the connection.
+            candidates = [named] + [child for child in named.children]
+            for candidate in candidates:
+                params = getattr(candidate, "rigify_parameters", None)
+                if params is not None and getattr(params, "connect_chain", False):
+                    params.connect_chain = False
+                    print(f"[uma_addon] rigify would not chain {found.group(1)!r} "
+                          f"({text.strip().splitlines()[0]}); dropped '{candidate.name}' from that chain "
+                          f"and generating again")
+                    break
+            else:
+                raise
+
+
+def deform_parent_bone(edit_bones, name, child):
+    """The deform bone `child` should hang from: `DEF-<name>`, or the nearest one when rigify made none by that name.
+
+    A rebuilt spine does not always come out with a `DEF-spine.003`, and the plain lookup raised `KeyError` inside the
+    binding loop - everything after it (the copy constraints that make the mmd bones follow the controllers) never
+    ran, so the controls existed and moved on their own. Falls back to the nearest deform bone's head, then to the
+    `ORG-` bone, and says which it used.
+    """
+    exact = edit_bones.get('DEF-' + name)
+    if exact is not None:
+        return exact
+    candidates = [bone for bone in edit_bones if bone.name.startswith('DEF-')]
+    if candidates:
+        nearest = min(candidates, key=lambda bone: (bone.head - child.head).length)
+        print(f"[uma_addon] rigify made no 'DEF-{name}'; {child.name!r} hangs from {nearest.name!r} instead")
+        return nearest
+    org = edit_bones.get('ORG-' + name)
+    if org is not None:
+        print(f"[uma_addon] rigify made no deform bones; {child.name!r} hangs from {org.name!r}")
+    return org
+
 class MMRRig(bpy.types.Operator):
     bl_idname = "uma.mmr_rig"
     bl_label = "Generate controller for umamusume"
@@ -1005,8 +1100,9 @@ class MMRRig(bpy.types.Operator):
 
         RIG.name = 'MMR-' + mmd_arm.name
 
-        # 生成
-        bpy.ops.pose.rigify_generate()
+        # 生成: a chibi's rebuilt spine can leave a chain bone off its parent's tail, which rigify refuses
+        snap_chain_bones(RIG)
+        generate_rigify(RIG)
 
         rigify = bpy.context.active_object
         rigify.name = 'RIG-' + mmd_arm.name
@@ -1174,7 +1270,7 @@ class MMRRig(bpy.types.Operator):
 
                 if value1 in rigify.data.edit_bones:
                     # 父级
-                    bone.parent = rigify.data.edit_bones['DEF-' + value]
+                    bone.parent = deform_parent_bone(rigify.data.edit_bones, value, bone)
 
         eye_pt = ['eye.L', 'eye.R']
 
