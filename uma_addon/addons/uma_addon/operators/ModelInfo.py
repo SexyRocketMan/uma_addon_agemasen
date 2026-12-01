@@ -127,7 +127,9 @@ def mini_signals(meshes=None, armature=None):
     if armature is None:
         armature = model_armature(meshes)
     fired = []
-    if armature is not None and MINI_ABSENT_BONE not in {bone.name for bone in armature.data.bones}:
+    # A lookup rather than a set of every bone name: this runs on every redraw of the panel, and a full-size rig is
+    # 437 names to build a set from where one `get` answers the question.
+    if armature is not None and armature.data.bones.get(MINI_ABSENT_BONE) is None:
         fired.append(MINI_SIGNALS[0])
     names = [material.name.lower() for material in model_materials(meshes)]
     for marker, token in zip(MINI_MATERIAL_MARKERS, MINI_SIGNALS[1:]):
@@ -178,12 +180,14 @@ def describe_mini(context=None):
 
 
 def facts(context=None):
-    """`[(label, value, is_warning)]` - three rows, all cheap enough to run on every redraw."""
+    """`[(label, value, is_warning)]` - the rows the Model info box draws, all cheap enough to run on every redraw."""
     context = context or bpy.context
     obj = model_object(context)
     if obj is None:
         return [("Umaviewer", "no mesh selected", True)]
-    version, metadata, morphs = export_version(model_root(obj))
+    root = model_root(obj)
+    name = (root.name if root is not None else obj.name)
+    version, metadata, morphs = export_version(root)
     if version is None:
         viewer, warn = "no version line in the model info", True
     else:
@@ -192,7 +196,9 @@ def facts(context=None):
     layer_present = OUTLINE_NORMAL_LAYER in [item.name for item in obj.data.uv_layers]
     layers = "%s present" % OUTLINE_NORMAL_LAYER if layer_present else "%s absent" % OUTLINE_NORMAL_LAYER
     naming = MORPH_NAMES.get(morphs, morphs) if morphs else "unstated (older export)"
-    return [("Umaviewer", viewer, warn),
+    return [("Model", name, False),
+            ("Type", "chibi" if is_mini_model(context) else "big uma", False),
+            ("Umaviewer", viewer, warn),
             ("Outline normals", layers, not layer_present),
             ("Morph names", naming, not morphs)]
 

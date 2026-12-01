@@ -441,12 +441,19 @@ def _uma_skirt_master(context):
     return None
 
 
-def _morph_label(name):
-    """The label a morph row shows: the friendly spelling where one is known, else the key's own name."""
-    for spellings, label in MORPH_LABELS:
-        if name in spellings:
-            return label
-    return name
+def _morph_label(name, family=None):
+    """The label a morph row shows: the friendly spelling where one is known, else the key's own name.
+
+    Inside a family tab the family prefix is redundant - every row there begins with it - so it is stripped; the All
+    tab lists the families side by side and keeps it, because that is what tells them apart.
+
+    The friendly spelling comes from a dict rather than a scan of `MORPH_LABELS`: this runs once per key per redraw
+    (205 of them on 1001) and the scan measured at the whole cost of the search box.
+    """
+    label = MORPH_LABEL_BY_NAME.get(name, name)
+    if family and family != "All" and label.startswith(family + "_"):
+        label = label[len(family) + 1:]
+    return label
 
 
 #: Friendly labels for the deploy keys, whose raw names carry the exporter's spelling rather than what they do. Matched
@@ -459,6 +466,9 @@ MORPH_LABELS = (
     (("Manga_Wide_L", "o_o_L"), "o_o left"), (("Manga_Wide_R", "o_o_R"), "o_o right"),
     (("Tear_Static_L", "Tear_L"), "Static tears left"), (("Tear_Static_R", "Tear_R"), "Static tears right"),
 )
+
+#: The same table, keyed by spelling: the panel asks this once per key per redraw.
+MORPH_LABEL_BY_NAME = {spelling: label for spellings, label in MORPH_LABELS for spelling in spellings}
 
 
 @reg_order(4)
@@ -515,18 +525,37 @@ class MorphPanel(BasePanel, bpy.types.Panel):
         if chosen not in families and chosen != "All":
             # the dropdown remembers a family from the previous character; fall back to All rather than drawing nothing
             chosen = "All"
+        box.prop(scene_props, "morph_search", icon='VIEWZOOM')
+        query = (getattr(scene_props, "morph_search", "") or "").strip().lower()
         listed = [(family, entries) for family, entries in MorphFamilies.groups(meshes).items()
                   if chosen == "All" or family == chosen]
         total = 0
         for family, entries in listed:
-            if chosen == "All":
+            visible = []
+            for mesh, block in entries:
+                # The prefix is redundant only *inside* a family tab: `All` lists the families side by side, and there
+                # it is what tells them apart.
+                label = _morph_label(block.name, None if chosen == "All" else family)
+                if query:
+                    # Both spellings are searched - the row shows one, the other is what an export may have written -
+                    # and the common case (a key with no friendly spelling) costs one `lower()` rather than two.
+                    hay = block.name.lower()
+                    if label != block.name:
+                        hay = "%s %s" % (hay, label.lower())
+                    if query not in hay:
+                        continue
+                visible.append((block, label))
+            if chosen == "All" and visible:
                 box.label(text=family)
             column = box.column(align=True)
-            for _mesh, block in entries:
-                column.prop(block, "value", text=_morph_label(block.name), slider=True)
+            for block, label in visible:
+                column.prop(block, "value", text=label, slider=True)
                 total += 1
         if not total:
-            box.label(text="This family has no morphs", icon='INFO')
+            if query:
+                box.label(text="No morph here matches %r" % scene_props.morph_search, icon='INFO')
+            else:
+                box.label(text="This family has no morphs", icon='INFO')
 
 def _draw_shading_switches(layout, scene_props, context=None):
     """The scene's look switches, drawn under the shader chooser rather than at the bottom of the panel.

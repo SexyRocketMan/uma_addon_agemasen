@@ -59,3 +59,21 @@ A broken override file is ignored with a message rather than breaking the addon.
 * `operators/AddonOperators2.py` - `CombineShapekeys`, which pairs the left and right keys of an eyebrow, eye
   or ear morph.
 * `operators/EarConvert.py` - creating the missing ear keys and finding them again for the drivers.
+
+## What the panel shows
+
+The Morphs panel lists one **family** at a time - the text before a morph's first underscore, so `Brow_WaraiA_R` is a
+Brow morph and `Eye_2_L` an Eye one, identically under all three spellings - and two things about how the rows read:
+
+* **inside a family tab the prefix is dropped**: `Eye_2_L` reads `2_L`, because every row there begins with it. The
+  **All** tab keeps it, because that is what tells the families apart when they are listed together.
+* a **search box** filters the rows by name, matching either the row's own text or the name the export wrote, so
+  `CloseA` finds a tagged `Eye_2_L(CloseA)[M_Face]` and `@_@` finds the manga keys whatever they are spelled. A query
+  that matches nothing says so rather than leaving an empty box.
+
+Both are display only: the shape keys are untouched, and the filter is not stored on the model.
+
+**Cost, measured** with `Tools/probe_morph_panel_cost.py` on 1001 (205 keys over 7 families): the label and filter pass
+is **86 us per redraw** with an empty query and 118 us with a query matching everything, against the **150 us** the
+grouping it sits on already cost per redraw. The friendly-spelling table is a dict rather than a scan per row for that
+reason: as a scan it measured at the whole cost of the feature (173 us), and the dict brought it to 86.

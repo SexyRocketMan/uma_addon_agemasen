@@ -397,6 +397,13 @@ class UmaScene(bpy.types.PropertyGroup):
         items=_morph_family_items,
         update=lambda self, context: None)
 
+    #: The Morphs panel's search box: a filter over the morph names it is drawing, not a setting of the model's.
+    morph_search: StringProperty(
+        name="Search",
+        description="Show only the morphs whose name contains this text; empty lists them all",
+        default="",
+        options={'TEXTEDIT_UPDATE'})
+
     #: One entry per shader whose blocks have been folded somewhere (see UmaShaderSections).
     shader_sections: CollectionProperty(type=UmaShaderSections)
 
