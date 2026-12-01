@@ -938,8 +938,12 @@ def ensure_private_group(modifier, group, manifest):
         return None
     if " [" in group.name:
         return group
-    library_name = ((manifest or {}).get("outline") or {}).get("group") or ""
-    if library_name and group.name != library_name:
+    # Not "is this the manifest's own group name" - a group tagged with our id is ours whatever it is called, because a
+    # manifest can name one group while a file carries another (the two shipped shells are both in the library, and the
+    # name a manifest points at moves when the shell is rebuilt). Measured the hard way: comparing the *name* left the
+    # other one editable, and one character's containment step rewrote the group the whole file shares.
+    tagged = group.get(ShaderManifest.SOURCE_PROPERTY)
+    if tagged and tagged != (manifest or {}).get("id"):
         return group
     copy = group.copy()
     copy.name = "%s [uncut]" % group.name
