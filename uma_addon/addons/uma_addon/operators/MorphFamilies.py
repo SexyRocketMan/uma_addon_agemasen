@@ -71,3 +71,67 @@ def items(context=None):
         rows.append((family, "%s (%d)" % (family, len(entries)),
                      "The %s morphs" % family))
     return rows
+
+
+#: How a shape key's animated value is addressed: `key_blocks["Eye_CloseA_L"].value`.
+_KEY_VALUE_PREFIX = 'key_blocks["'
+_KEY_VALUE_SUFFIX = '"].value'
+
+
+def animation_fcurves(keys):
+    """Every fcurve that animates one of `keys`' morph values - keyframes and drivers alike, as a list.
+
+    Actions are read through **both** spellings. From 4.4 a slotted action keeps its fcurves in
+    `layers[].strips[].channelbags[]` and `action.fcurves` comes back **empty**, so a plain `action.fcurves` pass
+    reports a fully keyframed model as having no keyframes at all - silently, and that answer is what the panel shows.
+    NLA strips are read as well: they animate the values exactly as the active action does.
+
+    A list rather than a generator: one RNA read per fcurve is the cost here, and yielding it through five nested
+    `getattr`s measured slower than collecting into a list the caller iterates plainly.
+    """
+    animation = getattr(keys, "animation_data", None)
+    if animation is None:
+        return []
+    actions = []
+    active = getattr(animation, "action", None)
+    if active is not None:
+        actions.append(active)
+    for track in getattr(animation, "nla_tracks", []) or []:
+        for strip in getattr(track, "strips", []) or []:
+            if getattr(strip, "action", None) is not None:
+                actions.append(strip.action)
+    curves = []
+    for action in actions:
+        try:
+            curves.extend(action.fcurves)
+        except (AttributeError, TypeError):
+            pass
+        for layer in getattr(action, "layers", []) or []:
+            for strip in getattr(layer, "strips", []) or []:
+                for bag in getattr(strip, "channelbags", []) or []:
+                    curves.extend(bag.fcurves)
+    curves.extend(getattr(animation, "drivers", []) or [])
+    return curves
+
+
+def keyframed(meshes):
+    """`{mesh: {morph name, ...}}` - the morphs carrying a keyframe or a driver on their own value.
+
+    Read from the shape keys' animation data rather than by asking each key block, because a panel redraw asks this
+    about every key on the character: 0.6 us when nothing is animated, and 0.24 ms when all 205 keys are
+    (`Tools/probe_morph_panel_cost.py`). The panel only calls it while the switch is on.
+    """
+    prefix, suffix = _KEY_VALUE_PREFIX, _KEY_VALUE_SUFFIX
+    found = {}
+    for mesh in meshes or []:
+        keys = getattr(mesh.data, "shape_keys", None)
+        if keys is None:
+            continue
+        names = set()
+        for fcurve in animation_fcurves(keys):
+            path = fcurve.data_path
+            if path.startswith(prefix) and path.endswith(suffix):
+                names.add(path[len(prefix):-len(suffix)])
+        if names:
+            found[mesh] = names
+    return found

@@ -526,13 +526,20 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             # the dropdown remembers a family from the previous character; fall back to All rather than drawing nothing
             chosen = "All"
         box.prop(scene_props, "morph_search", icon='VIEWZOOM')
+        box.prop(scene_props, "morph_keyframed_only")
         query = (getattr(scene_props, "morph_search", "") or "").strip().lower()
+        only_keyframed = bool(getattr(scene_props, "morph_keyframed_only", False))
+        # Only read when the switch is on: building the set of animated morphs is real work (89 us over 205 keys) and
+        # the common case is a panel with the box clear.
+        animated = MorphFamilies.keyframed(meshes) if only_keyframed else {}
         listed = [(family, entries) for family, entries in MorphFamilies.groups(meshes).items()
                   if chosen == "All" or family == chosen]
         total = 0
         for family, entries in listed:
             visible = []
             for mesh, block in entries:
+                if only_keyframed and block.name not in animated.get(mesh, ()):
+                    continue
                 # The prefix is redundant only *inside* a family tab: `All` lists the families side by side, and there
                 # it is what tells them apart.
                 label = _morph_label(block.name, None if chosen == "All" else family)
@@ -552,8 +559,12 @@ class MorphPanel(BasePanel, bpy.types.Panel):
                 column.prop(block, "value", text=label, slider=True)
                 total += 1
         if not total:
-            if query:
+            if query and only_keyframed:
+                box.label(text="No keyframed morph here matches %r" % scene_props.morph_search, icon='INFO')
+            elif query:
                 box.label(text="No morph here matches %r" % scene_props.morph_search, icon='INFO')
+            elif only_keyframed:
+                box.label(text="No morph on this character is keyframed or driven", icon='INFO')
             else:
                 box.label(text="This family has no morphs", icon='INFO')
 

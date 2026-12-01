@@ -404,6 +404,12 @@ class UmaScene(bpy.types.PropertyGroup):
         default="",
         options={'TEXTEDIT_UPDATE'})
 
+    #: The Morphs panel's switch for the animated half of the morphs: a keyframe or a driver on the key's own value.
+    morph_keyframed_only: BoolProperty(
+        name="Only keyframed",
+        description="Show only the morphs that carry a keyframe or a driver; off lists every morph",
+        default=False)
+
     #: One entry per shader whose blocks have been folded somewhere (see UmaShaderSections).
     shader_sections: CollectionProperty(type=UmaShaderSections)
 

@@ -73,7 +73,21 @@ Brow morph and `Eye_2_L` an Eye one, identically under all three spellings - and
 
 Both are display only: the shape keys are untouched, and the filter is not stored on the model.
 
+**Only keyframed** is the third row of that box: it lists only the morphs that something actually animates - a
+keyframe or a **driver** on the key's own value. Both count, and both are read: most of a character's morphs are driven
+rather than keyed, so a keyframe-only test would list almost nothing. A morph is animated when its shape keys'
+animation data carries an fcurve whose data path is `key_blocks["<name>"].value` - from the active action, from an NLA
+strip, or from the drivers.
+
+That read has one trap worth knowing about: **from Blender 4.4 an action is slotted**, and a keyframed model's fcurves
+live in `action.layers[].strips[].channelbags[]` while `action.fcurves` comes back **empty**. A check that only reads
+`action.fcurves` therefore reports a fully keyframed character as having no keyframes at all - silently, since the panel
+would just draw nothing. `MorphFamilies.animation_fcurves` reads both spellings, so the same code works on 4.2 (plain
+actions) and on 4.5/5.x (slotted ones).
+
 **Cost, measured** with `Tools/probe_morph_panel_cost.py` on 1001 (205 keys over 7 families): the label and filter pass
-is **86 us per redraw** with an empty query and 118 us with a query matching everything, against the **150 us** the
+is **81 us per redraw** with an empty query and 103 us with a query matching everything, against the **142 us** the
 grouping it sits on already cost per redraw. The friendly-spelling table is a dict rather than a scan per row for that
-reason: as a scan it measured at the whole cost of the feature (173 us), and the dict brought it to 86.
+reason: as a scan it measured at the whole cost of the feature (173 us), and the dict brought it down. The
+keyframed-only switch costs **0.6 us** on an export that carries no animation and **242 us** when all 205 keys are
+keyed, and it is only read while the switch is on - so a panel nobody has switched is unchanged.
