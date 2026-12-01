@@ -841,6 +841,98 @@ class RefineBoneStructure(bpy.types.Operator):
         self.shape_key_host = mesh_obj
         return True
    
+#: The mini face carries its eyes as two rings of geometry inside the face0 mesh, which the game does not use - the eyes
+#: arrive as a separate object - so "Fix mini" deletes them. 25 u/v pairs per eye, in the UV space mmd_tools imports (v
+#: flipped against the pmx's own), recorded at four decimals: the asset's own values sit within 4.97e-5 of them on every
+#: mini measured, so `FIXMINI_UV_TOLERANCE` carries four times that. Placed by uv rather than by vertex index, which
+#: belongs to the file that was written and not to the model - see `docs/MINI_UMA.md`.
+FIXMINI_EYE_RING_UVS = [(0.6689, 0.3644), (0.6321, 0.3793), (0.7105, 0.3564), (0.7365, 0.3576), (0.727, 0.5392),
+                        (0.673, 0.5431), (0.629, 0.5216), (0.6101, 0.3998), (0.5987, 0.4347), (0.5989, 0.4918),
+                        (0.6079, 0.5321), (0.6158, 0.5723), (0.6693, 0.5789), (0.7208, 0.5762), (0.4026, 0.4918),
+                        (0.4028, 0.4347), (0.3725, 0.5216), (0.3914, 0.3998), (0.3698, 0.3788), (0.3935, 0.5321),
+                        (0.3857, 0.5723), (0.3322, 0.5789), (0.3285, 0.5431), (0.2806, 0.5762), (0.7593, 0.5609),
+                        (0.7726, 0.5129), (0.8012, 0.5331), (0.7575, 0.3657), (0.2422, 0.5609), (0.2003, 0.5331),
+                        (0.2745, 0.5392), (0.2289, 0.5129), (0.3328, 0.3631), (0.2907, 0.3551), (0.2647, 0.357),
+                        (0.2439, 0.3656), (0.2368, 0.34), (0.1962, 0.3813), (0.2049, 0.4332), (0.186, 0.4878),
+                        (0.173, 0.5146), (0.1813, 0.4435), (0.1853, 0.4125), (0.7647, 0.34), (0.8053, 0.3813),
+                        (0.7966, 0.4332), (0.8162, 0.4125), (0.8155, 0.4878), (0.8201, 0.4435), (0.8285, 0.5146)]
+
+#: How close a corner's uv has to be to one of the ring pairs to count as that ring vertex; see above for the noise floor.
+FIXMINI_UV_TOLERANCE = 2e-4
+
+#: Two vertices closer than this are one place. The gap the measurement leaves is enormous: 26 of a 532-vertex face0
+#: sit within 1.5e-5 of a mouth vertex and no other face0 vertex is within 5e-2 of one, so this only has to cover float
+#: noise - and the merge step at the end of `fixnormal` welds at the same distance.
+FIXMINI_POSITION_TOLERANCE = 1e-4
+
+#: The share of a face0 island's vertices that has to sit on the mouth mesh before the island counts as mouth geometry
+#: that the export wrote under the face material. Measured on every mini here: the face island itself holds 26 of the
+#: 532 vertices on the mouth (5%), while the residue an export puts under face0 covers 26 of its 38 (68%).
+FIXMINI_MOUTH_RESIDUE_SHARE = 0.5
+
+#: The four objects "Fix mini" works on, by the substring of the object name that finds them. `_cheek` is not here: a
+#: model without one loses only the blush step, which says so on its own.
+FIXMINI_PARTS = ("_mouth", "_eye", "_face0")
+
+
+def face_islands(bm, material_indices):
+    """The connected islands among the faces whose material index is in `material_indices`, each as a list of vertices."""
+    seen = set()
+    islands = []
+    for face in bm.faces:
+        if face.material_index not in material_indices or face.index in seen:
+            continue
+        seen.add(face.index)
+        stack = [face]
+        verts = set()
+        while stack:
+            current = stack.pop()
+            verts.update(current.verts)
+            for vert in current.verts:
+                for linked in vert.link_faces:
+                    if linked.material_index in material_indices and linked.index not in seen:
+                        seen.add(linked.index)
+                        stack.append(linked)
+        islands.append(sorted(verts, key=lambda vert: vert.index))
+    return islands
+
+
+def face0_verts_to_delete(bm, material_indices, mouth_points):
+    """The face0 vertices "Fix mini" deletes, as `(eye_ring, mouth_residue)` sets of `BMVert`.
+
+    Both are found from what a vertex *is* - where it sits in the face0 atlas, and whether the island it belongs to is
+    the mouth mesh again - because a vertex index is a property of the file rather than of the model. A face0 that
+    carries no ring vertex at all is a layout this list does not cover and gets nothing deleted; the caller reports the
+    count it got against `len(FIXMINI_EYE_RING_UVS)`, so that case is visible instead of silently destructive.
+    """
+    eye_ring = set()
+    uv_layer = bm.loops.layers.uv.active
+    if uv_layer is not None:
+        for face in bm.faces:
+            if face.material_index not in material_indices:
+                continue
+            for loop in face.loops:
+                uv = loop[uv_layer].uv
+                for ring_u, ring_v in FIXMINI_EYE_RING_UVS:
+                    if abs(uv[0] - ring_u) <= FIXMINI_UV_TOLERANCE and abs(uv[1] - ring_v) <= FIXMINI_UV_TOLERANCE:
+                        eye_ring.add(loop.vert)
+                        break
+
+    residue = set()
+    if mouth_points:
+        tree = mathutils.kdtree.KDTree(len(mouth_points))
+        for index, point in enumerate(mouth_points):
+            tree.insert(point, index)
+        tree.balance()
+        for island in face_islands(bm, material_indices):
+            if len(island) < 4:
+                continue
+            on_mouth = sum(1 for vert in island if tree.find(vert.co)[2] <= FIXMINI_POSITION_TOLERANCE)
+            if on_mouth >= FIXMINI_MOUTH_RESIDUE_SHARE * len(island):
+                residue.update(island)
+    return eye_ring, residue
+
+
 class FixMini(bpy.types.Operator):
     '''Fix mini umamusume model'''
     bl_idname = "uma.fixmini"
@@ -857,6 +949,13 @@ class FixMini(bpy.types.Operator):
         mesh_objs = context.selected_objects
         for obj in mesh_objs:
             obj.select_set(False)
+
+        missing = [part for part in FIXMINI_PARTS
+                   if not any(obj.type == 'MESH' and part in obj.name for obj in mesh_objs)]
+        if missing:
+            self.report({'ERROR'}, "Not a mini umamusume model: nothing is named %s, so there is no face to fix - "
+                                   "this operator expects the parts _mouth, _eye and _face0" % ", ".join(missing))
+            return {'CANCELLED'}
 
         self.fixblush(mesh_objs)
         self.fixnormal(mesh_objs, context)
@@ -949,13 +1048,26 @@ class FixMini(bpy.types.Operator):
         bpy.ops.object.mode_set(mode="EDIT")
         mesh = bmesh.from_edit_mesh(face_obj.data)
         mesh.verts.ensure_lookup_table()
-        verts_to_del = [67, 68, 77, 78, 79, 80, 81, 82, 84, 94, 102, 103, 105, 107, 121, 122, 123, 124, 125, 127, 128, 131, 133, 134, 159, 164, 166, 167, 209, 212, 213, 216, 217, 222, 224, 231, 256, 257, 261, 262, 263, 267, 269, 374, 375, 377, 378, 379, 380, 382]
-        for index in verts_to_del:
-            if index < len(mesh.verts):
-                mesh.verts[index].select = True
+        face_materials = {index for index, material in enumerate(face_obj.data.materials)
+                          if material and "face0" in material.name}
+        mouth_to_face = face_obj.matrix_world.inverted() @ mouth_obj.matrix_world
+        mouth_points = [mouth_to_face @ vert.co for vert in mouth_obj.data.vertices]
+        eye_ring, residue = face0_verts_to_delete(mesh, face_materials, mouth_points)
+        bpy.ops.mesh.select_all(action='DESELECT')
+        for vert in eye_ring | residue:
+            vert.select = True
+        mesh.select_flush_mode()
         bmesh.update_edit_mesh(face_obj.data)
-        bpy.ops.mesh.delete(type='VERT')
+        if eye_ring or residue:
+            bpy.ops.mesh.delete(type='VERT')
         bpy.ops.object.mode_set(mode='OBJECT')
+
+        print(f"Fix mini: deleted {len(eye_ring)} eye-ring vertices of {len(FIXMINI_EYE_RING_UVS)} named "
+              f"and {len(residue)} mouth-residue vertices from {len(face_materials)} face material(s)")
+        if len(eye_ring) != len(FIXMINI_EYE_RING_UVS):
+            self.report({'WARNING'}, "Mini face: %d of the %d eye-ring vertices found - this face0 is a layout the "
+                                     "ring list does not cover, so the eyes are left as the export wrote them"
+                                     % (len(eye_ring), len(FIXMINI_EYE_RING_UVS)))
 
         # 合并mouth和face对象
         mouth_obj.select_set(True)

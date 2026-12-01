@@ -1,0 +1,153 @@
+# Mini uma: what "Fix mini" does, and what identifies the vertices it deletes
+
+`uma.fixmini` — **Fix mini umamusume model**, the row under *Processing Model* — turns a mini's exported face into
+the face the game shows: a skin disc with the eye, mouth and brow objects laid over it. This is the operator's steps,
+what a mini export looks like inside, and the one thing that used to decide its outcome by accident.
+
+## The face a mini exports
+
+A mini's head is three parts: the character's hair, its body, and one **shared** face prefab (`pfb_mchr0001_00_face0`)
+that every mini in the game wears. The exported pmx carries them as six materials:
+
+| material | vertices | islands | what it draws |
+|---|---|---|---|
+| `mtl_mchr0001_00_face0` | 532 | 384 / 145 / 3 | the face: a skin disc, a jaw shell, a three-vertex strip |
+| `mtl_mchr0001_00_eye` | 120 | 60 / 60 | the two eyes, one island each |
+| `mtl_mchr0001_00_mouth` | 150 | 100 / 50 | the mouth's outer ring and its inner part |
+| `mtl_mchr0001_00_mayu_l` / `_mayu_r` | 38 each | 38 | one brow each |
+| `mtl_mchr0001_00_cheek` | 88 | 44 / 44 | the blush sheets |
+
+`tex_mchr0001_00_face0_<skin>_diff.png` is a flat pink disc — **the face material has no drawn features at all.** The
+visible face is the other five materials, and the game animates those (`mchr{id}_00_eye`, `_mouth`, `_mayu`).
+
+The face disc is not featureless geometry, though. Inside the 384-vertex island sit **two rings of 25 vertices each**,
+one per eye, at x ±0.5 to ±2.05 and y 4.4 to 5.7 in the exported model's units — the geometry that a full-size uma
+would use to build eyelids. On a mini they sit *underneath* the eye objects, so left alone they show through as a
+second, untextured eye. That is what "Fix mini" removes.
+
+## The steps
+
+1. `bpy.ops.mmd_tools.separate_by_materials()` — one object per material, then everything deselected.
+2. `fixblush` — the `_cheek` object's map becomes its own alpha (a multiply node, tint `(1, 0.799, 0.597)`).
+3. `fixnormal` — the mouth is split into loose parts and **one of the two pieces is deleted**; the eyes are joined into
+   the face object; the eye rings are deleted from the face; the remaining mouth piece is joined into the face; the
+   result is welded at `0.0001`, its normals made outward and smoothed.
+4. `fixuv` — the mouth material's UVs are moved into the face atlas (`v += 0.885`, `u = (u - 0.804) * 1.8`), so the
+   mouth samples the skin disc instead of the mouth map.
+5. `separate_by_materials()` again, everything selected.
+
+Step 3 is where this operator broke.
+
+## What broke: the rings were found by vertex index
+
+Until 2.40.1 the rings were deleted as a list of fifty indices:
+
+```python
+verts_to_del = [67, 68, 77, 78, 79, 80, ... 380, 382]
+for index in verts_to_del:
+    if index < len(mesh.verts):
+        mesh.verts[index].select = True
+```
+
+A vertex index is a property of the **file**, not of the model. Those fifty indices are a transcription of the rings as
+one particular export wrote them, and a second export of the same character orders the same geometry differently.
+Measured here, with the ring places and the file unchanged and only the vertex order shuffled
+(`Tools/probe_mini_uma.py --permute`): the index list lands on **5 of the 50** ring vertices, so the run deletes **45
+vertices that are not rings** and leaves **45 rings in place**. That is the reported pair of symptoms - eyes covered by
+the geometry that was supposed to go, and untextured geometry deleted out of the cheeks and chin.
+
+Which is why the deletion is now placed by **what a vertex is**:
+
+* the **eye rings**, by their u/v pairs in the face0 atlas (`FIXMINI_EYE_RING_UVS`, 25 per eye, in the space
+  mmd_tools imports — `v` flipped against the pmx's own). The pairs are recorded at four decimals and the asset's own
+  values sit within **4.97e-5** of them, so `FIXMINI_UV_TOLERANCE = 2e-4` carries four times the rounding.
+* **mouth residue** — a piece of the mouth's geometry that an export wrote under the `face0` material. Found as a
+  *loose island* of the face0 material whose vertices mostly sit on the mouth mesh
+  (`FIXMINI_MOUTH_RESIDUE_SHARE = 0.5`), because that is what such a piece is: the same surface, twice, under two
+  materials.
+
+Both counts are printed, and a run that finds fewer than fifty ring vertices says so instead of deleting what it found:
+
+```
+Fix mini: deleted 50 eye-ring vertices of 50 named and 0 mouth-residue vertices from 1 face material(s)
+```
+
+## The two layouts, and what was measured here
+
+The report this comes from (`user_report/fixmini_bug_report_EN_RU.txt`) describes two face0 layouts in the wild:
+
+| | face0 vertices | face0 islands | mouth vertices | mouth islands |
+|---|---|---|---|---|
+| A | 532 | 384 / 145 / 3 | 150 | 100 / 50 |
+| B | 570 | 384 / 145 / **38** / 3 | 118 | 68 / 50 |
+
+Layout B carries an extra 38-vertex island **inside the face0 material**, overlapping 26 of the mouth's vertices. The
+pre-fix index list is a transcription of layout A, so on a layout-B file it points 38 vertices off for everything after
+the extra island and deletes the wrong geometry. The mouth-residue rule above is what removes that island; the user's
+own patch did it with a uv rectangle (`u 0.46-0.545`, `v 0.17-0.25`), which selects 0 vertices on a layout-A face — the
+atlas has nothing there — and is right about the piece but wrong about why.
+
+**Layout B could not be reproduced on this machine.** 15 mini exports were collected and every one is layout A:
+
+| where | exporter | count |
+|---|---|---|
+| `Desktop\chibis`, `smol_rulership`, `transparent_uma_test`, `umapyoi_pack`, `testing_agemasen`, `racist_pack`, `air_groove…`, `ナイスネイチャ…`, `Advanced_morphs_update_exports`, `machans_final_sunrise` | UmaViewer **2.1.33** (upstream), **3.5**, **3.6-dev.3** | 13 |
+| `Documents\shared_projects` | UmaViewer 3.6-dev.3 | 2 |
+
+Three viewer generations, one layout. And the shared face prefab, exported on its own as a prop
+(`--prop 3d/chara/mini/head/mchr0001_00/pfb_mchr0001_00_face0`) by **two** builds that can run headless — UmaViewer
+3.5 hotfix and AgemaViewer 3.6-dev.4 — comes out at 532 vertices / 384-145-3 both times, as it does under eight exporter
+option combinations (`--morph-name-mode 0/1`, `--no-extra-morphs`, `--texture-variants`, `--no-outline-normals`,
+`--plain-materials`, `--a-pose`, default). So the axis is not the viewer version and not an export option available
+here. The report's open question stands, narrowed: it is the **game data version** the export was made from (a
+different `pfb_mchr0001_00_face0`, in the same shape a costume variant would take), or a pipeline that is not this
+viewer at all. Whichever it is, the residue rule does not depend on the answer, because it identifies the piece by
+being mouth geometry rather than by where an export happened to put it.
+
+**Do not try to widen the version axis by running older builds.** The builds from before this fork's CLI (the July
+`Downloads\UmaViewer`, `unity_builds\UmaViewer-3.2`, `uma_build\…1027`) answer no command line at all: `--prop … --out
+…` is ignored, the viewer opens its normal window and stays there — the tell is a log that reaches `Initialize engine
+version` with no `[UmaHeadlessExport]` line, and three such processes had to be killed by hand. Their version axis can
+only be read off files that already exist, which is what the table above does: the exporter is named in each pmx's own
+comment (`Generated by UmaViewer <version>`).
+
+## The gate
+
+`Tools/verify_mini_uma.py` in the viewer repository. Four questions per model, and each of them can say no:
+
+1. the add-on's ring table and the probe's are the same fifty pairs;
+2. the deletion planned on the shipped mesh is the fifty ring vertices and nothing else;
+3. the same fifty vertices *by atlas place* after the vertex order is shuffled;
+4. with `bpy.ops.uma.fixmini` run over the shuffled model, the rings are gone and every other face0 vertex is still
+   there (positions compared within 1e-4, the operator's own weld distance).
+
+Run over the 15 models plus one full-size model - **62 checks** - all green. Against the pre-fix source all 62 go red;
+46 of those are the planner and the ring table not existing, and the ones that matter on their own are the end-to-end
+runs, which leave **42 to 47 of the 50 ring vertices in place**: 42 on one model, 45 on four, 46 on four, 47 on six. A model with no `_face0` part (a full-size uma) is refused with a report rather than edited, which is new:
+measured on `gold_ship_upgraded.pmx`, the pre-fix operator raised `RuntimeError: ... Context missing active object`
+there instead.
+
+The other half of "keep the old behaviour where it was right": the whole fleet was run through the operator before and
+after the change and the results compared - objects, material sets, vertex counts and every vertex position to 1e-6.
+**14 of 14 comparable models are identical.** (`gold_ship_upgraded.pmx` is the fifteenth file and is not a mini; the
+two `special_week_スペシャルドリーマー.pmx` exports - `Desktop\chibis` and `Desktop\machans_final_sunrise` - share a
+file name, so the comparison sees them as one.)
+
+`Tools/probe_mini_uma.py` is the measurement instrument behind every number above, and it prints them:
+
+```powershell
+python Tools/probe_mini_uma.py D:\exports\chibis              # the fleet table, no Blender
+blender --background --factory-startup --python Tools/probe_mini_uma.py -- D:\exports\one.pmx --permute
+```
+
+## Still fragile, and why it was left alone
+
+* **Which mouth piece is dropped is not stated.** `fixnormal` separates the mouth into loose parts and deletes
+  `bpy.context.selected_objects[-1]`, i.e. whichever object Blender created last. Measured on every mini here: the
+  **50**-vertex piece survives and the **100**-vertex one is deleted, which is the intended half — but nothing says so,
+  and a mouth whose parts come out in another order would keep the wrong one. On a layout-B file the pair is 68 and 50,
+  and the same expression would pick between them by creation order.
+* **`fixuv`'s constants** (`v += 0.885`, `u = (u - 0.804) * 1.8`) are placed for the same shared atlas. They are not
+  uv-derived, so a different face prefab moves the mouth off the skin disc without a word.
+* **`fixblush` edits `materials[0]`** of the `_cheek` object and looks nodes up by the names mmd_tools gives them; a
+  model whose cheek carries the shader library's material instead gets a `None` node and an exception, not a report.
