@@ -384,8 +384,15 @@ def expand(manifest, seen=()):
 
     merged = dict(parent)
     merged.pop(EXTENDS_FIELD, None)
+    # Settings are resolved before the loop and outside it: a shader that states none still *inherits* the
+    # interface's rows, and those have to be flattened out of their section blocks and given their property names,
+    # which is what reading the child's keys alone would miss.
+    prefix = manifest.get("key_prefix") or ""
+    parent_rows = [normalise_row(row, prefix) for row in rows_from_settings(parent.get("settings"))]
+    child_rows = [normalise_row(row, prefix) for row in rows_from_settings(manifest.get("settings"))]
+    stated_settings = "settings" in manifest
     for key, value in manifest.items():
-        if key == EXTENDS_FIELD:
+        if key in (EXTENDS_FIELD, "settings"):
             continue
         if key in OWN_KEYS:
             merged[key] = value
@@ -401,18 +408,17 @@ def expand(manifest, seen=()):
             recipes = dict(parent.get(key) or {})
             recipes.update(value or {})
             merged[key] = recipes
-        elif key == "settings":
-            # Both sides are resolved to their property names **before** the merge, with the shader's own prefix: the
-            # interface writes a shared row once as a `stem`, and the child's copy of it has to come out with the same
-            # `key` for the merge to see them as one row rather than two.
-            prefix = manifest.get("key_prefix") or ""
-            merged[key] = merge_settings(
-                [normalise_row(row, prefix) for row in rows_from_settings(parent.get(key))],
-                [normalise_row(row, prefix) for row in rows_from_settings(value)])
         else:
             # `parts`, `source_image_nodes`, `part_inputs` and anything added later: the child's list or table is
             # behaviour of its own - a part list is ordered, first substring wins - so it is taken whole.
             merged[key] = value
+    if stated_settings and manifest.get("settings") is None:
+        # `"settings": null` is how a shader with none of the interface's materials declines its rows: a shader that
+        # binds one image has no `Cry Switch` to drive, and inheriting seven rows that address nodes it has not got
+        # would put seven dead controls in its panel.
+        merged["settings"] = []
+    elif parent_rows or child_rows:
+        merged["settings"] = merge_settings(parent_rows, child_rows)
     # A part rule that names no material means the `default` role: the interface writes the shared table once without
     # repeating it on every row, and `validate` would otherwise refuse the expansion for naming `None`.
     if isinstance(merged.get("parts"), list):

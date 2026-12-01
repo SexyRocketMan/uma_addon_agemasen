@@ -1,0 +1,68 @@
+{
+  "extends": "uma-shader.interface",
+  "id": "example-1.0",
+  "name": "Example (one image)",
+  "supports": [
+    "big"
+  ],
+  "blend": "ExampleShaders.blend",
+  "key_prefix": "example_",
+  "group_hints": [
+    "Example Image"
+  ],
+  "materials": {
+    "default": "Example Shader",
+    "eye": "Example Shader"
+  },
+  "settings": null,
+  "parts": [
+    {
+      "id": "bdy",
+      "match": [
+        "bdy",
+        "body"
+      ]
+    },
+    {
+      "id": "hair",
+      "match": [
+        "hair"
+      ]
+    },
+    {
+      "id": "face",
+      "match": [
+        "face"
+      ]
+    },
+    {
+      "id": "tail",
+      "match": [
+        "tail"
+      ]
+    },
+    {
+      "id": "eye",
+      "match": [
+        "eye"
+      ],
+      "material": "eye"
+    }
+  ],
+  "textures": {
+    "default": [
+      {
+        "node": "Diffuse Map",
+        "source": true,
+        "colorspace": "sRGB"
+      }
+    ],
+    "eye": [
+      {
+        "node": "Diffuse Map",
+        "source": true,
+        "colorspace": "sRGB"
+      }
+    ]
+  }
+}
