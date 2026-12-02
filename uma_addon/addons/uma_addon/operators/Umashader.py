@@ -2480,11 +2480,6 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
     # since nothing raises. With containment off, ask for the neutral width instead (the line the model used to get).
     width_attribute = ((manifest.get("outline") or {}).get("width_attribute") or "") if contain_width else ""
     excluded = excluded_faces(mesh_obj)
-    if not specs and not excluded:
-        print(f"[uma_addon] {mesh_obj.name} has no material that says where its surface is cut (no `cutoff_type=3` "
-              f"token, no base map on any slot, and no image named after a material) and no blended material either, "
-              f"so the outline shell is left as the shipped group builds it")
-        return None
     shell = outline_material
     if shell is None and static_mechanisms(template):
         # With the mechanisms in the library the group's `Set Material` is fed by the modifier's own `Outline
@@ -2504,6 +2499,22 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
             if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == "Outline Material":
                 shell = getattr(item, "default_value", None)
                 break
+
+    if not specs and not excluded:
+        # Nothing to cut, but the shell still has to be *drawn* with its own material: the group's `Set Material` does
+        # not resolve one in the evaluated result, so the route is the object's own slot and a per-face index - the
+        # same one a cut model takes. Measured without it: every face of the shell evaluated to `None` and the
+        # outline drew white, which is the state a chibi's export arrives in (no cutoff token, no blended material).
+        print(f"[uma_addon] {mesh_obj.name} has no material that says where its surface is cut (no `cutoff_type=3` "
+              f"token, no base map on any slot, and no image named after a material) and no blended material either, "
+              f"so nothing is cut - the shell takes the plain material")
+        if shell is None:
+            return None
+        plain = shell_slot(mesh_obj, shell)
+        write_shell_slots(mesh_obj, {}, plain)
+        if bind_cutout(modifier, template, SHELL_SLOT_ATTRIBUTE, manifest["id"], mesh_obj, "") is None:
+            return None
+        return "shell material: %s, and no face cut" % shell.name
 
     # one cutout material per distinct (mask, channel, threshold); several slots sharing a mask share the copy, and
     # each face is pointed at the copy its own material's numbers built
