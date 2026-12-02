@@ -3384,21 +3384,9 @@ class ApplyOutlines(bpy.types.Operator):
             visible = bool(getattr(scene_props, "outline_in_viewport", True))
             print("[uma_addon] outline shell in the viewport: %s (%d modifier(s))"
                   % ("on" if visible else "off", set_outline_viewport(visible)))
-        # The panel's rows live on the shader's sun, and Blender 5.3 refuses to create them from a draw callback: seed
-        # them here so a file that ran only `Outlines` has them before the next redraw (see
-        # `UmaShaderControl.seed_for_operators`), and seed each character's own override block at the same time.
-        try:
-            from . import UmaShaderControl as control
-            seeded = control.seed_for_operators(context)
-            if seeded:
-                print("[uma_addon] shader settings created on %s"
-                      % ", ".join("%s (%d)" % (name, count) for name, count in seeded))
-            if character_objects is not None:
-                root, _parts = character_objects(context)
-                if root is not None:
-                    control.ensure_properties(root, control.KEYS, inherit=True)
-        except Exception as problem:                        # noqa: BLE001 - a panel's repair is not worth a shell
-            print(f"[uma_addon] could not seed the shader settings here: {problem}")
+        # A file that ran only `Outlines` has no character rows yet, and the panel seeds them from its own draw
+        # (`UmaShaderControl.seed_character_rows`), so there is nothing to create from here - the settings live on
+        # each character's root empty now, not on the shader's sun.
         audit.log("Outlines", "%d object(s): %s", len(done), " | ".join(done)[:400])
         self.report({'INFO'}, "Outline shell built on %d object(s)" % len(done))
         return {'FINISHED'}
