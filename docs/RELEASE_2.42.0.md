@@ -7,8 +7,8 @@ instead of twice.
 
 | | |
 |---|---|
-| file | `uma_addon-2.42.0.zip` (7,245,337 B) |
-| sha256 | `198C34621B19C63A1EB1ABDCDB4E64E81E46F090BD20490CF7A5FBC3CA88510C` |
+| file | `uma_addon-2.42.0.zip` (7,245,553 B) |
+| sha256 | `16107FE0CBE06CB784DDFB274030AEF15A2ED94EC9D9E922C6B2E0E18045C657` |
 | Blender | 5.2 floor, unchanged |
 | reports as | 2.42.0 in **both** manifests — the root `blender_manifest.toml` and the inner one that had drifted to 2.6.1 |
 | pairs with | `AgemaViewer-3.7-win64.zip` |
@@ -38,12 +38,14 @@ run says which route each part took. A mini that has not been fixed is still ref
 separated those three objects by material, got parts named after the *objects*, and refused - after separating, so the
 chibi was left in eight pieces. The step now runs on the meshes the shading run already resolves for the character.
 
-**The shell's instances are realized before the group's output.** Blender 5.3 derives the edit cage from the evaluated
-geometry set, and a result that carries instances with no mesh component leaves the cage null, which the UV editor's
-mesh batch cache path dereferences — a hard crash on entering Edit Mode. `realize_outline_instances` inserts one
-`Realize Instances` per object's **copy** of the group (never the library's shared one) and is idempotent, so a re-press
-rewires rather than stacks. The cost is that the shell is real geometry from here on; 5.2 LTS and 4.5 were never
-affected.
+**The shell's instances are *not* realized - the opposite of what an earlier draft of this release shipped.** Blender
+5.3 derives the edit cage from the evaluated geometry set, and a result carrying instances with no mesh component
+leaves the cage null, which the UV editor's mesh batch cache path dereferences: a hard crash on entering Edit Mode.
+Inserting one `Realize Instances` before the group output stops it (verified on the reported file), and it makes the
+shell **real geometry on every redraw**, so every user pays frame rate for a crash that needs Blender 5.3 *and* a UV
+editor open. It is off (`Umashader.REALIZE_OUTLINE_INSTANCES = False`), the panel says nothing about it, and a file that
+needs the guard is repaired with `Tools/fix_outline_realize_instances.py` in the viewer repository - the crash document
+carries the bisection and the Blender-side line for anyone who wants the fault gone for good.
 
 **The sun stops carrying the settings.** The two shaders' 37 settings were readable and writable on the scene's sun
 through properties no driver read — a row that moved and changed nothing. A character is now seeded from her own copies,
@@ -83,8 +85,8 @@ Outlines on the mini: {'FINISHED'}
 008_mtl_mchr1062_00_hair: ['Mini Outline Weld', 'Mini Outline']
 009_mtl_mtail0001_00: ['Mini Outline Weld', 'Mini Outline']
 Outlines: 1001_00_mesh is full-size (none of 3 mini signals; 437 bone(s))
-[Outlines] … shell cut where the character's own materials cut: 14057 face(s) … ; realized the shell's instances
-           before the output
+[Outlines] … shell cut where the character's own materials cut: 14057 face(s) … (and no `realized the shell's
+           instances` line: the node is off)
 Outlines built 1 modifier set(s): {'Uma Outline v2 [cutout]': 1}
 ```
 
