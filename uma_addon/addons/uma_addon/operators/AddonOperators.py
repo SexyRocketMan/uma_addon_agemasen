@@ -1198,15 +1198,25 @@ def library_outline_shell(context, targets, operator=None):
     return wired, solid
 
 
+#: Whether a chibi's parts wear the shader library's own geometry group instead of the `Solidify` shell below.
+#: False, because the group's "nothing to cut" route - which *every* chibi part takes, a mini export carrying no
+#: `cutoff_type=3` token and no blended material - evaluated every shell face onto a slot holding no material, so the
+#: outline drew white. Measured on 1062/00: object slots `[mtl_mbdy1062_00, Uma Outline Material]`, `uma_shell_slot`
+#: 1 on all 11,594 shell faces, and the evaluated result `[mtl_mbdy1062_00, Uma Outline Material, <none>]` with those
+#: faces on index 2. Nothing the add-on exposes changes that: filling the modifier's `Outline Material`, writing 0-3
+#: into the slot attribute, and each of the group's four switches all leave the evaluated result identical.
+#: `docs/MINI_UMA.md` carries the measurement; `Tools/verify_outline_routing.py` the material check it exposed.
+MINI_OUTLINE_USE_LIBRARY_GROUP = False
+
+
 def outline_mini(context, meshes, operator=None):
     """Give every part of a mini the chibi outline, and its face the sealed copy from `seal_mini_face_outline`.
 
-    **The parts wear the shader library's own shell**, so a chibi and a full-size model run one group (`Uma Outline
-    v2`): the four switches come from the model, and a mini's export answers them as "no exported normal set, no
-    exported width", which is exactly the fallback that group already documents. `Solidify` is what a file with no
-    readable manifest falls back to, and the run says which parts took which.
+    **The parts wear the chibi's own `Solidify` shell** (`MINI_OUTLINE_USE_LIBRARY_GROUP` says why the library's
+    group is not used), with a `Weld` in front of it, and the width follows the model's height. `library_outline_shell`
+    is still here for the switch, and a run says which parts took which route.
 
-    The **sealed face** stays on `Solidify`: it is a welded face+mouth copy held open by a `Mask` and a
+    The **sealed face** stays on `Solidify` either way: it is a welded face+mouth copy held open by a `Mask` and a
     `shell_vertex_group`, and the node group has no equivalent of either - so the face keeps the mechanism that draws
     its line at the silhouette instead of inside the face.
 
@@ -1233,7 +1243,10 @@ def outline_mini(context, meshes, operator=None):
     if not targets and not sealed:
         print("[uma_addon] mini outline: no part to outline")
         return 0, False
-    wired, solid = library_outline_shell(context, targets, operator)
+    if MINI_OUTLINE_USE_LIBRARY_GROUP:
+        wired, solid = library_outline_shell(context, targets, operator)
+    else:
+        wired, solid = [], list(targets)
     for obj in solid:
         scale = sum(abs(value) for value in obj.matrix_world.to_scale()) / 3.0 or 1.0
         solidify = add_solidify_shell(obj, material, scale)

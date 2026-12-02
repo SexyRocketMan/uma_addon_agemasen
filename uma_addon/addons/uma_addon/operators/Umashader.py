@@ -3287,15 +3287,12 @@ class ApplyShader(bpy.types.Operator):
         # refer to).
 
 
-        # The face normals step (see operators/FaceNormals.py): a hidden static copy of the face plus a data
-        # transfer of its custom split normals, so a facial morph does not drag the face's shading normals
-        # with it. On by default and switchable in the panel - the manual setup it automates is the usual
-        # one - and it must never take the shading run down with it, so anything it raises is reported and
-        # the run carries on.
+        # Scoped to this character's meshes: `apply_face_normals(context)` resolves its targets from the whole
+        # scene, which split another model's face and left a chibi with no `_face0` name for `Fix mini` to find.
         if bool(getattr(getattr(context.scene, "uma_scene", None), "face_normals", False)) \
                 and apply_face_normals is not None:
             try:
-                face_report = apply_face_normals(context)
+                face_report = apply_face_normals(context, character_meshes)
                 done = [entry for entry in face_report["targets"] if not entry.get("skipped")]
                 for entry in done:
                     print("[uma_addon] %s: %s %s a static copy, transfer on %s%s"

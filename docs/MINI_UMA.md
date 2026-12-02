@@ -55,6 +55,22 @@ Steps 7 and 8 replace the honest bug in step 3 below.
 A mini gets a **`Solidify` shell of its own**, not the shader library's geometry group: its parts are small,
 the shell has to be editable per part, and a mini export carries no `UMA_OutlineWidth` for the group to read.
 
+**The two classes were briefly unified, and the unification is withdrawn — do not repeat it without a new
+measurement.** The argument for it was that the group already falls back when a model carries no `UV4` and no
+exported width, which is true; what it misses is that a mini is the one class that takes the group's *"nothing to
+cut"* branch on **every** part (no `cutoff_type=3` token, no base map, no blended material), and that branch draws the
+shell with no material at all. Measured on 1062/00: object slots `[mtl_mbdy1062_00, Uma Outline Material]`,
+`uma_shell_slot` = 1 on all **11,594** shell faces, and the evaluated result `[mtl_mbdy1062_00, Uma Outline Material,
+<none>]` with every one of those faces on index 2 — the empty slot — so the outline drew **white**. Filling the
+modifier's `Outline Material` (write verified), writing 0/1/2/3 into the slot attribute, and each of the group's four
+switches all leave the evaluated result identical, because `bind_cutout` returns early for the library's own group and
+the per-face routing is never injected. A full-size model is unaffected: every part takes the cutout route and its
+faces land on the per-mask `Uma Outline Material.001 [...]` copies.
+
+The switch is `MINI_OUTLINE_USE_LIBRARY_GROUP` in `operators/AddonOperators.py` (False), and
+`Tools/verify_outline_routing.py` in the viewer repository now asks **which material the shell's faces wear** rather
+than whether one is in the slot list - the list-based check called a white outline green.
+
 | | |
 |---|---|
 | modifier | `Mini Outline`, `material_offset` = the part's own slot count, flipped normals, no rim |
@@ -127,11 +143,13 @@ The refusal is the third case because the shell keys off part *names* - `_face0`
 `_mayu`, `_cheek` are flat cards to skip - and a freshly imported mini is one object wearing every material: nothing
 would be sealed and the body's shell would be drawn inside the face. Measured: that refusal adds no modifier at all.
 
-Measured with `Tools/verify_outline_routing.py`: **72 checks, 0 failures** over 10 mini exports and one full-size model
-(437 bones). Per mini, `Outlines` alone shells 4 parts and seals the face at width 0.00447-0.00474, the sealed copy's
-stack comes out `Armature -> Mini Outline -> Mini Outline Shell Only`, `Fix mini` leaves no shell for it, and a second
-`Outlines` press refreshes that shell rather than stacking a second one. On the full-size model the same press builds
-the library's group and no `Mini Outline` at all.
+Measured with `Tools/verify_outline_routing.py`: **44 checks, 0 failures** over 5 mini exports and one full-size model
+(437 bones, a viewer 3.7 export). Per mini, `Outlines` alone shells 4 parts and seals the face at width
+0.00447-0.00474 (`0 by the library's group, 4 by a Solidify`), **every face of every shell wears an outline material**,
+the sealed copy's stack comes out `Armature -> Mini Outline -> Mini Outline Shell Only`, `Fix mini` leaves no shell for
+it, and a second `Outlines` press refreshes that shell rather than stacking a second one. On the full-size model the
+same press builds the library's group, no `Mini Outline` at all, its faces on the per-mask outline copies and its
+instances realized before the group output. Forced back onto the unified route the gate reports **3 of 8 checks failed**.
 
 **The trap that run found:** sealing removes the *previous* copy from `bpy.data` before making the new one, which leaves
 the caller's list of the model's meshes holding a dead reference - so rebuilding a mini that already carried a shell

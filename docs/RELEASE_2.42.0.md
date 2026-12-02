@@ -1,12 +1,13 @@
-# UMA Addon 2.42.0 — one shell for both classes, and the values a character owns
+# UMA Addon 2.42.0 — the values a character owns, and two chibi defects closed
 
-The build that finishes the unification: a chibi now wears `Uma Outline v2`, the same geometry group a full-size
-model does, and the settings a shaded character carries stopped living on the scene's sun. It pairs with viewer
-**3.7**, which is the half that writes an exported surface once instead of twice.
+The build that gives a shaded character her own settings instead of a copy on the scene's sun, and that closes the two
+defects a tester found in the chibi path: a body outline that drew **white**, and `Fix mini` refusing a chibi after a
+full-size model beside it had been shaded. It pairs with viewer **3.7**, which writes an exported surface once
+instead of twice.
 
 | | |
 |---|---|
-| file | `uma_addon-2.42.0.zip` (8.4 MB staged, 7,245,070 B) |
+| file | `uma_addon-2.42.0.zip` (7,246,435 B) |
 | sha256 | `BA09E1E203AB2B4199FC7F576BF499EE1FBBC6DC3940183D773E35EC10C2F9DD` |
 | Blender | 5.2 floor, unchanged |
 | reports as | 2.42.0 in **both** manifests — the root `blender_manifest.toml` and the inner one that had drifted to 2.6.1 |
@@ -14,20 +15,28 @@ model does, and the settings a shaded character carries stopped living on the sc
 
 ## What is in it
 
-**A chibi wears the library's own shell.** `Outlines` used to build a `Solidify` shell per part for a mini, from a
-different mechanism to the one a full-size model gets — two mechanisms for one look. It now routes by class in one
-place: a mini gets `Uma Outline v2` per part with only its **sealed face** still on `Solidify` (a welded copy held open
-by a `Mask` and a `shell_vertex_group`, which the library group has no equivalent of), and a full-size model is built
-exactly as before. A mini that has not been fixed is refused with a message naming `Fix mini`, because one object
-wearing every material would have its body shell drawn inside its own face. The derived direction algorithm from
-upstream 2.40.3 is **shelved**: with no `UV4` the group falls back to the mesh's own normals, which is the accepted
-behaviour for now.
+**A chibi's outline is the chibi's own, and it draws.** The release began by unifying the two classes onto the
+library's `Uma Outline v2`, on the argument that the group already falls back when a model carries no `UV4` normal set
+and no exported width. That argument is right and the conclusion was wrong: a mini is the one class that takes the
+group's **"nothing to cut"** branch on *every* part (no `cutoff_type=3` token, no base map, no blended material), and
+that branch draws the shell with no material - measured on 1062/00: object slots `[mtl_mbdy1062_00, Uma Outline
+Material]`, `uma_shell_slot` = 1 on all 11,594 shell faces, and the **evaluated** result `[mtl_mbdy1062_00, Uma
+Outline Material, <none>]` with every one of those faces on index 2, the empty slot. Nothing the add-on exposes moves
+it: filling the modifier's `Outline Material`, writing 0-3 into the slot attribute, and each of the group's four
+switches all leave the evaluated result identical, because `bind_cutout` returns early for the library's own group and
+the per-face routing is never injected.
 
-**A shell with nothing to cut is still drawn with its material.** The shell's material cannot ride on a geometry-nodes
-modifier, so it is appended as the object's own material slot with a per-face index the group reads — and that append
-used to sit after an early `return` for a model with nothing to cut. Every face of the shell then evaluated to no
-material and the outline drew **white**. Measured before: `[..., 'mtl_mbdy1001_00', None]` on all four parts of a
-chibi; after: `[..., 'Uma Outline Material', None]` with the slot attribute written.
+So the chibi route is the `Solidify` shell again — per part, with a `Weld` in front of it, the face **sealed**
+separately (a welded copy held open by a `Mask` and a `shell_vertex_group`, which the group has no equivalent of) — and
+`Uma Outline v2` stays with full-size models, where every part takes the cutout route and its faces land on the
+per-mask `Uma Outline Material.001 [...]` copies. The switch is one constant, `MINI_OUTLINE_USE_LIBRARY_GROUP`, and a
+run says which route each part took. A mini that has not been fixed is still refused with a message naming `Fix mini`.
+
+**`Shading` no longer edits the other models in the file.** The face-normals step resolved its targets from
+`context.scene.objects`, so shading a full-size model also split a chibi's face into `<mesh>_face` and
+`<mesh>_face_normals_static` and took 1,262 face-and-eye polygons out of its body (28,930 -> 27,668). `Fix mini` then
+separated those three objects by material, got parts named after the *objects*, and refused - after separating, so the
+chibi was left in eight pieces. The step now runs on the meshes the shading run already resolves for the character.
 
 **The shell's instances are realized before the group's output.** Blender 5.3 derives the edit cage from the evaluated
 geometry set, and a result that carries instances with no mesh component leaves the cage null, which the UV editor's
@@ -83,7 +92,8 @@ The add-on's own gates, run from the viewer repository against this tree (Blende
 
 | gate | result |
 |---|---|
-| `verify_outline_routing.py` over **5 minis + a 3.7 export as the full-size model** | `RESULT: PASS - 47 check(s), 0 failure(s)` — the library's shell per part on a fixed mini, none on the flat cards, the face sealed, an unfixed mini refused, `Fix mini` + `Outlines` not stacking, a full-size model unchanged, and the stack `Armature -> Mini Outline -> Shell Only` |
+| `verify_outline_routing.py` over **5 minis + a 3.7 export as the full-size model** | `RESULT: PASS - 44 check(s), 0 failure(s)` — the chibi's own shell on 4 parts of every mini (`0 by the library's group, 4 by a Solidify`), none on the flat cards, the face sealed, **no geometry-node modifier on a mini**, **every face of every shell on a material that is an outline**, an unfixed mini refused, `Fix mini` + `Outlines` not stacking, and a full-size model keeping `Uma Outline v2` with its faces on the per-mask copies and its instances realized. Forced back onto the unified route it reports **FAIL, 3 of 8** |
+| `verify_face_step_scope.py` (new: a full-size model and a mini in one file) | `RESULT: PASS - 3 check(s), 0 failure(s)` — the big uma is shaded, the mini is still **one mesh at 28,930 polygons**, and `Fix mini` finishes on it afterwards. On the pre-fix source: `1 mesh(es) before, 3 after … 27,668 polygon(s), was 28,930` |
 | `verify_mini_uma.py` | `PASS` (self-test: every judgement rejects the case it was given) |
 | `verify_mini_detection.py` | `PASS` — 3 of 3 signals on a mini, none on a full-size model |
 | `verify_shader_library.py` | `RESULT: PASS - 7 check(s), 0 failure(s)` |
