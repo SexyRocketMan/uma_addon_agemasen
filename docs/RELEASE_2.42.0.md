@@ -42,8 +42,11 @@ chibi was left in eight pieces. The step now runs on the meshes the shading run 
 5.3 derives the edit cage from the evaluated geometry set, and a result carrying instances with no mesh component
 leaves the cage null, which the UV editor's mesh batch cache path dereferences: a hard crash on entering Edit Mode.
 Inserting one `Realize Instances` before the group output stops it (verified on the reported file), and it makes the
-shell **real geometry on every redraw**, so every user pays frame rate for a crash that needs Blender 5.3 *and* a UV
-editor open. It is off (`Umashader.REALIZE_OUTLINE_INSTANCES = False`), the panel says nothing about it, and a file that
+shell **real geometry on every redraw** *and* corrupts the **face's custom split normals**: `Tools/verify_face_normal_frame.py`
+measures 5.55 deg of shading lag at a quarter turn and 26.55 at a half with the node in, and **0.38 / 1.22**
+(`RESULT: all checks passed`) with it out — same file, same run, only the switch moved. So every user paid frame rate
+*and* face shading to prevent a crash that needs Blender 5.3 *and* a UV editor open. It is off
+(`Umashader.REALIZE_OUTLINE_INSTANCES = False`), the panel says nothing about it, and a file that
 needs the guard is repaired with `Tools/fix_outline_realize_instances.py` in the viewer repository - the crash document
 carries the bisection and the Blender-side line for anyone who wants the fault gone for good.
 
