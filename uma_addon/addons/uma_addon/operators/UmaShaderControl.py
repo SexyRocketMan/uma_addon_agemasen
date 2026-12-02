@@ -1,4 +1,4 @@
-"""One control for every uma's shading: global settings on the sun empty, per-uma overrides on each root empty.
+"""One control for every uma's shading: the values are the character's own, and her copies read them.
 
 Why it exists
 -------------
@@ -9,26 +9,26 @@ matching them by hand is what this replaces.
 
 How it works
 ------------
-Every setting is a driver on the socket of every copy, resolving **override -> global**:
+Every setting is a driver on the socket of every copy, reading **that character's own value**:
 
-    nodes["Group"].inputs[i].default_value   <-   local if local >= 0 else glob
+    nodes["Group"].inputs[i].default_value   <-   ["uma_shader_x"] on her root empty
 
-* the **global** value is an ID property on the `Uma Sun [DO NOT DELETE]` empty the shader library brings in;
-* the **override** is the same property on the character's own root empty (the empty mmd_tools makes for the
-  model, named after it), and `-1` means *inherit the global*. A sentinel rather than a switch per character,
-  because it lets one character differ in one setting and follow in the rest.
+* the values are ID properties on the character's **own root empty** (the empty mmd_tools makes for the model,
+  named after it), so three characters on three shaders are three independent looks in one file and moving one
+  character's slider moves nothing else;
+* each driver is `AVERAGE` over **one** variable, which Blender evaluates without a Python call per frame;
+* the `Uma Sun [DO NOT DELETE]` empty carries **no values**: it is the shader's light direction and nothing else. A
+  file saved while it still carried them is cleaned up by `hook`, because nothing reads them.
 
 Measured, not assumed (`shader_driver_eval_check.py`, `shader_control_check.py`, `shader_colour_driver_check.py`):
 
 * a driver on a shader group's input socket follows the property it points at - 0.5 -> 0.5, 2.0 -> 2.0;
-* so does the `local if local >= 0 else glob` expression, in both directions (inherit 0.7, override 1.4, and the
-  global moving under an override leaves it at 1.4);
 * **a colour socket takes four drivers, one per channel.** `driver_add` on the 4-float path returns four curves,
   and a single driver whose variable is the whole array reads `[0, 0, 0, 0]` - so colours are driven channel by
   channel and there is no cheaper route;
-* a full set is 36 drivers per copy (12 numeric + 6 colours x 4), 252 on a seven-copy model, created in 0.039 s,
-  and a frame change costs 0.0008 s with them against 0.0005 s without. It is cheap enough that there is no
-  reason to make it an option;
+* the count follows the shader's table: **257 drivers over the 8 copies of a shaded 1001 under
+  `umashader-0.2.6`, 332 over the 23 copies of a file that also carries the eye graph.** The expression this
+  replaced cost a Python call per setting per copy per frame; `AVERAGE` over one variable costs none;
 * `id_properties_ui` gives a plain ID property a minimum, a soft range, a description and, for the colours, the
   `COLOR` subtype - so the values read as sliders and swatches in Blender's own Custom Properties panel too.
 
@@ -311,28 +311,26 @@ _REPORTED_MISSING_HOSTS = set()
 
 
 def shader_host(context, manifest):
-    """The empty one shader's *global* values live on: the sun inside that shader's own library collection.
+    """The sun inside one shader's own library collection: the empty its light *direction* comes from.
 
-    Every library brings one, and a driver variable can only read an Object, so the sun is where a shader's global
-    values have to live. With one shader in a scene this is the sun `sun_object()` finds; with two it is what keeps
-    their values apart - a 0.2.4-shaded character and a 0.2.6-shaded one can then hold different values for the same
-    setting, which is impossible when everything is driven from the selected shader's sun.
+    Every library brings one. With one shader in a scene this is the sun `sun_object()` finds; with two it is the
+    one that belongs to the shader being aimed, rather than whichever sun the scene happens to hold. It carries no
+    settings - the values are the characters' own - so this is asked for aiming and for reporting, not for data.
     """
     host = _find_sun(library_collection(context, (manifest or {}).get("id")))
     if host is not None:
         return host
-    # Borrowing another shader's host is not a fallback worth having in silence: the values then live on an object
-    # that belongs to a different library, they are edited by whichever panel is looking at that sun, and a file that
-    # has not got the other library at all resolves every setting to its default. Said once per shader.
+    # Aiming one shader's light with another shader's sun is not a fallback worth having in silence: the direction
+    # then comes from an object that belongs to a different library. Said once per shader.
     name = (manifest or {}).get("id") or "?"
     if name not in _REPORTED_MISSING_HOSTS:
         _REPORTED_MISSING_HOSTS.add(name)
         named = (manifest or {}).get("sun") or SUN_NAME
         borrowed = _find_sun()
-        print("[uma_addon] %s names no %r in its own library, so its global values have no home of their own%s"
+        print("[uma_addon] %s names no %r in its own library%s"
               % (name, named,
                  "; the scene's %r is standing in" % borrowed.name if borrowed is not None
-                 else "; every setting of it resolves to its manifest default"))
+                 else ", so its light has no direction to aim"))
     return _find_sun()
 
 
@@ -532,27 +530,20 @@ def panel_character(context):
     return None, []
 
 
-def resolve_values(context, root=None, host=None):
-    """What every setting currently comes out as: the global value, or `root`'s override when it has one.
+def resolve_values(root=None):
+    """What every setting comes out as on one character: her own value, or the shader's default.
 
-    Both are read off the *table's* settings, so with two shaders in a scene this is called once per shader with
-    that shader's `host` (its own sun) - the caller switches the table first (`use_table`), and `host` says where
-    that shader's globals live. Without a host it is the scene's own, which is what the panel's global block asks
-    for.
+    The drivers read `root["key"]` and nothing else, so this is what the sockets are expected to show. The caller
+    points the table at her shader first (`use_table`), because the key list is the shader's. A value still at the
+    inherit sentinel reads as the default, which is what a file saved before the values were the character's own
+    holds until its next Hook up.
     """
-    if host is None:
-        use_table(context)
-        host = sun_object(context)
     values = {}
     for setting in SETTINGS:
         key = setting["key"]
-        value = read_value(host, key, setting) if host is not None else None
-        if value is None:
+        value = read_value(root, key, setting) if root is not None else None
+        if value is None or is_inheriting(value, setting):
             value = setting["default"]
-        if root is not None:
-            override = read_value(root, key, setting)
-            if override is not None and not is_inheriting(override, setting):
-                value = override
         values[key] = value
     return values
 
@@ -579,7 +570,11 @@ def read_value(obj, key, setting):
 
 
 def is_inheriting(value, setting):
-    """True when a value means "use the global one" - for a colour, when its first channel does."""
+    """True when a value is the `-1` sentinel a file saved before the values were the character's own can hold.
+
+    Nothing writes it any more, and no driver falls back for it - an `AVERAGE` over one variable is that variable -
+    so the sentinel is only ever read here, to be repaired into a real value.
+    """
     if value is None:
         return True
     if setting["kind"] == "colour":
@@ -587,23 +582,19 @@ def is_inheriting(value, setting):
     return float(value) < 0.0
 
 
-def ensure_properties(obj, keys=None, seed=None, inherit=False):
+def ensure_properties(obj, keys=None, seed=None):
     """Create the settings on `obj` if they are missing, with the UI metadata that makes them usable.
 
     An ID property is a bare number in Blender's Custom Properties panel until `id_properties_ui` gives it a
-    range and a description, and the API needs the property to exist first - hence one function doing both.
-
-    `inherit` is what separates the two hosts: a *global* setting starts at the shader's own default, while a
-    character's *override* starts at the sentinel, because "this character follows the global" is the state a
-    character is in until somebody says otherwise. Creating overrides at the default instead is a bug worth
-    naming, since it looks like nothing is wrong: every character quietly pins itself to 0.2 and the global
-    slider appears dead (measured - seven copies stayed at 0.2 with the global at 0.42).
+    range and a description, and the API needs the property to exist first - hence one function doing both. A new
+    property starts at `seed`'s value for it, or at the shader's own default: a character's row is a value, never a
+    "follow something else" state.
 
     `keys=None` rather than `keys=KEYS` on purpose: a default argument is bound when the function is *defined*, so
     a table that a scene can change would be frozen into it.
 
-    `obj=None` is a scene with no sun yet - there is nothing to create the settings on, and the caller has nothing
-    to do about it either, so this returns an empty list rather than raising (see `reorder_properties`).
+    `obj=None` is a scene with no such datablock yet - there is nothing to create the settings on, and the caller has
+    nothing to do about it either, so this returns an empty list rather than raising (see `reorder_properties`).
     """
     if obj is None:
         return []
@@ -612,10 +603,7 @@ def ensure_properties(obj, keys=None, seed=None, inherit=False):
     for key in keys:
         setting = SETTING_BY_KEY[key]
         if key not in obj.keys():
-            if inherit:
-                obj[key] = INHERIT if setting["kind"] == "number" else (INHERIT,) * 4
-            else:
-                obj[key] = seed.get(key, setting["default"]) if seed else setting["default"]
+            obj[key] = seed.get(key, setting["default"]) if seed else setting["default"]
             created.append(key)
     for key in keys:
         setting = SETTING_BY_KEY[key]
@@ -629,7 +617,7 @@ def ensure_properties(obj, keys=None, seed=None, inherit=False):
             # clamp its value: give it 0..1 like a colour should have
             update.update(subtype='COLOR', min=0.0, max=1.0, soft_min=0.0, soft_max=1.0)
         else:
-            update.update(min=INHERIT, max=setting.get("max", 8.0),
+            update.update(min=setting.get("min", 0.0), max=setting.get("max", 8.0),
                           soft_min=setting.get("soft_min", 0.0), soft_max=setting.get("soft_max", 2.0))
         try:
             obj.id_properties_ui(key).update(**update)
@@ -643,58 +631,43 @@ def ensure_properties(obj, keys=None, seed=None, inherit=False):
 _DEFERRED = set()
 
 
-def ensure_properties_from_draw(obj, keys=None, inherit=False):
-    """`ensure_properties`, from a panel's draw - where Blender 5.3 refuses to write.
+def seed_values(root, materials, settings=None):
+    """`{key: value}` for the settings whose value on `root` is missing or still the inherit sentinel.
 
-    A draw context may not create ID properties ("Writing to ID classes in this context is not allowed"), and this
-    used to be called on every redraw to repair a host whose settings were missing. On a file that ran Shading the
-    repair had already happened, so nothing was written and nothing raised; on a file where only Outlines had run the
-    keys were still missing, so every redraw raised and the panel stopped drawing below that line.
-
-    So the write is attempted and, when the context refuses it, **retried from a timer**, which is not a draw. The
-    frame that was refused draws the rows it can (`_draw_character_row` skips a key that is not there yet), and the
-    next one has them.
+    The value comes from the **copy the character wears**: a copy is made from the library's master, so its own
+    socket already carries what that material shows, and reading it is what keeps hooking up a no-op on screen. The
+    copies are sorted by name so the choice is deterministic when several carry the same setting, and they are the
+    character's *own* copies, so a row that lives inside the eye is seeded from the eye rather than from a body copy
+    that has no such socket.
     """
-    try:
-        return ensure_properties(obj, keys, inherit=inherit)
-    except (AttributeError, RuntimeError):
-        if obj is not None:
-            marker = (obj.as_pointer(), tuple(keys or KEYS), inherit)
-            if marker not in _DEFERRED:
-                _DEFERRED.add(marker)
-
-                def seed():
-                    _DEFERRED.discard(marker)
-                    try:
-                        ensure_properties(obj, keys, inherit=inherit)
-                    except (AttributeError, RuntimeError, ReferenceError):
-                        pass
-                    return None
-
-                bpy.app.timers.register(seed, first_interval=0.0)
-        return []
-
-
-def seed_for_operators(context):
-    """Create the hosts' settings from an operator, so the panel never has to create them from a draw.
-
-    Blender 5.3 refuses a write to an Object's ID properties from a draw callback, and the panel used to repair a host
-    whose settings were missing on every redraw - which raised on a file where only `Outlines` had run (the sentence
-    "Writing to ID classes in this context is not allowed" repeated per redraw, and every row below it lost). The
-    operators call this instead, and the panel's draw keeps a deferred fallback for files that predate it.
-
-    Returns `[(host name, number of settings created)]`.
-    """
-    seeded = []
-    for manifest in shaders_in_use(context).values():
-        use_table(context, manifest=manifest)
-        host = shader_host(context, manifest)
-        if host is None:
+    wanted = {}
+    for setting in settings if settings is not None else SETTINGS:
+        key = setting["key"]
+        current = read_value(root, key, setting)
+        if current is not None and not is_inheriting(current, setting):
             continue
-        created = ensure_properties(host, KEYS)
-        if created:
-            seeded.append((host.name, len(created)))
-    return seeded
+        value = None
+        for material in sorted(materials or [], key=lambda item: item.name):
+            found = setting_targets(material, setting)
+            if not found:
+                continue
+            socket = found[0][1]
+            value = (tuple(float(component) for component in socket.default_value)
+                     if setting["kind"] == "colour" else float(socket.default_value))
+            break
+        wanted[key] = setting["default"] if value is None else value
+    return wanted
+
+
+def seed_from_copies(root, materials, settings=None):
+    """Give a character's rows their values, seeded from her copies. Returns the keys it wrote."""
+    values = seed_values(root, materials, settings)
+    if not values or root is None:
+        return ()
+    ensure_properties(root, tuple(values), seed=values)
+    for key, value in values.items():
+        write_value(root, key, value)
+    return tuple(values)
 
 
 def describe_property(obj, key):
@@ -749,40 +722,6 @@ def write_value(obj, key, value):
         obj[key] = values[:4]
     else:
         obj[key] = float(value)
-
-
-def seed_global(context, materials, host=None):
-    """Give one shader's host its settings, seeded from what the file already shows so hook-up changes nothing.
-
-    Only when they are missing: the globals are one look *per shader*, so a second character shaded with the same
-    shader must not redefine them. A character that should differ gets overrides, not a second global. `host` is the
-    empty those globals live on - that shader's own sun - and the caller has already pointed the table at that
-    shader's manifest.
-    """
-    host = host if host is not None else sun_object(context)
-    if host is None:
-        return None, []
-    missing = [key for key in KEYS if key not in host.keys()]
-    if not missing:
-        return host, []
-    seed = {}
-    # Seeded from the copies themselves, through the same `setting_targets` the drivers use - so a row that names a
-    # node inside the eye is seeded from *that node*, not from a group socket that does not exist there. The copies
-    # are sorted by name only to make the choice deterministic when several carry the same setting.
-    for key in missing:
-        setting = SETTING_BY_KEY[key]
-        for material in sorted(materials, key=lambda item: item.name):
-            found = setting_targets(material, setting)
-            if not found:
-                continue
-            socket = found[0][1]
-            if setting["kind"] == "colour":
-                seed[key] = tuple(float(component) for component in socket.default_value)
-            else:
-                seed[key] = float(socket.default_value)
-            break
-    created = ensure_properties(host, missing, seed or None)
-    return host, created
 
 
 # --- the drivers ---------------------------------------------------------------------------------------
@@ -1026,37 +965,6 @@ def _add_driver(tree, path, index, expression, targets):
     return curves
 
 
-def seed_from_host(context, root, host, settings=None):
-    """Write the values `host` yields onto `root`, where the root is still inheriting them.
-
-    The drivers read `root["key"]` and fall back to the host when the property is the inherit sentinel, which makes a
-    character's appearance depend on a datablock in *another* library: appended into a file that has not got that
-    library, every value falls back to the manifest default and the character quietly changes. So the run stamps what
-    it resolved onto the root. The host stays the file-wide seed - a row put back to inherit follows it again - and an
-    override the user set is left alone.
-
-    Returns how many properties were written.
-    """
-    written = 0
-    for setting in settings if settings is not None else SETTINGS:
-        key = setting["key"]
-        current = read_value(root, key, setting)
-        if current is not None and not is_inheriting(current, setting):
-            continue                                # the user's own value, not ours to overwrite
-        value = read_value(host, key, setting) if host is not None else None
-        if value is None:
-            value = setting["default"]
-        try:
-            if setting["kind"] == "colour":
-                root[key] = tuple(value) if isinstance(value, (list, tuple)) else (float(value),) * 4
-            else:
-                root[key] = float(value)
-            written += 1
-        except (TypeError, AttributeError):
-            continue
-    return written
-
-
 def hook(context, roots=None, materials=None):
     """Put the drivers on every copy of every character, resolving override -> global.
 
@@ -1090,53 +998,35 @@ def hook(context, roots=None, materials=None):
     for root, _objects, copies in characters:
         every_material.extend(copies)
 
-    # one host per shader actually worn in this scene, and the tables those hosts belong to
-    hosts = {}
+    # Every shader's table, so the keys below are each shader's own. The values are the character's: hers are seeded
+    # from the copies she wears, which are made from the library's masters and therefore already show what the file
+    # is meant to look like - hooking up changes nothing on screen.
+    tables = []
     for manifest in shaders_in_use(context, every_material).values():
         use_table(context, manifest=manifest)
         if not SETTINGS:
             report["notes"].append("%s has no settings table, so there is nothing to drive"
                                    % ((manifest or {}).get("name") or (manifest or {}).get("id")))
             continue
-        host = shader_host(context, manifest)
-        if host is None:
-            report["notes"].append("%s: no sun empty in the scene for it, so its settings have no home"
-                                   % ((manifest or {}).get("name") or (manifest or {}).get("id")))
-            continue
-        hosts[(manifest or {}).get("id")] = host
-
-    # her overrides, one set of keys per shader she wears; and each shader's globals seeded from the copies that
-    # already show a value, so hooking up changes nothing on screen. Grouped **per shader**, because the table (and
-    # `seed_global`'s reading of it) is the shader's own - and seeded from every copy of that shader at once, since a
-    # row that lives in the eye can only be seeded from the eye (2.34).
+        tables.append((manifest, tuple(KEYS)))
     for root, _objects, copies in characters:
-        by_shader = {}
-        for material in copies:
-            manifest = shader_of(material, context)
-            if hosts.get((manifest or {}).get("id")) is None:
-                continue
-            by_shader.setdefault((manifest or {}).get("id"), [manifest, []])[1].append(material)
-        for shader_id, (manifest, group) in by_shader.items():
+        for manifest, _keys in tables:
             use_table(context, manifest=manifest)
-            ensure_properties(root, KEYS, inherit=True)
-            seed_global(context, group, host=hosts.get(shader_id))
+            group = [copy for copy in copies
+                     if (shader_of(copy, context) or {}).get("id") == (manifest or {}).get("id")]
+            if group:
+                seed_from_copies(root, group)
 
-    # the property *order* Blender's own list shows: per host for its own table, and once per root over the union of
-    # the keys she wears (calling `reorder_properties` per shader would move each shader's keys into their own order
-    # and undo the previous shader's arrangement)
-    for manifest in shaders_in_use(context, every_material).values():
-        use_table(context, manifest=manifest)
-        host = hosts.get((manifest or {}).get("id"))
-        if host is not None and reorder_properties(host):
-            report["notes"].append("%s's settings were moved into %s's order"
-                                   % (host.name, TABLE_ID))
+    # the property *order* Blender's own list shows: once per root over the union of the keys she wears (calling
+    # `reorder_properties` per shader would move each shader's keys into their own order and undo the previous
+    # shader's arrangement)
     union = []
-    for manifest in shaders_in_use(context, every_material).values():
+    for manifest, keys in tables:
         use_table(context, manifest=manifest)
-        union.extend(key for key in KEYS if key not in union)
+        union.extend(key for key in keys if key not in union)
     for root, _objects, _copies in characters:
         if reorder_properties(root, keys=tuple(union)):
-            report["notes"].append("%s's overrides were moved into the shaders' own order" % root.name)
+            report["notes"].append("%s's values were moved into the shader's own order" % root.name)
 
     # a material used by two characters can only follow one of them
     users = {}
@@ -1149,23 +1039,11 @@ def hook(context, roots=None, materials=None):
                                    "overrides" % (name, ", ".join(sorted(set(owners)))))
 
     offered_by_role = {}
-    seeded = set()
     for root, _objects, copies in characters:
         entry = {"root": root.name, "materials": len(copies), "drivers": 0, "missing": [], "shaders": []}
         for material in copies:
             manifest = shader_of(material, context)
             use_table(context, manifest=manifest)          # this copy's own table, and nothing else's
-            host = hosts.get(TABLE_ID)
-            if host is None:
-                # No host is no longer a reason to skip the slot: the values are the character's own, and a character
-                # with none of them takes the shader's defaults. The note stays, because a shader whose library names
-                # a host it has not got is still worth saying.
-                entry["missing"].append("%s / every setting (no host to seed from)" % material.name)
-            if (root.name, TABLE_ID) not in seeded:
-                seeded.add((root.name, TABLE_ID))
-                written = seed_from_host(context, root, host)
-                if written:
-                    entry["seeded"] = entry.get("seeded", 0) + written
             if TABLE_ID not in entry["shaders"]:
                 entry["shaders"].append(TABLE_ID)
             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0)
@@ -1192,13 +1070,9 @@ def hook(context, roots=None, materials=None):
                     # editing one character's row re-evaluates that character's copies and not the whole file's.
                     variables = [("local", root, '["%s"]' % key)]
                     if setting["kind"] == "colour":
-                        # **one decision for all four channels**, not one per channel. The sentinel is written
-                        # into every component, so a colour edited half-way through a picker used to resolve
-                        # channel by channel - some from the override, some from the global - and produced a
-                        # hybrid colour (measured: "changing the dirt intensity jumps to fried white", and the
-                        # value slider of the picker appearing dead because the channels it had not touched kept
-                        # inheriting). `flag` is channel 0, so the whole colour follows the override as soon as
-                        # the property stops being the sentinel, and the global otherwise.
+                        # A colour socket is four scalar curves, so it takes four drivers reading one channel each.
+                        # A single driver on the 4-float socket evaluates to [0, 0, 0, 0] - measured - and a scalar
+                        # curve handed a 4-float variable reads 0, which is why this is per channel.
                         for component in range(4):
                             per_component = [("local", root, '["%s"][%d]' % (key, component))]
                             curves = _add_driver(tree, path, component, None, per_component)
@@ -1208,14 +1082,18 @@ def hook(context, roots=None, materials=None):
                         curves = _add_driver(tree, path, -1, None, variables)
                         entry["drivers"] += len(curves)
                         report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
-            # which shader made the settings on this host, so the panel can say when they belong to another one
-            try:
-                host[ShaderManifest.SOURCE_PROPERTY] = TABLE_ID
-            except (TypeError, AttributeError):
-                pass
             report["copies"] += 1
         report["characters"].append(entry)
         report["drivers"] += entry["drivers"]
+
+    # A file made before the values were the character's own still carries the old global settings on the sun, where
+    # nothing reads them any more - measured: 27 of the 27 keys, and no driver variable pointing at the sun. They go,
+    # and it is said, because a panel or the Custom Properties list still showing them is what makes somebody believe
+    # they matter.
+    removed = clear_host_settings(context)
+    if removed:
+        report["notes"].append("%d setting(s) removed from '%s': nothing reads the sun's values any more"
+                               % (removed, SUN_NAME))
 
     report["verified"] = verify(context, characters)
     report["shader"] = TABLE_ID
@@ -1252,30 +1130,18 @@ def verify(context, characters=None, settle=True):
     """Check that every driven socket really follows the properties, and say where it does not.
 
     A driver that fails to evaluate leaves the socket at whatever it was, which looks like "the control is
-    ignoring me" rather than an error - so this reads the value back and compares it with the resolved one.
+    ignoring me" rather than an error - so this reads the value back and compares it with the value on the root.
 
-    Resolved **per character and per shader**: a character with an override is supposed to differ from the global,
-    and comparing every character's copies against the global reported seven failures on a two-character file whose
-    control was doing exactly what it had been asked to do. A copy wearing a second shader is compared against
-    *that* shader's table and *that* shader's sun, which is the point of `shader_of` - checking it against the
-    scene's choice would report every one of its values as wrong.
+    Resolved **per character and per shader**: each copy is compared against its own shader's table and its own
+    character's root, which is the point of `shader_of` - checking it against the scene's choice would report every
+    one of a second shader's values as wrong.
     """
     use_table(context)
     if characters is None:
         characters = all_characters(context)
 
-    every_material = []
-    for _root, _objects, copies in characters:
-        every_material.extend(copies)
-    hosts = {}
-    for manifest in shaders_in_use(context, every_material).values():
-        use_table(context, manifest=manifest)
-        host = shader_host(context, manifest)
-        hosts[(manifest or {}).get("id")] = host
-    use_table(context)
     if settle:
-        _settle(context, *[host for host in hosts.values() if host is not None],
-                *[root for root, _objects, _copies in characters])
+        _settle(context, *[root for root, _objects, _copies in characters])
 
     wrong = []
     checked = 0
@@ -1283,8 +1149,7 @@ def verify(context, characters=None, settle=True):
         for material in copies:
             manifest = shader_of(material, context)
             use_table(context, manifest=manifest)
-            host = hosts.get(TABLE_ID)
-            resolved = resolve_values(context, root, host=host)
+            resolved = resolve_values(root)
             for setting in SETTINGS:
                 expected = resolved[setting["key"]]
                 for _path, socket in setting_targets(material, setting):
@@ -1310,9 +1175,8 @@ def bake(context, roots=None):
     What a character needs before it is exported or handed to somebody who will not have the sun empty: the
     values stop following anything, and every socket becomes editable by hand again.
 
-    Each character is written with *its own* resolved values, overrides included - baking the global into a
-    character that had an override would quietly throw that character's look away, which is the one thing a bake
-    must not do - and each copy with *its own* shader's values, for the same reason.
+    Each character is written with *its own* resolved values - the values on her root empty, which are hers - and
+    each copy with *its own* shader's values, for the same reason.
     """
     use_table(context)
     if roots is None:
@@ -1321,13 +1185,6 @@ def bake(context, roots=None):
         characters = [(root, [], character_materials([obj for obj in context.scene.objects
                                                       if root_object(obj) is root and obj.type == 'MESH']))
                       for root in roots]
-    every_material = []
-    for _root, _objects, copies in characters:
-        every_material.extend(copies)
-    hosts = {}
-    for manifest in shaders_in_use(context, every_material).values():
-        use_table(context, manifest=manifest)
-        hosts[(manifest or {}).get("id")] = shader_host(context, manifest)
     written = 0
     materials = []
     for root, _objects, copies in characters:
@@ -1335,8 +1192,7 @@ def bake(context, roots=None):
         for material in copies:
             manifest = shader_of(material, context)
             use_table(context, manifest=manifest)               # her copy's own shader, not the scene's choice
-            host = hosts.get(TABLE_ID)
-            resolved = resolve_values(context, root, host=host)
+            resolved = resolve_values(root)
             for setting in SETTINGS:
                 value = resolved[setting["key"]]
                 for _path, socket in setting_targets(material, setting):
@@ -1790,29 +1646,20 @@ def operator_table(context, shader_id=None):
     return manifest, shader_host(context, manifest)
 
 
-def seed_character_rows(root, host):
+def seed_character_rows(root, materials):
     """Give a character's rows real values, from a draw - where Blender 5.3 refuses to write.
 
     A row is `layout.prop(root, '["key"]')`, so a key that is missing cannot be drawn at all, and a key still holding
     the inherit sentinel draws as `-1` and drives `-1` into the socket: a current build's drivers read the property
     and nothing else, so there is no fallback left to make the sentinel mean anything. Both are repaired here, and a
-    refused write is retried from a timer, the same way `ensure_properties_from_draw` does it.
+    refused write is retried from a timer - a draw may not create ID properties, and a timer is not a draw.
 
-    The values come from the shader's host where it has one and from the manifest default otherwise, so a character
-    whose rows are created here looks like the file did before her rows existed.
+    The values come from the copies she wears (see `seed_values`), so a character whose rows are created here looks
+    like the material the run made for her.
     """
     if root is None:
         return 0
-    wanted = {}
-    for setting in SETTINGS:
-        key = setting["key"]
-        current = read_value(root, key, setting)
-        if current is not None and not is_inheriting(current, setting):
-            continue
-        value = read_value(host, key, setting) if host is not None else None
-        if value is None or is_inheriting(value, setting):
-            value = setting["default"]
-        wanted[key] = value
+    wanted = seed_values(root, materials)
     if not wanted:
         return 0
     try:
@@ -1836,6 +1683,26 @@ def seed_character_rows(root, host):
 
             bpy.app.timers.register(seed, first_interval=0.0)
         return 0
+
+
+def clear_host_settings(context):
+    """Take the shader's settings off every sun in the scene, and say how many were removed.
+
+    A file made before the values were the character's own still carries them there, and nothing reads them: the
+    drivers read the character's root empty and have no second variable to fall back to. Left in place they are a
+    panel-shaped lie - the numbers are editable and moving one changes nothing - so Hook up and Shading drop them.
+    """
+    removed = 0
+    for obj in context.scene.objects:
+        if obj.type != 'EMPTY' or SUN_NAME not in obj.name:
+            continue
+        for key in [name for name in obj.keys() if name in SETTING_BY_KEY]:
+            try:
+                del obj[key]
+                removed += 1
+            except (TypeError, AttributeError, KeyError):
+                continue
+    return removed
 
 
 def _draw_section_header(layout, scene_props, section, index, shader_id):
@@ -1957,7 +1824,6 @@ def draw_shading_control(layout, context, switches=None):
     # her own copy decides which shader this block is about - not the scene's choice, which may be another one
     manifest = shader_of(sorted(materials, key=lambda item: item.name)[0], context)
     use_table(context, manifest=manifest)
-    host = shader_host(context, manifest)
     box = layout.box()
     box.label(text="Shading for %s - %s" % (character.name, (manifest or {}).get("name") or TABLE_ID),
               icon='OBJECT_DATA')
@@ -1967,21 +1833,22 @@ def draw_shading_control(layout, context, switches=None):
     if len(in_use) > 1:
         box.label(text="She also wears %d other shader(s); select her other copy to set those"
                   % (len(in_use) - 1), icon='INFO')
-    _draw_host_note(box, host, manifest)
+    _draw_source_note(box, materials, manifest)
     if not SETTINGS:
         box.label(text="%s has no settings to edit" % TABLE_ID, icon='INFO')
         return
-    seed_character_rows(character, host)
+    seed_character_rows(character, materials)
     _draw_character_block(box, character, scene_props, manifest)
     buttons = layout.row(align=True)
     buttons.operator(UmaShaderCopyToAll.bl_idname, icon='DUPLICATE')
     buttons.operator(UmaShaderCopyToSelected.bl_idname, icon='RESTRICT_SELECT_OFF')
 
 
-def _draw_host_note(layout, host, manifest):
-    """Say which shader a host's settings were made for, when it is not the one the block is about."""
+def _draw_source_note(layout, materials, manifest):
+    """Say which shader a copy was made from, when it is not the one the block is about."""
     shader_id = (manifest or {}).get("id")
-    made_for = host.get(ShaderManifest.SOURCE_PROPERTY) if host is not None else None
+    made_for = next((material.get(ShaderManifest.SOURCE_PROPERTY) for material in materials or []
+                     if material.get(ShaderManifest.SOURCE_PROPERTY)), None)
     if made_for and shader_id and made_for != shader_id:
-        layout.label(text="The drivers on %s were made for %s - Hook up to move them to %s"
-                     % (host.name, made_for, shader_id), icon='INFO')
+        layout.label(text="Her copies were made for %s - Hook up to move them to %s" % (made_for, shader_id),
+                     icon='INFO')

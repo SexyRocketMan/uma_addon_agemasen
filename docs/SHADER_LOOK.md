@@ -15,8 +15,11 @@ replaces.
 
       socket  <-  this character's own value
 
-* the **`Uma Sun [DO NOT DELETE]`** empty the shader library brings in carries the shader's globals, which are what
-  a character shaded *now* starts from. A row put back with **↺** goes to the shader's own default, not to the sun.
+* a character shaded *now* starts from **the copies the run makes for her**: they come from the library's masters,
+  so they already carry what the material shows. A row put back with **↺** goes to the shader's own default;
+* the **`Uma Sun [DO NOT DELETE]`** empty carries **no values at all** - it is the shader's light *direction*. A file
+  saved while the sun still held the settings is cleaned up the next time Shading or Hook up runs, because nothing
+  reads them any more.
 
 Three characters on three shaders are therefore three independent looks in one file, and moving one character's
 slider moves nothing else. Values move between characters only through the two copy buttons.
@@ -96,9 +99,12 @@ Baking keeps each character's own look.
 
 ## Things worth knowing
 
-* **the sun is the seed, not the look.** A character shaded *now* is seeded from the sun's values, and shading a
-  second character does not reseed it - otherwise whoever was shaded last would redefine what a new one starts
-  from. Once she exists her values are her own, and the rows edit those.
+* **nothing is shared between characters.** A new character starts from the copies `Shading` makes for her, and
+  from then on her rows edit her values alone. Values move between characters only through the two copy buttons, so
+  shading a second character can never redefine the first one's look.
+* **the settings on the sun are leftovers.** A file made before the values were the character's own still carries
+  them there, where nothing reads them - measured: 37 of the two shaders' keys on the sun, and not one driver
+  variable pointing at it. Shading and Hook up remove them and say so in the console.
 * **a material shared by two characters can only follow one of them.** `Shading` makes a copy per slot per object,
   so this does not happen in practice, but if a material is shared the control says so in the console and it takes
   the first character's values.

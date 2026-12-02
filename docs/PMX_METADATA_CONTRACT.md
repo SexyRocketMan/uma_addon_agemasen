@@ -267,7 +267,8 @@ pixel-identical to before (0 of 26,354).
 
 **The weather knobs were panel rows, not hidden properties** - and they are gone in 2.36.0. Both shaders declared
 them in a `Wet & Dirt` section - `Rain` (the master `Dry/Wet` value), `Dirt` and `Dirt colour` - drawn as rows with the
-shader's other settings, on the `Uma Sun` as globals and on each character as overrides. Sections come from the
+shader's other settings, on the `Uma Sun` as globals and on each character as overrides (2.42 puts every value on the
+character and leaves the sun with none). Sections come from the
 manifest (`SECTION_ORDER = table["sections"]`), so a shader that adds rows in a new section gets the section for free,
 which is why removing them was three rows per manifest and no code. One thing did need code: a fold mask is a bit per
 *section index*, and in `spork-1.0` the removed section sat before `Decals`, so every section after it moved down one.
