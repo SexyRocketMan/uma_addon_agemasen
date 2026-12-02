@@ -1,10 +1,11 @@
-# UMA Addon 2.42.0 — the values a character owns, and two chibi defects closed — **HELD**
+# UMA Addon 2.42.0 — the values a character owns, two chibi defects closed, and the decal route for a mini — **HELD**
 
-> **Not to be published yet.** The archive below predates the weld fix described in `docs/MINI_UMA.md` (three weld
-> classes instead of one, and a `thickness_clamp` of 0.35), and three findings from testing are still open: a mini's
-> cheek and mouth keeping mmd's shader through a `Shading` pass, that pass dropping the `MiniUma Face Selector`, and
-> whether the weld fix actually clears the ribbon artifacts on the model they were reported on. Rebuild and re-test
-> before this goes out; the viewer repository's `docs/STATE.md` under Open carries the detail.
+> **All three held findings are closed and this archive carries them; nothing is published until the owner says go.**
+> The ribbon artifact is confirmed fixed on the model it was reported from (`Tools/verify_ribbon_shell.py`,
+> `Tools/probe_ribbon_report.py` in the viewer repository), `Shading` no longer drops the `MiniUma Face Selector`, and a
+> mini's cheek, brows and mouth now shade as decal copies with their maps and alpha - which needed `Uma Decal` in
+> `ExampleShader.blend` to be a material rather than an empty filler, so **both `.blend` libraries are in this archive
+> for the first time**. `verify_shader_supports.py` is 27 checks, 0 failures.
 
 The build that gives a shaded character her own settings instead of a copy on the scene's sun, and that closes the two
 defects a tester found in the chibi path: a body outline that drew **white**, and `Fix mini` refusing a chibi after a
@@ -13,8 +14,8 @@ instead of twice.
 
 | | |
 |---|---|
-| file | `uma_addon-2.42.0.zip` (7,245,553 B) |
-| sha256 | `16107FE0CBE06CB784DDFB274030AEF15A2ED94EC9D9E922C6B2E0E18045C657` |
+| file | `uma_addon-2.42.0.zip` (7,259,749 B) |
+| sha256 | `4187325EF24D12D696E6909E27F116689FB1D72B6F08EE9D86FB088FF1AB6C97` |
 | Blender | 5.2 floor, unchanged |
 | reports as | 2.42.0 in **both** manifests — the root `blender_manifest.toml` and the inner one that had drifted to 2.6.1 |
 | pairs with | `AgemaViewer-3.7-win64.zip` |
