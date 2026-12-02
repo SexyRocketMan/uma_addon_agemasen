@@ -1919,6 +1919,9 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     # to edit. Setting it here is what makes the panel show the offset the run uses.
     if geom_mod.node_group is not None and " [" in geom_mod.node_group.name:
         set_group_default(geom_mod.node_group, "Depth Offset", OUTLINE_DEPTH_OFFSET)
+    realized = realize_outline_instances(geom_mod)
+    if realized:
+        reports.append(realized)
     if contain:
         contain_report = contain_outline(operator, geom_mod, obj, blend_file, manifest, outline_masters)
         if contain_report:
@@ -1926,6 +1929,45 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     if steps:
         steps.mark("the outline shell")
     return "; ".join(reports) if reports else "shell: %r on %s" % (modifier_name, obj.name)
+
+
+def realize_outline_instances(modifier):
+    """Put a `Realize Instances` node in front of the group's output, so Edit Mode does not crash Blender 5.3.
+
+    The shell leaves the group as an *instance* joined to the mesh, and 5.3 derives the Edit Mode cage from the
+    evaluated geometry set: a set carrying instances with no mesh component leaves the cage null, and the UV editor's
+    batch-cache path dereferences it (`EXCEPTION_ACCESS_VIOLATION` reading 0x7A0, `mesh_render_data_create`).
+    Realizing before the output hands the cage a mesh again - verified on a reported file, where the repaired copy
+    enters Edit Mode while the original still crashes.
+
+    Only ever done on **this object's copy** of the group: the modifier still points at the library's own group until
+    the cutout copies it, and that group is shared by every character in the file. Idempotent, because a re-run wires
+    the same node rather than stacking a second one.
+
+    The cost is the instance: the shell's geometry is real from here on, which is what
+    `docs/BLENDER_53_OUTLINE_EDITMODE_CRASH.md` records and why the comparison render belongs with it.
+    """
+    group = getattr(modifier, "node_group", None)
+    if group is None or " [" not in group.name:            # the library's own group, not this object's copy
+        return None
+    output = next((node for node in group.nodes if node.bl_idname == 'NodeGroupOutput'), None)
+    if output is None or not output.inputs[0].is_linked:
+        return None
+    source = output.inputs[0].links[0].from_socket
+    if source.node.bl_idname == 'GeometryNodeRealizeInstances':
+        return None                                       # already realized by an earlier run
+    realize = next((node for node in group.nodes if node.bl_idname == 'GeometryNodeRealizeInstances'), None)
+    if realize is None:
+        realize = group.nodes.new('GeometryNodeRealizeInstances')
+        realize.location = (output.location.x - 200, output.location.y - 220)
+        realize.label = "Realized for 5.3 Edit Mode"
+    for link in list(realize.inputs[0].links):
+        group.links.remove(link)
+    for link in list(output.inputs[0].links):
+        group.links.remove(link)
+    group.links.new(source, realize.inputs[0])
+    group.links.new(realize.outputs[0], output.inputs[0])
+    return "realized the shell's instances before the output"
 
 
 def point_outline_at_normals(group, mesh_obj, width_attribute=""):
