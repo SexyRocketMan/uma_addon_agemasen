@@ -3323,7 +3323,7 @@ class ApplyOutlines(bpy.types.Operator):
                                    "shell would be drawn inside its own face. Run \"Fix mini umamusume model\" "
                                    "first, then this" % ", ".join(missing))
             return {'CANCELLED'}
-        outlined, sealed = mini.outline_mini(context, meshes)
+        outlined, sealed = mini.outline_mini(context, meshes, self)
         if not outlined:
             self.report({'WARNING'}, "no part of the mini took a shell, see the console")
             return {'CANCELLED'}

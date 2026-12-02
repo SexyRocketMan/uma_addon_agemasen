@@ -1,6 +1,7 @@
 import bpy
 import mathutils
 import math
+import os
 import bmesh
 from mathutils import Vector
 
@@ -1165,10 +1166,51 @@ def mini_parts_missing(meshes):
             if not any(part in obj.name.lower() for obj in meshes)]
 
 
-def outline_mini(context, meshes):
+def library_outline_shell(context, targets, operator=None):
+    """Give these parts the shader library's own outline shell - `Uma Outline v2`, the one a full-size model wears.
+
+    The wiring is class-agnostic by construction: `wire_outline_shell` derives its four switches from the *model*
+    rather than from what kind of umamusume it is, so a mini arrives with no `UV4` (the direction falls back to the
+    mesh's own normals) and no exported width (the shell takes the neutral thickness). That is the whole reason a
+    chibi can wear the same group as a big uma instead of a `Solidify` of its own.
+
+    Returns `(wired, solid)`: the parts the group took, and the parts a file that names no shell has to fall back on.
+    """
+    from . import ShaderManifest
+    manifest, _problems = ShaderManifest.active(context)
+    if manifest is None or not (manifest.get("outline") or {}).get("group"):
+        return [], list(targets)
+    blend_file = ShaderManifest.blend_path(manifest["blend"])
+    if not os.path.exists(blend_file):
+        return [], list(targets)
+    from . import Umashader
+    wired, solid = [], []
+    for obj in targets:
+        try:
+            report = Umashader.wire_outline_shell(operator, obj, blend_file, manifest, {}, contain=False)
+        except Exception as problem:                      # noqa: BLE001 - one part must not cost the others a shell
+            print("[uma_addon] mini outline: %s took no library shell (%s)" % (obj.name, problem))
+            report = None
+        if report:
+            wired.append(obj)
+        else:
+            solid.append(obj)
+    return wired, solid
+
+
+def outline_mini(context, meshes, operator=None):
     """Give every part of a mini the chibi outline, and its face the sealed copy from `seal_mini_face_outline`.
 
-    The builder is idempotent - it replaces a part's `Solidify`, moves its weld back in front of it, and refreshes the
+    **The parts wear the shader library's own shell**, so a chibi and a full-size model run one group (`Uma Outline
+    v2`): the four switches come from the model, and a mini's export answers them as "no exported normal set, no
+    exported width", which is exactly the fallback that group already documents. `Solidify` is what a file with no
+    readable manifest falls back to, and the run says which parts took which.
+
+    The **sealed face** stays on `Solidify`: it is a welded face+mouth copy held open by a `Mask` and a
+    `shell_vertex_group`, and the node group has no equivalent of either - so the face keeps the mechanism that draws
+    its line at the silhouette instead of inside the face.
+
+    The builder is idempotent - it replaces a part's shell, moves its weld back in front of it, and refreshes the
     material - so "Fix mini" and `Outlines` both call it and a second press refreshes rather than stacks.
 
     Returns `(outlined, sealed)`: how many parts carry a shell, and whether the face copy was made.
@@ -1191,17 +1233,17 @@ def outline_mini(context, meshes):
     if not targets and not sealed:
         print("[uma_addon] mini outline: no part to outline")
         return 0, False
-    added = 1 if sealed else 0
-    for obj in targets:
+    wired, solid = library_outline_shell(context, targets, operator)
+    for obj in solid:
         scale = sum(abs(value) for value in obj.matrix_world.to_scale()) / 3.0 or 1.0
         solidify = add_solidify_shell(obj, material, scale)
         if solidify is None:
             continue
         add_mini_weld(obj, solidify)
-        added += 1
-    print("[uma_addon] mini outline: %d part(s) shelled%s, width %.5f"
-          % (added - (1 if sealed else 0), ", the face sealed" if sealed else "", width))
-    return added, bool(sealed)
+    added = len(wired) + sum(1 for obj in solid if FIXMINI_OUTLINE_MODIFIER in obj.modifiers)
+    print("[uma_addon] mini outline: %d part(s) shelled - %d by the library's group, %d by a Solidify%s, width %.5f"
+          % (added, len(wired), len(solid), ", the face sealed" if sealed else "", width))
+    return added + (1 if sealed else 0), bool(sealed)
 
 
 class FixMini(bpy.types.Operator):
