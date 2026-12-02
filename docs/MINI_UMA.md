@@ -52,8 +52,27 @@ Steps 7 and 8 replace the honest bug in step 3 below.
 
 ## The chibi outline
 
-A mini gets a **`Solidify` shell of its own**, not the shader library's geometry group: its parts are small,
-the shell has to be editable per part, and a mini export carries no `UMA_OutlineWidth` for the group to read.
+A mini gets a shell **of its own**, not the shader library's geometry group: its parts are small, the shell has to be
+editable per part, and a mini export carries no `UMA_OutlineWidth` for the library group to read.
+
+**Three routes, tried in this order, and a run says which one each part took** (`mini outline: N part(s) shelled - A by
+the direction group, B baked, C by a Solidify…`):
+
+| route | what it is | why it is first |
+|---|---|---|
+| **direction group** (`operators/MiniOutline.py`, a `NODES` modifier named `Mini Outline` on the group `Mini Outline Shell Dir`) | per-vertex direction and width written as mesh attributes; the group flips the faces, offsets by `direction x width x Thickness`, paints the shell and joins it back | it solves the **direction** instead of the topology, which is what a ribbon needs — see below |
+| **baked shell** | the same shell as real geometry, a duplicated flipped face set wearing the outline material | for a mesh the group cannot serve, chiefly one that already carries shape keys |
+| **`Solidify` + weld** | `Solidify` with `thickness_clamp 0.35` behind three welds | the fallback when neither of the above can run |
+
+**The direction is the ribbon fix.** `Solidify` offsets every vertex along *its own normal*, which is wrong twice on a
+chibi. A pmx stores one vertex per (position, normal, uv), so a hair tip is several vertices at one point and the line
+forks into one prong per vertex — that is what the weld answers. And a **thin sheet** — a ribbon, a lace strip — has its
+front and back faces a fraction of a millimetre apart with *opposed* normals, so any merge wide enough to close a hair
+tip also joins the sheet's two sides into one surface and the shell bridges across it. The direction solver sums the
+area-weighted face normals around each vertex; on a doubled sheet that sum **cancels**, and a cancelled direction is
+replaced by *"outward from the centre of my cluster of coincident vertices"* — each side pushed away from the sheet. The
+width is per vertex too, read from `UV3`, where a chibi export carries the game's own outline width, normalised to the
+widest and floored at 0.3 of it.
 
 **The two classes were briefly unified, and the unification is withdrawn — do not repeat it without a new
 measurement.** The argument for it was that the group already falls back when a model carries no `UV4` and no
@@ -79,9 +98,10 @@ than whether one is in the slot list - the list-based check called a white outli
 | thickness | `0.0025 m ÷ the object's own scale`, so every part gets the same line |
 | thickness clamp | `0.35`: `Solidify` will not push the shell further than this share of the local geometry, which is what keeps a thin strip's shell from closing over it |
 | no shell on | `_eye`, `_mayu`, `_cheek`, `_normals_static` — flat cards over the face, where a shell draws a line *inside* the face |
-| the weld | **three welds over three vertex classes**, not one — see below |
+| the weld (Solidify route only) | **three welds over three vertex classes**, not one — see below. The direction route needs none |
 
-**One weld over a whole part is wrong, and that is what drew artifacts on ribbons.** A pmx stores one vertex per
+**On the Solidify fallback, one weld over a whole part is wrong** — the same ribbon problem, answered in topology
+instead of by solving the direction. A pmx stores one vertex per
 (position, normal, uv), so a hair tip is several vertices at one point and `Solidify` pushes each along its own normal:
 the line forks into one prong per vertex, which is why the weld exists at all. But a **thin sheet** — a ribbon, a lace
 strip — is modelled with its front and back faces a fraction of a millimetre apart and their normals *opposed*, so a
@@ -96,10 +116,17 @@ single merge at `5e-4` joins the two sides into one surface and the shell drawn 
 
 An island is *thin* when at least half its vertices have an opposed-normal twin within `5e-4`. Measured on the five
 chibi fixtures: 1062/00's body splits 6,892 / **631** / 2,961 across A / B / C, and every hair part needs all three.
-`Tools/verify_outline_routing.py` in the viewer repository asks the outcome rather than the function: for each shelled
-part it finds the opposed pairs with a *real gap* left between them and fails if any shares a weld group at that
-group's threshold — **12,287 pairs across the five fixtures, none merged**. A single `5e-4` weld has no way to tell those
-pairs from a hair tip's, which is why it was the wrong instrument rather than a wrong threshold.
+
+`Tools/verify_outline_routing.py` in the viewer repository (question 1c) asks each route for what **it** needs, and
+never asks the other's question:
+
+* a **direction** shell must carry both attributes — `mini_outline_dir` and `mini_outline_width` — because a direction
+  shell without a width offsets by nothing;
+* a **`Solidify`** shell must carry a weld, and no weld may merge two opposed vertices that still have a *real gap*
+  between them (exact duplicates are exempt: they are the same point, and merging those is what the `2e-5` class is
+  for). Measured before the direction route existed: **12,287 opposed pairs across the five fixtures, none merged**; a
+  single `5e-4` weld has no way to tell those pairs from a hair tip's, which is why it was the wrong instrument rather
+  than a wrong threshold.
 
 The face is the exception: a `Solidify` on the face disc draws its line inside the face, so `sealfaceoutline`
 makes a welded duplicate of the face and mouth, gives it the shell material, and masks it down to the shell

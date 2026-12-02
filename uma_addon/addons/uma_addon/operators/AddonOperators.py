@@ -1363,15 +1363,53 @@ def outline_mini(context, meshes, operator=None):
         wired, solid = library_outline_shell(context, targets, operator)
     else:
         wired, solid = [], list(targets)
+
+    # The direction shell first, then its baked form, then `Solidify` - the order the patched add-on this came from
+    # uses, and the reason is in `MiniOutline`'s docstring: a direction that cancels is replaced by "outward from my
+    # cluster", which is what keeps a thin sheet's two sides apart, where any weld wide enough to close a hair tip
+    # joins them. `Solidify` stays for the parts neither can take.
+    from . import MiniOutline
+    group, node_error = None, None
+    try:
+        group = MiniOutline.outline_group(material)
+    except Exception as problem:                          # noqa: BLE001 - reported, and the fallbacks still run
+        node_error = problem
+        print("[uma_addon] mini outline: no direction group this Blender can build (%s)" % problem)
+    by_nodes, by_bake = [], []
+    still_solid = []
     for obj in solid:
+        scale = sum(abs(value) for value in obj.matrix_world.to_scale()) / 3.0 or 1.0
+        thickness = FIXMINI_OUTLINE_THICKNESS / scale
+        if group is not None:
+            try:
+                MiniOutline.write_directions(obj)
+                MiniOutline.add_nodes(obj, group, thickness)
+                by_nodes.append(obj)
+                continue
+            except Exception as problem:                  # noqa: BLE001 - one part must not cost the others a shell
+                print("[uma_addon] mini outline: %s took no direction shell (%s)" % (obj.name, problem))
+                failed = obj.modifiers.get(FIXMINI_OUTLINE_MODIFIER)
+                if failed is not None:
+                    obj.modifiers.remove(failed)
+            try:
+                if MiniOutline.bake_shell(obj, material, thickness):
+                    by_bake.append(obj)
+                    continue
+            except Exception as problem:                  # noqa: BLE001 - same rule
+                print("[uma_addon] mini outline: %s could not bake a shell (%s)" % (obj.name, problem))
+        still_solid.append(obj)
+    for obj in still_solid:
         scale = sum(abs(value) for value in obj.matrix_world.to_scale()) / 3.0 or 1.0
         solidify = add_solidify_shell(obj, material, scale)
         if solidify is None:
             continue
         add_mini_weld(obj, solidify)
-    added = len(wired) + sum(1 for obj in solid if FIXMINI_OUTLINE_MODIFIER in obj.modifiers)
-    print("[uma_addon] mini outline: %d part(s) shelled - %d by the library's group, %d by a Solidify%s, width %.5f"
-          % (added, len(wired), len(solid), ", the face sealed" if sealed else "", width))
+    added = len(wired) + len(by_nodes) + len(by_bake) + sum(
+        1 for obj in still_solid if FIXMINI_OUTLINE_MODIFIER in obj.modifiers)
+    print("[uma_addon] mini outline: %d part(s) shelled - %d by the direction group, %d baked, %d by a Solidify, "
+          "%d by the library's group%s, width %.5f"
+          % (added, len(by_nodes), len(by_bake), len(still_solid), len(wired),
+             ", the face sealed" if sealed else "", width))
     return added + (1 if sealed else 0), bool(sealed)
 
 
