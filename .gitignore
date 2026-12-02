@@ -12,3 +12,8 @@ __pycache__/
 # a `.bak` beside a library is only ever that tool's own safety copy, never a source file.
 *.bak
 
+
+# A credential is never a file in the tree. Tools/release.py --token-file reads one from disk when gh is not
+# logged in, so the mistake this closes is a token file written next to the script that reads it.
+*token*.txt
+.gh-token
