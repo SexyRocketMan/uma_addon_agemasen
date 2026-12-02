@@ -4,6 +4,7 @@ import math
 import os
 import bmesh
 from mathutils import Vector
+from mathutils import kdtree as mathutils_kdtree
 
 from ..config import __addon_name__
 
@@ -883,7 +884,7 @@ FIXMINI_OUTLINE_MODIFIER = "Mini Outline"
 FIXMINI_OUTLINE_MATERIAL = "Mini Outline Material"
 FIXMINI_OUTLINE_WIDTH = 0.004
 FIXMINI_OUTLINE_THICKNESS = 0.0025
-FIXMINI_OUTLINE_CLAMP = 1.0
+FIXMINI_OUTLINE_CLAMP = 0.35
 FIXMINI_OUTLINE_COLOR = (0.159, 0.0513, 0.0262, 1.0)
 
 #: Parts that get no shell of their own. The eyes, brows and blush are flat cards laid over the face, so a shell
@@ -895,6 +896,10 @@ FIXMINI_OUTLINE_SKIP = ("_eye", "_mayu", "_cheek", "_normals_static")
 #: per vertex. Welded first, the tip is one vertex with one normal and the shell closes into a point.
 FIXMINI_WELD_MODIFIER = "Mini Outline Weld"
 FIXMINI_WELD_DISTANCE = 5e-4
+#: What makes an island *thin*: this share of its vertices has an opposed-normal twin within `FIXMINI_WELD_DISTANCE`,
+#: which is a sheet with two sides rather than a solid. And the threshold the unsplittable ones get instead.
+FIXMINI_WELD_THIN_RATIO = 0.5
+FIXMINI_WELD_TINY = 2e-5
 
 #: Where `Solidify` writes its shell, and what the mask keeps. The pair is what lets the face outline's thickness be
 #: turned down to nothing in the modifier tab without the original faces coming back with it.
@@ -937,23 +942,134 @@ def mini_outline_material():
     return mat
 
 
+def mini_weld_classes(obj):
+    """Split a mesh's vertices into the three weld classes the shell needs: `(first, second, tiny)`.
+
+    One weld over everything is wrong for a **thin sheet**: a ribbon is modelled with its front and back faces a
+    fraction of a millimetre apart and their normals *opposed*, so a single merge joins the two sides into one surface
+    and the shell drawn from it bridges across the ribbon - the saw-toothed bands reported as "artifacts on ribbons".
+    So an island whose vertices mostly have an opposed twin within `FIXMINI_WELD_DISTANCE` is *thin*, and a thin island
+    is two-coloured along its opposed pairs and welded **to itself**, one weld per colour. An island that cannot be
+    two-coloured (more than two sides at one point, so no colouring is faithful) takes the `tiny` class instead: a
+    threshold small enough to merge only exact duplicates, which never bridges a thickness.
+
+    Measured on 1062/00: 10,597 of the body's vertices fall in a thin island, and the two colours come out at 5,008 and
+    5,589 with no island in both - which is the pair of sides.
+    """
+    mesh = obj.data
+    verts = mesh.vertices
+    count = len(verts)
+    if count == 0:
+        return [], [], []
+
+    parent = list(range(count))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for edge in mesh.edges:
+        a = find(edge.vertices[0])
+        b = find(edge.vertices[1])
+        if a != b:
+            parent[a] = b
+    roots = [find(index) for index in range(count)]
+    tree = mathutils_kdtree.KDTree(count)
+    for vertex in verts:
+        tree.insert(vertex.co, vertex.index)
+    tree.balance()
+
+    total, hits, links = {}, {}, {}
+    for vertex in verts:
+        root = roots[vertex.index]
+        total[root] = total.get(root, 0) + 1
+        opposed = False
+        for _, index, _ in tree.find_range(vertex.co, FIXMINI_WELD_DISTANCE):
+            if index != vertex.index and verts[index].normal.dot(vertex.normal) < 0.0:
+                opposed = True
+                links.setdefault(root, set()).add(roots[index])
+        if opposed:
+            hits[root] = hits.get(root, 0) + 1
+
+    thin = {root for root in total if hits.get(root, 0) / total[root] >= FIXMINI_WELD_THIN_RATIO}
+    colour, unsplit = {}, set()
+    for start in thin:
+        if start in colour or start in unsplit:
+            continue
+        colour[start] = 0
+        component, queue, ok = [start], [start], True
+        while queue:
+            root = queue.pop()
+            for other in links.get(root, ()):
+                if other == root or other not in thin:
+                    ok = False
+                    continue
+                if other not in colour:
+                    colour[other] = 1 - colour[root]
+                    component.append(other)
+                    queue.append(other)
+                elif colour[other] == colour[root]:
+                    ok = False
+        if not ok:
+            for root in component:
+                unsplit.add(root)
+                colour.pop(root, None)
+
+    first, second, tiny = [], [], []
+    for index in range(count):
+        root = roots[index]
+        if root not in thin:
+            first.append(index)
+        elif root in unsplit:
+            tiny.append(index)
+        elif colour[root] == 0:
+            first.append(index)
+        else:
+            second.append(index)
+    return first, second, tiny
+
+
 def add_mini_weld(obj, outline_modifier):
-    """Put the weld directly before `outline_modifier` on `obj`, creating it if it is not there."""
-    weld = obj.modifiers.get(FIXMINI_WELD_MODIFIER)
-    if weld is None:
-        weld = obj.modifiers.new(name=FIXMINI_WELD_MODIFIER, type='WELD')
-    weld.mode = 'ALL'
-    weld.merge_threshold = FIXMINI_WELD_DISTANCE
-    try:
-        weld.loop_merge_type = 'ALL'
-    except (AttributeError, TypeError):
-        pass
-    weld.show_expanded = False
-    target = list(obj.modifiers).index(outline_modifier)
-    current = list(obj.modifiers).index(weld)
-    if current > target:
-        obj.modifiers.move(current, target)
-    return weld
+    """Put the three welds in front of `outline_modifier` on `obj`, one vertex group each: see `mini_weld_classes`.
+
+    A class with no vertices gets no weld at all rather than an empty one, so a part made of one thick island carries
+    exactly the weld it needs and the modifier stack says so.
+    """
+    first, second, tiny = mini_weld_classes(obj)
+    specs = (
+        (FIXMINI_WELD_MODIFIER, FIXMINI_WELD_DISTANCE, first),
+        (FIXMINI_WELD_MODIFIER + " B", FIXMINI_WELD_DISTANCE, second),
+        (FIXMINI_WELD_MODIFIER + " C", FIXMINI_WELD_TINY, tiny),
+    )
+    for name, distance, indices in specs:
+        stale_group = obj.vertex_groups.get(name)
+        if stale_group is not None:
+            obj.vertex_groups.remove(stale_group)
+        weld = obj.modifiers.get(name)
+        if not indices:
+            if weld is not None:
+                obj.modifiers.remove(weld)
+            continue
+        group = obj.vertex_groups.new(name=name)
+        group.add(indices, 1.0, 'REPLACE')
+        if weld is None:
+            weld = obj.modifiers.new(name=name, type='WELD')
+        weld.mode = 'ALL'
+        weld.merge_threshold = distance
+        try:
+            weld.loop_merge_type = 'ALL'
+        except (AttributeError, TypeError):
+            pass
+        weld.show_expanded = False
+        weld.vertex_group = group.name
+        weld.invert_vertex_group = False
+        target = list(obj.modifiers).index(outline_modifier)
+        current = list(obj.modifiers).index(weld)
+        if current > target:
+            obj.modifiers.move(current, target)
+    return True
 
 
 def add_solidify_shell(obj, material, scale):

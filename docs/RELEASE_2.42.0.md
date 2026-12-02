@@ -1,4 +1,10 @@
-# UMA Addon 2.42.0 — the values a character owns, and two chibi defects closed
+# UMA Addon 2.42.0 — the values a character owns, and two chibi defects closed — **HELD**
+
+> **Not to be published yet.** The archive below predates the weld fix described in `docs/MINI_UMA.md` (three weld
+> classes instead of one, and a `thickness_clamp` of 0.35), and three findings from testing are still open: a mini's
+> cheek and mouth keeping mmd's shader through a `Shading` pass, that pass dropping the `MiniUma Face Selector`, and
+> whether the weld fix actually clears the ribbon artifacts on the model they were reported on. Rebuild and re-test
+> before this goes out; the viewer repository's `docs/STATE.md` under Open carries the detail.
 
 The build that gives a shaded character her own settings instead of a copy on the scene's sun, and that closes the two
 defects a tester found in the chibi path: a body outline that drew **white**, and `Fix mini` refusing a chibi after a

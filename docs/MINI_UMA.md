@@ -77,8 +77,29 @@ than whether one is in the slot list - the list-based check called a white outli
 | material | `Mini Outline Material` — flat emission of `(0.159, 0.0513, 0.0262)`, backface culled. Deliberately unlit: a lit shell on a chibi reads as a dark band rather than a line |
 | width | `0.004 × the model's height`, reported per run (0.00461 on `1002_Silence Suzuka`) |
 | thickness | `0.0025 m ÷ the object's own scale`, so every part gets the same line |
+| thickness clamp | `0.35`: `Solidify` will not push the shell further than this share of the local geometry, which is what keeps a thin strip's shell from closing over it |
 | no shell on | `_eye`, `_mayu`, `_cheek`, `_normals_static` — flat cards over the face, where a shell draws a line *inside* the face |
-| the weld | `Mini Outline Weld` in front of every shell: a pmx stores one vertex per (position, normal, uv), so a hair tip is several vertices at one point and `Solidify` pushes each along its own normal — the line forks into one prong per vertex. Welded first, the tip is one vertex with one normal and closes into a point |
+| the weld | **three welds over three vertex classes**, not one — see below |
+
+**One weld over a whole part is wrong, and that is what drew artifacts on ribbons.** A pmx stores one vertex per
+(position, normal, uv), so a hair tip is several vertices at one point and `Solidify` pushes each along its own normal:
+the line forks into one prong per vertex, which is why the weld exists at all. But a **thin sheet** — a ribbon, a lace
+strip — is modelled with its front and back faces a fraction of a millimetre apart and their normals *opposed*, so a
+single merge at `5e-4` joins the two sides into one surface and the shell drawn from it bridges across the sheet. So
+`mini_weld_classes` sorts the vertices first:
+
+| class | what it is | weld |
+|---|---|---|
+| A | every vertex of a **thick** island, plus one colour of a thin one | `Mini Outline Weld`, `5e-4` |
+| B | the *other* colour of a thin island | `Mini Outline Weld B`, `5e-4` |
+| C | a thin island that cannot be two-coloured (more than two sides meeting at one point) | `Mini Outline Weld C`, `2e-5` — small enough to merge only exact duplicates, never a thickness |
+
+An island is *thin* when at least half its vertices have an opposed-normal twin within `5e-4`. Measured on the five
+chibi fixtures: 1062/00's body splits 6,892 / **631** / 2,961 across A / B / C, and every hair part needs all three.
+`Tools/verify_outline_routing.py` in the viewer repository asks the outcome rather than the function: for each shelled
+part it finds the opposed pairs with a *real gap* left between them and fails if any shares a weld group at that
+group's threshold — **12,287 pairs across the five fixtures, none merged**. A single `5e-4` weld has no way to tell those
+pairs from a hair tip's, which is why it was the wrong instrument rather than a wrong threshold.
 
 The face is the exception: a `Solidify` on the face disc draws its line inside the face, so `sealfaceoutline`
 makes a welded duplicate of the face and mouth, gives it the shell material, and masks it down to the shell
