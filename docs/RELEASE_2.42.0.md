@@ -7,8 +7,8 @@ instead of twice.
 
 | | |
 |---|---|
-| file | `uma_addon-2.42.0.zip` (7,246,435 B) |
-| sha256 | `BA09E1E203AB2B4199FC7F576BF499EE1FBBC6DC3940183D773E35EC10C2F9DD` |
+| file | `uma_addon-2.42.0.zip` (7,245,337 B) |
+| sha256 | `198C34621B19C63A1EB1ABDCDB4E64E81E46F090BD20490CF7A5FBC3CA88510C` |
 | Blender | 5.2 floor, unchanged |
 | reports as | 2.42.0 in **both** manifests — the root `blender_manifest.toml` and the inner one that had drifted to 2.6.1 |
 | pairs with | `AgemaViewer-3.7-win64.zip` |
@@ -77,14 +77,22 @@ REPORTS … | 63 uma.* operators | where …\extensions\user_default\uma_addon\_
 Fix mini: deleted 50 eye-ring vertices of 50 named and 0 mouth-residue vertices from 1 face material(s)
 Fix mini: split 1 eye object(s) into L/R, 1 material(s) copied per side
 Fix mini: added face selector to 5 material(s), refreshed 0
+Outlines on the mini: {'FINISHED'}
+000_mtl_mbdy1062_00: ['Mini Outline Weld', 'Mini Outline']
+001_mtl_mbdy1062_00.001: ['Mini Outline Weld', 'Mini Outline']
+008_mtl_mchr1062_00_hair: ['Mini Outline Weld', 'Mini Outline']
+009_mtl_mtail0001_00: ['Mini Outline Weld', 'Mini Outline']
 Outlines: 1001_00_mesh is full-size (none of 3 mini signals; 437 bone(s))
 [Outlines] … shell cut where the character's own materials cut: 14057 face(s) … ; realized the shell's instances
            before the output
+Outlines built 1 modifier set(s): {'Uma Outline v2 [cutout]': 1}
 ```
 
-The `Fix mini` run is on `1062_Matikanetannhauser`, a model the port was not developed against. The `Outlines` run is on
-a **3.7 export**, i.e. the first time this operator has been pressed on a PMX whose duplicate submeshes are gone — it
-finds 3 material slots fewer than before and builds `Uma Outline v2 [cutout]` with the realize node in place.
+The `Fix mini` and the mini's `Outlines` are on `1062_Matikanetannhauser`, a model the port was not developed against:
+four parts take a `Mini Outline Weld` + `Mini Outline` and the face is sealed (`0 by the library's group, 4 by a
+Solidify`). The full-size `Outlines` is on a **3.7 export**, i.e. the first time this operator has been pressed on a PMX
+whose duplicate submeshes are gone - it finds 3 material slots fewer than before and builds `Uma Outline v2 [cutout]`
+with the realize node in place.
 
 ## Gates
 
