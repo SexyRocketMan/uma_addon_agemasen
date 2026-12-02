@@ -944,12 +944,32 @@ _OUR_EXPRESSIONS = ("local if local >= 0 else glob", "local if flag >= 0 else gl
 
 
 def _is_our_driver(curve):
-    """Is this curve one this control wrote? Signature only, so a renamed node or a new build cannot hide it."""
+    """Is this curve one this control wrote? Signature only, so a renamed node or a new build cannot hide it.
+
+    Two shapes, because the control writes two. The per-character values are a straight copy - `AVERAGE` over one
+    property - and what predates them is a scripted expression over `local` and `glob`. Asking only for the scripted
+    shape recognises none of the copies a current build writes: a shaded character carried 257 such curves and this
+    answered 0, so `status()` counted nothing and the panel called a driven character baked.
+    """
     driver = getattr(curve, "driver", None)
-    if driver is None or driver.type != 'SCRIPTED' or driver.expression not in _OUR_EXPRESSIONS:
+    if driver is None:
+        return False
+    if driver.type == 'AVERAGE':
+        return _is_local_copy(driver)
+    if driver.type != 'SCRIPTED' or driver.expression not in _OUR_EXPRESSIONS:
         return False
     names = {variable.name for variable in driver.variables}
     return {"local", "glob"} <= names
+
+
+def _is_local_copy(driver):
+    """An `AVERAGE` of exactly one `local` variable reading a custom property of the driven object."""
+    if len(driver.variables) != 1:
+        return False
+    variable = driver.variables[0]
+    if variable.name != "local" or variable.type != 'SINGLE_PROP' or not variable.targets:
+        return False
+    return (variable.targets[0].data_path or "").startswith('["')
 
 
 def _own_driver_paths(material):
@@ -1651,8 +1671,11 @@ def _copy_targets(context, scope):
     selected = {root_object(obj) for obj in context.selected_objects if obj is not None}
     selected.discard(root)
     selected.discard(None)
-    targets = [candidate for candidate, _meshes, _copies in catalogs
-               if candidate in selected and candidate is not root]
+    # Selected *and* on this shader, which is what the button's own description promises. A selected uma wearing
+    # another shader is not a target: assigning an ID property creates it, so copying onto her leaves rows for a
+    # shader she has no copies of, and the panel then offers settings that nothing of hers draws.
+    targets = [candidate for candidate in characters_on_shader(context, source_id, exclude=root)
+               if candidate in selected]
     return root, targets, source_id
 
 
@@ -1666,6 +1689,10 @@ def _run_copy(operator, context, scope):
         operator.report({'WARNING'}, "No other uma on this shader was found to copy the values to"
                         if scope == 'all' else "No other uma on this shader is selected")
         return {'CANCELLED'}
+    # The table is module-global and left wherever the last panel draw or operator pointed it, so pressing either of
+    # these after a draw of *another* shader's block would walk that block's key list: a key the source does not hold
+    # reads as None and is skipped, so the button copies its shared keys and reports the rest as nothing to do.
+    operator_table(context, manifest_id)
     characters, values = copy_setting_values(root, targets)
     _settle(context, root, *targets)
     print("[uma_addon] %s: %d value(s) copied from %r to %d character(s) on %s: %s"
