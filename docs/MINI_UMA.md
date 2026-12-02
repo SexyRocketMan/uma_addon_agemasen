@@ -249,6 +249,13 @@ rules put **2,717 near-black pixels** over the right brow where there were none.
 being **decals** (an unlit copy that keeps the alpha), and that is the route a mini's sheets need; the example manifest
 has no `decal` role yet, which is the piece still missing.
 
+Two lighting paths are involved and that matters when reading a picture: a shaded material lights from the `Uma Sun`
+**empty** the shader's library brings, while a stock material lights from the *scene's* own lights. A file where the two
+differ shows the unshaded sheets as a brightness patch, and a probe scene with no `Uma Sun` at all (the example library
+ships none, and the run says `no 'Uma Sun [DO NOT DELETE]' empty in the scene, so Shading has not run here`) maximises
+it. The 2,717-pixel measurement above is not that: it is the same scene, the same lights, with only the part rules
+changed.
+
 ## The gate
 
 `Tools/verify_mini_uma.py` in the viewer repository asks five questions per model, and the last one asks four
