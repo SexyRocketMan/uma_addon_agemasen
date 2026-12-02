@@ -3172,6 +3172,25 @@ class ApplyShader(bpy.types.Operator):
         for note in decal_report["notes"]:
             print(f"[uma_addon] {note}")
 
+        # The mini's own face step. A Shading pass replaces each face material with a copy of the library master, and
+        # the `MiniUma Face Selector` classifier `Fix mini` appends lives *inside* that material - so the classifier
+        # left with it and the eyes, mouth and brows sampled the skin disc again. Re-added onto the copies, which is a
+        # different wiring from `addfaceselector`'s (see `restore_face_selector`).
+        if ModelInfo.model_class(context) == "mini":
+            from . import AddonOperators as mini_operators
+            try:
+                wired = mini_operators.restore_face_selector(character_meshes)
+            except Exception as error:                        # noqa: BLE001 - never take the run down over this
+                wired = 0
+                print(f"[uma_addon] the mini face selector could not be restored ({error})")
+            if wired:
+                steps and steps.note("mini face selector: restored on %d shaded material(s)" % wired)
+                print(f"[uma_addon] mini face selector: restored on {wired} shaded material(s)")
+            else:
+                steps and steps.note("mini face selector: no shaded face material needed one")
+            if steps:
+                steps.mark("the mini face selector")
+
         # Rain and dirt are gone from the libraries and the manifests as of 2.36.0 (see OLD_WEATHER_NODES above),
         # but a file shaded by an earlier build still carries what those passes built. Every run repairs it.
         old_weather = drop_old_weather(character_meshes, character_root or _uppermost_parent(obj))

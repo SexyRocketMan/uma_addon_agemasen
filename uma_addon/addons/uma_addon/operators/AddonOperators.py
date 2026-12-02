@@ -1790,3 +1790,90 @@ class FixMini(bpy.types.Operator):
         """The sealed face copy, from `seal_mini_face_outline`."""
         return seal_mini_face_outline(context, meshes, material)
 
+
+
+#: Input indices of `MiniUma Face Selector`: the uv to classify, the face index within that region, and which face part
+#: it is (1 eye, 2 mouth, 3 brows).
+FACE_SELECTOR_INPUTS = (0, 1, 2)
+FACE_SELECTOR_TYPES = (("_eye", 1), ("_mouth", 2), ("_mayu", 3))
+
+
+def face_selector_group():
+    """`MiniUma Face Selector` out of `Uma_Utils.blend`, appended into the file - the same group `Fix mini` uses."""
+    from . import ShaderManifest
+
+    group = bpy.data.node_groups.get(FIXMINI_SELECTOR_GROUP)
+    if group is not None:
+        return group
+    blend_file = ShaderManifest.blend_path(FIXMINI_SELECTOR_BLEND)
+    try:
+        with bpy.data.libraries.load(blend_file, link=False) as (data_from, data_to):
+            if FIXMINI_SELECTOR_GROUP in data_from.node_groups:
+                data_to.node_groups = [FIXMINI_SELECTOR_GROUP]
+    except Exception as error:                               # noqa: BLE001 - reported, never raised
+        print(f"Fix mini: could not read {FIXMINI_SELECTOR_BLEND}: {error}")
+        return None
+    return bpy.data.node_groups.get(FIXMINI_SELECTOR_GROUP)
+
+
+def restore_face_selector(meshes):
+    """Put the face-atlas classifier back into a mini's **shaded** face materials, and say how many it wired.
+
+    `Fix mini` appends `MiniUma Face Selector` *inside* each face material, and a `Shading` pass replaces those
+    materials with copies of the shader library's master - so the classifier leaves with the material it lived in and
+    the eyes, mouth and brows go back to sampling the skin disc. That is the "face controller is wiped by a shading
+    pass" report.
+
+    The wiring differs from `addfaceselector`, which is why this is a function of its own: a shaded material has no
+    `mmd_tex_uv` to hang the classifier off, and its map nodes take the default UV, so the classifier needs a UV source
+    of its own. A `UV Map` node is added for the mesh's first UV layer, the classifier sits between it and every image
+    node in the material - the shape mmd's own `mmd_tex_uv` had, one level in.
+    """
+    group = face_selector_group()
+    if group is None:
+        return 0
+
+    wired = 0
+    seen = set()
+    for mesh_obj in meshes:
+        uv_name = mesh_obj.data.uv_layers[0].name if mesh_obj.data.uv_layers else ""
+        for slot in mesh_obj.material_slots:
+            material = slot.material
+            if material is None or material in seen or material.node_tree is None:
+                continue
+            face_type = next((kind for key, kind in FACE_SELECTOR_TYPES if key in material.name), None)
+            if face_type is None:
+                continue
+            seen.add(material)
+            nodes, links = material.node_tree.nodes, material.node_tree.links
+            images = [node for node in nodes if node.type == 'TEX_IMAGE']
+            if not images:
+                continue                                    # nothing reads a map, so there is nothing to remap
+            selector = next((node for node in nodes if node.type == 'GROUP' and node.node_tree is not None
+                             and node.node_tree.name.startswith(FIXMINI_SELECTOR_GROUP)), None)
+            uv_node = next((node for node in nodes if node.type == 'UVMAP'), None)
+            if uv_node is None:
+                uv_node = nodes.new('ShaderNodeUVMap')
+                uv_node.uv_map = uv_name
+                uv_node.location = (images[0].location.x - 460, images[0].location.y - 200)
+            if selector is None:
+                selector = nodes.new('ShaderNodeGroup')
+                # The tree first: a group node with none has no sockets, and a link made before that raises IndexError.
+                selector.node_tree = group
+                selector.location = (images[0].location.x - 240, images[0].location.y - 120)
+            else:
+                selector.node_tree = group
+            if not selector.inputs[FACE_SELECTOR_INPUTS[0]].is_linked:
+                links.new(uv_node.outputs['UV'], selector.inputs[FACE_SELECTOR_INPUTS[0]])
+            selector.inputs[FACE_SELECTOR_INPUTS[1]].default_value = 0
+            selector.inputs[FACE_SELECTOR_INPUTS[2]].default_value = face_type
+            for image in images:
+                # Only the maps this material feeds from the uv: a map wired to something else keeps its own source.
+                socket = image.inputs['Vector']
+                if socket.is_linked and socket.links[0].from_node is not selector:
+                    continue
+                for link in list(socket.links):
+                    links.remove(link)
+                links.new(selector.outputs[0], socket)
+            wired += 1
+    return wired

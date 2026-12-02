@@ -225,9 +225,29 @@ nothing, which is exactly what the example did before `source_image_nodes` was n
 **What the example does not do on a mini, observed and not yet explained:** its **cheek decal renders as a white
 patch**. The cheek material is a slot no part rule matches, so it keeps mmd_tools' own `mmd_shader` while everything
 around it wears the example's group; the picture shows the blush sheet opaque where an unshaded import shows a soft
-blush. Whether that is the stock material's blend method, its alpha handling or something the shading run writes over
-is **unmeasured** — it wants its own before/after probe rather than a guess here. Everything else on the mini shades
-correctly, so this is a defect of one slot and not of the dual route.
+blush. **That mechanism is now measured** — see *Shading a mini does not take its face controller away* below, where
+the same finding covers the mouth and the brows and the rule that was tried for them.
+
+## Shading a mini does not take its face controller away
+
+`Fix mini` appends `MiniUma Face Selector` **inside** each face material, and a `Shading` pass replaces those materials
+with copies of the shader library's master (`uma_shader.copy()`) — so the classifier leaves with the material it lived
+in and the eyes, mouth and brows go back to sampling the skin disc. Nothing raises: the parts are still separate and the
+seams simply move.
+
+The run therefore has a step of its own, `AddonOperators.restore_face_selector`, reported as `the mini face selector`.
+It is a different wiring from `addfaceselector`'s — a shaded material has no `mmd_tex_uv` to hang the classifier off and
+its map nodes take the default UV, so a `UV Map` node is added for the mesh's first layer and the classifier sits
+between it and every image node in the material. Measured on 1062/00: `restored on 5 shaded material(s)`, and
+`Tools/verify_shader_supports.py` question 6b runs `Fix mini` *then* `Shading` and requires the selector on the shaded
+face materials.
+
+**What is not shaded, and must not be by a part rule.** A mini's `_mouth`, `_mayu` and `_cheek` carry no part rule, so
+the run leaves them on mmd's shader. Rules for them were tried and **withdrawn**: those materials are *alpha overlay
+sheets*, and a shader without the decal treatment paints their transparent areas — measured on 1062/00, adding the
+rules put **2,717 near-black pixels** over the right brow where there were none. A big uma's equivalents avoid this by
+being **decals** (an unlit copy that keeps the alpha), and that is the route a mini's sheets need; the example manifest
+has no `decal` role yet, which is the piece still missing.
 
 ## The gate
 
