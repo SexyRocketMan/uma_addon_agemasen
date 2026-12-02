@@ -1,4 +1,4 @@
-# One place to set the shading of every uma in the scene
+# One place to set the shading of a uma
 
 The Uma Shader does not read scene lighting: a character's brightness comes from the `* Intensity` inputs of its
 `Uma Shader` node group. `Shading` gives **every shader-able material slot its own copy of that material**, so
@@ -8,42 +8,43 @@ replaces.
 
 ## What it does
 
-* the **`Uma Sun [DO NOT DELETE]`** empty the shader library brings in carries **one setting per shader value** -
-  these are the *global* values, and they are what every character follows by default;
 * each character's **own root empty** (the empty mmd_tools makes for the model, named after it: `1004_00`,
-  `1001_00`, ...) carries the same settings as *overrides*;
-* every material copy of every character carries **a driver per setting** that resolves one against the other:
+  `1001_00`, ...) carries **one setting per shader value** - the values are *hers*;
+* every material copy of every character carries **a driver per setting**, which reads that property and nothing
+  else:
 
-      socket  <-  this character's value if it has one, otherwise the global value
+      socket  <-  this character's own value
 
-Turning one global slider therefore moves every uma in the file at once, and a character that should differ gets
-an override on just the rows it differs in.
+* the **`Uma Sun [DO NOT DELETE]`** empty the shader library brings in carries the shader's globals, which are what
+  a character shaded *now* starts from. A row put back with **↺** goes to the shader's own default, not to the sun.
+
+Three characters on three shaders are therefore three independent looks in one file, and moving one character's
+slider moves nothing else. Values move between characters only through the two copy buttons.
 
 ## Using it
 
-Open the **UMA** panel in the 3D viewport sidebar and look for **Shading - All Umas**.
+Open the **UMA** panel in the 3D viewport sidebar and look for **Shading**.
 
 | control | what it does |
 |---|---|
 | **Hook up the shading control** | Puts the drivers on every copy of every character. `Shading` already does this for you, so this is for a file that was baked, or made before this feature existed |
 | **Bake into materials** | Writes the current values into the materials and removes the drivers - do this before exporting or handing the file on |
-| **The panel follows the selection** | Select anything that belongs to a character — her root empty (`1004_00`), her mesh, her armature — and the panel shows *her* values. Select nothing (or something else) and it shows the global ones. The two are never on screen together - to reach the global values while a character is selected, select something that is not hers (the sun empty, or nothing at all) |
-| **This uma has her own values** | The master switch for the selected character. On: every setting becomes hers, seeded with the global's current numbers — so switching it on changes nothing on screen, and you can then move what you need. Off: every setting goes back to following the global |
-| **All umas in this scene** | The global sliders: 12 numbers and 6 colours. Every character without an override follows these |
-| the padlock on a row | For one setting only: `LOCKED` = this character follows the global (the row says `global`). Click to give her her own value, which starts from what she shows right now. Click again to go back to following |
-| the **↺** on a row | Only shown once a value differs from what it came from. On a character's row it puts that value back to the global's; on a global row it puts the value back to the shader's own default |
-| the **↺** on a group header | The same, for a whole group: a character's group goes back to following the global, a global group goes back to the shader's own defaults |
+| **The panel follows the selection** | Select anything that belongs to a character — her root empty (`1004_00`), her mesh, her armature — and the panel shows *her* values, and only hers. With nothing of hers selected it shows no values at all and says so |
+| **Copy settings to all umas on this shader** | Gives every other character wearing the same shader this character's values. A character on another shader is not touched |
+| **Copy settings to selected umas** | The same, for the characters that are selected *and* wear this shader |
+| the **↺** on a row | Only shown once the value differs from the shader's default. It puts that value back to the default |
+| the **↺** on a group header | The same, for every setting in that group |
 
 The line under the two buttons says which mode the file is in:
 
-* *Following the global values (252 driver(s))* - the sliders work;
+* *Driven by her own values (252 driver(s))* - the sliders work;
 * *Baked into the materials - the sliders do nothing until Hook up is run again* - the values are plain numbers in
   the materials.
 
 ### The rows are grouped the way the shader groups them
 
 The settings appear in the shader's own order, under the same six headings, each with a header you can fold away
-(the fold is remembered per file, per group, separately for the global list and the character's list):
+(the fold is remembered per file, per group, and per shader):
 
 | group | settings |
 |---|---|
@@ -91,19 +92,21 @@ even if the extension is switched off: nothing about the mechanism needs the add
 
 What does **not** travel is a driver. Export to FBX/glTF, or send the .blend to somebody who will not have the
 `Uma Sun` empty, and the values have to be in the materials rather than driven - so **Bake into materials** first.
-Baking keeps each character's own look, overrides included.
+Baking keeps each character's own look.
 
 ## Things worth knowing
 
-* **the global is one look for the scene.** It is seeded once, from the values the file already shows, and shading
-  a second character does not reseed it - otherwise whoever was shaded last would redefine everybody's look.
+* **the sun is the seed, not the look.** A character shaded *now* is seeded from the sun's values, and shading a
+  second character does not reseed it - otherwise whoever was shaded last would redefine what a new one starts
+  from. Once she exists her values are her own, and the rows edit those.
 * **a material shared by two characters can only follow one of them.** `Shading` makes a copy per slot per object,
   so this does not happen in practice, but if a material is shared the control says so in the console and it takes
-  the first character's overrides.
-* **it costs 36 drivers per copy** (12 numbers + 6 colours × 4 channels - a colour socket is four scalar drivers,
-  measured: a single driver on the 4-float socket evaluates to `[0, 0, 0, 0]`). On the models measured that is 216
-  to 324 drivers each; creating them takes 0.039 s, and a frame change costs 0.0008 s with them against 0.0005 s
-  without.
+  the first character's values.
+* **one `AVERAGE` driver per setting a copy offers, four for a colour** (a colour socket is four scalar drivers -
+  measured: a single driver on the 4-float socket evaluates to `[0, 0, 0, 0]`). Measured on 1001: **257 drivers over
+  8 copies** under `umashader-0.2.6`, and **332 over 23 copies** in a file that also carries the eye graph. A frame
+  change costs no Python call, because `AVERAGE` of one variable is evaluated by Blender's own driver system - the
+  scripted expression it replaced cost one call per setting per copy per frame.
 * **if the sliders do nothing**, check the mode line first: a baked file needs *Hook up*. If the mode says driven
   and a value still does not move, the console names the material and the setting - `uma.shader_hook` reports any
   socket that did not follow its driver instead of failing quietly.
@@ -113,10 +116,13 @@ Baking keeps each character's own look, overrides included.
 `shader_driver_eval_check.py`, `shader_control_check.py`, `shader_colour_driver_check.py`, `shader_look_check.py`,
 `shader_look_edges_check.py` and `shader_look_fleet.ps1` in the `UmaViewer-DevTools` repository; the results and the
 bugs they caught are written up in `docs/RIGIFY_CHAINS_HANDOFF.md` §9av. The short version: a driver on a shader
-group's input socket follows an ID property (0.5 → 0.5, 2.0 → 2.0), the override/inherit expression resolves both
-ways, and the reason two earlier probes reported that drivers do not work at all is that a Python write to a custom
-property does not tag its datablock - so nothing was ever evaluated. Over a 30-model sweep every model hooked up
-clean: 6 to 11 copies each, 216 to 396 drivers, one global slider reaching all of them.
+group's input socket follows an ID property (0.5 → 0.5, 2.0 → 2.0); the expression this replaced resolved a
+character's own value and the global in both directions, and `AVERAGE` of one variable is that property; and the
+reason two earlier probes reported that drivers do not work at all is that a Python write to a custom property does
+not tag its datablock - so nothing was ever evaluated. Over a 30-model sweep every model hooked up clean: 6 to 11
+copies each, 216 to 396 drivers, every copy reading its own character's values. The scope itself - three characters
+on three shaders, the two copy buttons, and a hand-set value surviving a re-shade - is
+`Tools/verify_shader_scope.py` in the exporter repository.
 
 ## Face normals that survive morphs
 

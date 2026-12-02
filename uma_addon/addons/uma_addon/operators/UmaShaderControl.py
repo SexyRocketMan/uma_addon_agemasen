@@ -652,8 +652,8 @@ def ensure_properties_from_draw(obj, keys=None, inherit=False):
     keys were still missing, so every redraw raised and the panel stopped drawing below that line.
 
     So the write is attempted and, when the context refuses it, **retried from a timer**, which is not a draw. The
-    frame that was refused draws the rows it can (`_draw_global_row` skips a key that is not there yet), and the next
-    one has them.
+    frame that was refused draws the rows it can (`_draw_character_row` skips a key that is not there yet), and the
+    next one has them.
     """
     try:
         return ensure_properties(obj, keys, inherit=inherit)
@@ -1024,7 +1024,6 @@ def _add_driver(tree, path, index, expression, targets):
         if expression is not None:
             driver.expression = expression
     return curves
-
 
 
 def seed_from_host(context, root, host, settings=None):
@@ -1535,91 +1534,6 @@ class ShaderControlBake(Operator):
         return {'FINISHED'}
 
 
-class ShaderControlOverride(Operator):
-    """Follow the global value for this setting, or give this character its own"""
-    bl_idname = "uma.shader_override"
-    bl_label = "Override this setting for this character"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    key: StringProperty(name="Setting")
-    #: The shader of the block the button was drawn in - the padlock exists once per shader's block, and it has to
-    #: act on *that* shader's settings and *that* shader's host empty (see `operator_table`).
-    shader: StringProperty(name="Shader")
-
-    @classmethod
-    def poll(cls, context):
-        return context.active_object is not None
-
-    def execute(self, context):
-        _manifest, host = operator_table(context, self.shader)
-        setting = SETTING_BY_KEY.get(self.key)
-        if setting is None:
-            self.report({'ERROR'}, "Unknown shading setting %r" % self.key)
-            return {'CANCELLED'}
-        root, _objects = character_objects(context)
-        if root is None:
-            self.report({'ERROR'}, "No character selected")
-            return {'CANCELLED'}
-        ensure_properties(root, (self.key,), inherit=True)
-        current = read_value(root, self.key, setting)
-        if is_inheriting(current, setting):
-            # start the override from what the character shows now, so switching it on changes nothing
-            global_value = read_value(host, self.key, setting) or setting["default"]
-            write_value(root, self.key, global_value)
-            self.report({'INFO'}, "%s now overrides %s (at %s)" % (root.name, setting_label(setting), global_value))
-        else:
-            write_value(root, self.key, INHERIT if setting["kind"] == "number" else (INHERIT,) * 4)
-            self.report({'INFO'}, "%s follows the global %s again" % (root.name, setting_label(setting)))
-        _settle(context, host, root)
-        return {'FINISHED'}
-
-
-class ShaderControlOverrideAll(Operator):
-    """Give this uma her own values, seeded from the global's so nothing changes on screen, or put her back on the
-    global.
-
-    The one switch for the common case; the per-row padlocks remain for a single setting that has to differ.
-    """
-    bl_idname = "uma.shader_override_all"
-    bl_label = "This uma has her own values"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    on: BoolProperty(name="Own values", default=True)
-    shader: StringProperty(name="Shader")
-
-    @classmethod
-    def poll(cls, context):
-        return context.active_object is not None
-
-    def execute(self, context):
-        _manifest, sun = operator_table(context, self.shader)
-        root, _objects = character_objects(context)
-        if root is None or sun is None:
-            self.report({'ERROR'}, "Select a uma first (her root empty, mesh or armature)")
-            return {'CANCELLED'}
-        ensure_properties(root, KEYS, inherit=True)
-        changed = 0
-        for key in KEYS:
-            setting = SETTING_BY_KEY[key]
-            current = read_value(root, key, setting)
-            if self.on:
-                if is_inheriting(current, setting):
-                    value = read_value(sun, key, setting)
-                    write_value(root, key, value if value is not None else setting["default"])
-                    changed += 1
-            elif not is_inheriting(current, setting):
-                write_value(root, key, INHERIT if setting["kind"] == "number" else (INHERIT,) * 4)
-                changed += 1
-        _settle(context, sun, root)
-        if self.on:
-            self.report({'INFO'}, "%s now holds the global values as her own (%d setting(s))" % (root.name, changed))
-        else:
-            self.report({'INFO'}, "%s follows the global everywhere again (%d override(s) removed)"
-                        % (root.name, changed))
-        return {'FINISHED'}
-
-
-
 def characters_on_shader(context, manifest_id, exclude=None):
     """`[root]` for the characters whose copies were made from `manifest_id`, minus `exclude`."""
     found = []
@@ -1722,79 +1636,55 @@ class UmaShaderCopyToSelected(bpy.types.Operator):
         return _run_copy(self, context, 'selected')
 
 
-
 class ShaderControlResetRow(Operator):
-    """Put one setting back: to the global's value here, or to the shader's own default globally"""
+    """Put one of this character's settings back to the shader's own default"""
     bl_idname = "uma.shader_reset_row"
-    bl_label = "Reset this setting"
+    bl_label = "Reset this setting to the shader's default"
     bl_options = {'REGISTER', 'UNDO'}
 
     key: StringProperty(name="Setting")
-    local: BoolProperty(name="This uma", default=True)
     shader: StringProperty(name="Shader")
 
     def execute(self, context):
-        _manifest, sun = operator_table(context, self.shader)
+        _manifest, host = operator_table(context, self.shader)
         setting = SETTING_BY_KEY.get(self.key)
         if setting is None:
             self.report({'ERROR'}, "Unknown shading setting %r" % self.key)
             return {'CANCELLED'}
-        if sun is None:
-            self.report({'ERROR'}, "No uma shader in this scene yet")
-            return {'CANCELLED'}
-        if not self.local:
-            write_value(sun, self.key, setting["default"])
-            _settle(context, sun)
-            self.report({'INFO'}, "%s back to the shader's own default (%s)"
-                        % (setting_label(setting), setting["default"]))
-            return {'FINISHED'}
         root, _objects = character_objects(context)
         if root is None:
             self.report({'ERROR'}, "Select a uma first")
             return {'CANCELLED'}
-        ensure_properties(root, (self.key,), inherit=True)
-        value = read_value(sun, self.key, setting)
-        write_value(root, self.key, value if value is not None else setting["default"])
-        _settle(context, sun, root)
-        self.report({'INFO'}, "%s: %s is back to the global value" % (root.name, setting_label(setting)))
+        write_value(root, self.key, setting["default"])
+        _settle(context, host, root)
+        self.report({'INFO'}, "%s: %s back to the shader's own default (%s)"
+                    % (root.name, setting_label(setting), setting["default"]))
         return {'FINISHED'}
 
 
 class ShaderControlResetSection(Operator):
-    """Put a whole group back: all of it on the global here, or all of it at the defaults globally"""
+    """Put one group of this character's settings back to the shader's own defaults"""
     bl_idname = "uma.shader_reset_section"
-    bl_label = "Reset this group"
+    bl_label = "Reset this group to the shader's defaults"
     bl_options = {'REGISTER', 'UNDO'}
 
     section: StringProperty(name="Group")
-    local: BoolProperty(name="This uma", default=True)
     shader: StringProperty(name="Shader")
 
     def execute(self, context):
-        _manifest, sun = operator_table(context, self.shader)
+        _manifest, host = operator_table(context, self.shader)
         keys = section_keys(self.section)
         if not keys:
             self.report({'ERROR'}, "Unknown shading group %r" % self.section)
             return {'CANCELLED'}
-        if sun is None:
-            self.report({'ERROR'}, "No uma shader in this scene yet")
-            return {'CANCELLED'}
-        if not self.local:
-            for key in keys:
-                write_value(sun, key, SETTING_BY_KEY[key]["default"])
-            _settle(context, sun)
-            self.report({'INFO'}, "%d setting(s) in %s back to the shader's own defaults"
-                        % (len(keys), self.section))
-            return {'FINISHED'}
         root, _objects = character_objects(context)
         if root is None:
             self.report({'ERROR'}, "Select a uma first")
             return {'CANCELLED'}
-        ensure_properties(root, keys, inherit=True)
         for key in keys:
-            write_value(root, key, INHERIT if SETTING_BY_KEY[key]["kind"] == "number" else (INHERIT,) * 4)
-        _settle(context, sun, root)
-        self.report({'INFO'}, "%s follows the global again for all %d setting(s) in %s"
+            write_value(root, key, SETTING_BY_KEY[key]["default"])
+        _settle(context, host, root)
+        self.report({'INFO'}, "%s: %d setting(s) in %s back to the shader's own defaults"
                     % (root.name, len(keys), self.section))
         return {'FINISHED'}
 
@@ -1839,18 +1729,6 @@ class ShaderControlSection(Operator):
 # The two views are never on screen together, and the `This uma` / `Global` row switches between them for the case
 # of wanting the global while a character is selected.
 
-def override_count(root):
-    """How many of this character's settings are her own rather than following the global."""
-    if root is None:
-        return 0
-    count = 0
-    for key in KEYS:
-        setting = SETTING_BY_KEY[key]
-        if not is_inheriting(read_value(root, key, setting), setting):
-            count += 1
-    return count
-
-
 def _differs(value, reference, setting):
     """Does a value differ from a reference one, with a tolerance that suits a slider?"""
     if value is None or reference is None:
@@ -1858,48 +1736,6 @@ def _differs(value, reference, setting):
     if setting["kind"] == "colour":
         return any(abs(float(a) - float(b)) > 1e-6 for a, b in zip(value, reference))
     return abs(float(value) - float(reference)) > 1e-6
-
-
-def _draw_global_row(layout, host, key, shader_id=""):
-    """One global row: the setting's own name, its value, and a reset once it is no longer the shader's default."""
-    setting = SETTING_BY_KEY[key]
-    if key not in host.keys():
-        # the deferred seeding has not run yet: skip the row rather than ask Blender to draw a property that is not
-        # there (a missing ID property is not a value, it is a TypeError from `prop`)
-        return
-    row = layout.row(align=True)
-    row.prop(host, '["%s"]' % key, text=setting_label(setting), slider=setting["kind"] == "number")
-    if _differs(read_value(host, key, setting), setting["default"], setting):
-        reset = row.operator(ShaderControlResetRow.bl_idname, text="", icon='LOOP_BACK')
-        reset.key = key
-        reset.local = False
-        reset.shader = shader_id
-
-
-def _draw_override_row(layout, root, host, key, shader_id=""):
-    """One row for the character: the follow/override padlock, the name, the value or `global`, and a reset.
-
-    The reset appears only when an override differs from the global it replaced - "I moved this one and want it
-    back" - which keeps the common case (following) to a name and the word `global`.
-    """
-    setting = SETTING_BY_KEY[key]
-    value = read_value(root, key, setting)
-    inheriting = is_inheriting(value, setting)
-    row = layout.row(align=True)
-    operator = row.operator(ShaderControlOverride.bl_idname, text="",
-                            icon='LOCKED' if inheriting else 'UNLOCKED', emboss=False)
-    operator.key = key
-    operator.shader = shader_id
-    row.label(text=setting_label(setting))
-    if inheriting:
-        row.label(text="global")
-        return
-    row.prop(root, '["%s"]' % key, text="", slider=setting["kind"] == "number")
-    if _differs(value, read_value(host, key, setting), setting):
-        reset = row.operator(ShaderControlResetRow.bl_idname, text="", icon='LOOP_BACK')
-        reset.key = key
-        reset.local = True
-        reset.shader = shader_id
 
 
 def _layout_key():
@@ -1954,79 +1790,115 @@ def operator_table(context, shader_id=None):
     return manifest, shader_host(context, manifest)
 
 
-def _draw_section_header(layout, scene_props, section, index, all_uma, shader_id):
-    """The group's header: the fold toggle, and a reset for the whole group. Returns whether it is folded."""
-    mask = _section_mask(scene_props, shader_id, all_uma)
+def seed_character_rows(root, host):
+    """Give a character's rows real values, from a draw - where Blender 5.3 refuses to write.
+
+    A row is `layout.prop(root, '["key"]')`, so a key that is missing cannot be drawn at all, and a key still holding
+    the inherit sentinel draws as `-1` and drives `-1` into the socket: a current build's drivers read the property
+    and nothing else, so there is no fallback left to make the sentinel mean anything. Both are repaired here, and a
+    refused write is retried from a timer, the same way `ensure_properties_from_draw` does it.
+
+    The values come from the shader's host where it has one and from the manifest default otherwise, so a character
+    whose rows are created here looks like the file did before her rows existed.
+    """
+    if root is None:
+        return 0
+    wanted = {}
+    for setting in SETTINGS:
+        key = setting["key"]
+        current = read_value(root, key, setting)
+        if current is not None and not is_inheriting(current, setting):
+            continue
+        value = read_value(host, key, setting) if host is not None else None
+        if value is None or is_inheriting(value, setting):
+            value = setting["default"]
+        wanted[key] = value
+    if not wanted:
+        return 0
+    try:
+        ensure_properties(root, tuple(wanted), seed=wanted)
+        for key, value in wanted.items():
+            write_value(root, key, value)
+        return len(wanted)
+    except (AttributeError, RuntimeError):
+        marker = (root.as_pointer(), tuple(sorted(wanted)))
+        if marker not in _DEFERRED:
+            _DEFERRED.add(marker)
+
+            def seed():
+                _DEFERRED.discard(marker)
+                for key, value in wanted.items():
+                    try:
+                        write_value(root, key, value)
+                    except (TypeError, AttributeError, RuntimeError, ReferenceError):
+                        pass
+                return None
+
+            bpy.app.timers.register(seed, first_interval=0.0)
+        return 0
+
+
+def _draw_section_header(layout, scene_props, section, index, shader_id):
+    """The group's header: the fold toggle, and a reset of the whole group. Returns whether it is folded."""
+    mask = _section_mask(scene_props, shader_id, False)
     collapsed = bool(mask & (1 << index))
     header = layout.row(align=True)
     toggle = header.operator(ShaderControlSection.bl_idname, text=section, emboss=False,
                              icon='TRIA_RIGHT' if collapsed else 'TRIA_DOWN')
     toggle.index = index
-    toggle.all_uma = all_uma
+    toggle.all_uma = False
     toggle.shader = shader_id or ""
     reset = header.operator(ShaderControlResetSection.bl_idname, text="", icon='LOOP_BACK')
     reset.section = section
-    reset.local = not all_uma
     reset.shader = shader_id or ""
     return collapsed
 
 
-def _draw_global_block(layout, host, scene_props, manifest=None):
-    """Every global value of one shader, grouped the way that shader groups them."""
-    shader_id = (manifest or {}).get("id") or TABLE_ID
-    for index, section in enumerate(SECTION_ORDER):
-        if _draw_section_header(layout, scene_props, section, index, True, shader_id):
-            continue
-        for key in section_keys(section):
-            _draw_global_row(layout, host, key, shader_id)
+def _draw_character_row(layout, root, key, shader_id=""):
+    """One row: the setting's own name, its value on this character, and a reset to the shader's default.
 
-
-def _draw_local_block(layout, root, host, scene_props, manifest=None):
-    """One character's own values for one shader: the master switch, then the same groups - once she has any.
-
-    **Nothing but the switch until she has values of her own** (the user's request). Every setting starts at
-    `follows the global`, so a character who has not been given her own values would otherwise draw twelve rows of
-    a padlock, a name and the word `global` - a block of controls that cannot do anything, twice over in a two-shader
-    scene. The rows appear the moment `This uma has her own values` is switched on (or one row's padlock is clicked
-    in a scene where the switch is already on), and they go away again when the last one is put back on the global.
+    The reset appears only when the value is not already the shader's own, so the common state is a name and a
+    slider rather than a row of buttons that would do nothing.
     """
-    shader_id = (manifest or {}).get("id") or TABLE_ID
-    overrides = override_count(root)
-    row = layout.row(align=True)
-    switch = row.operator(ShaderControlOverrideAll.bl_idname, text="This uma has her own values",
-                          icon='CHECKBOX_HLT' if overrides else 'CHECKBOX_DEHLT', depress=bool(overrides))
-    switch.on = not overrides
-    switch.shader = shader_id
-    if overrides:
-        row.label(text="%d of %d set" % (overrides, len(KEYS)))
-    else:
-        row.label(text="follows the global")
-        layout.label(text="Nothing of her own to set: switch this on to give her values", icon='INFO')
+    setting = SETTING_BY_KEY[key]
+    if key not in root.keys():
+        # the seeding has not run yet: skip the row rather than ask Blender to draw a property that is not there
+        # (a missing ID property is not a value, it is a TypeError from `prop`)
         return
+    row = layout.row(align=True)
+    row.prop(root, '["%s"]' % key, text=setting_label(setting), slider=setting["kind"] == "number")
+    if _differs(read_value(root, key, setting), setting["default"], setting):
+        reset = row.operator(ShaderControlResetRow.bl_idname, text="", icon='LOOP_BACK')
+        reset.key = key
+        reset.shader = shader_id
+
+
+def _draw_character_block(layout, root, scene_props, manifest=None):
+    """One character's own values for her own shader, grouped the way that shader groups them."""
+    shader_id = (manifest or {}).get("id") or TABLE_ID
     for index, section in enumerate(SECTION_ORDER):
-        if _draw_section_header(layout, scene_props, section, index, False, shader_id):
+        if _draw_section_header(layout, scene_props, section, index, shader_id):
             continue
         for key in section_keys(section):
-            _draw_override_row(layout, root, host, key, shader_id)
+            _draw_character_row(layout, root, key, shader_id)
 
 
 def draw_shading_control(layout, context, switches=None):
-    """The panel: which shader the scene uses, the mode line and its two buttons, then the values.
+    """The panel: which shader the scene uses, its switches and buttons, then the selected uma's own values.
 
-    The values are drawn **per shader**. With nothing selected, one box per shader a character in this scene is
-    actually wearing (`shaders_in_use`), each labelled with its own name, its own settings and its own host - so a
-    scene with two shaders gets two independently editable looks rather than one table with rows that do nothing.
-    With a character selected, only *her* shader, because a row she cannot use is worse than no row (the user's
-    choice, and the reason `shader_of` exists).
+    The values are the character's, so the panel shows **hers and only hers**: every row is
+    `layout.prop(root, '["key"]')` on the root empty of the uma whose object is selected, which is the datablock her
+    copies' drivers read. With nothing selected there is nothing to show - a row for another datablock's values is a
+    row she cannot use - so the panel says how to get one. The two copy buttons are the only way values move between
+    characters.
 
     `switches` is what the Shading panel draws directly under the chooser: the scene's own look switches (outlines,
     driver control, face normals, the joke toggle). They are the *scene's*, so this module does not know them; the
     panel passes a callable. Drawn here rather than after this function returns, because "under the selector" is
-    above the aim/hook buttons and above every value table. A probe that measures this function's rows passes
-    nothing and measures the rows it always has.
+    above the aim/hook buttons and above every value row. A probe that measures this function's rows passes nothing
+    and measures the rows it always has.
     """
     use_table(context)                      # the scene's shader: the chooser row and the mode line are about it
-    sun = sun_object(context)
     scene_props = getattr(context.scene, "uma_scene", None)
     mode, drivers = status(context)
 
@@ -2050,9 +1922,7 @@ def draw_shading_control(layout, context, switches=None):
 
     # Where the shader's shading *direction* comes from: the Uma Sun empty and nowhere else, so aiming it at the
     # scene's own key light is what saves aligning it by hand. The button only, since 2.31.0: "aim it on every Shading
-    # run" was a scene setting nobody used (the user: *"it's not used by anyone"*), so it is gone and the aim happens
-    # when a user asks for it. (2.23.0 also patched the shader's world-light option here; 2.23.1 took that back out -
-    # see docs/WORLD_LIGHT_INFLUENCE.md - so what is left touches no shader.)
+    # run" was a scene setting nobody used, so it is gone and the aim happens when a user asks for it.
     if WorldLight is not None and scene_props is not None:
         layout.operator(ShaderControlAimSun.bl_idname, text="Aim the Uma Sun at the key light", icon='TRACKER')
 
@@ -2060,67 +1930,52 @@ def draw_shading_control(layout, context, switches=None):
     row.operator(ShaderControlHook.bl_idname, icon='DRIVER')
     row.operator(ShaderControlBake.bl_idname, icon='FREEZE')
     if mode == "driven":
-        layout.label(text="Following the global values (%d driver(s))" % drivers, icon='CHECKMARK')
+        layout.label(text="Driven by her own values (%d driver(s))" % drivers, icon='CHECKMARK')
     elif mode == "baked":
         layout.label(text="Baked into the materials - the sliders do nothing until Hook up is run again",
                      icon='ERROR')
     else:
         layout.label(text="No uma shader here yet: run Shading on a character", icon='INFO')
 
-    if sun is None or scene_props is None:
+    if scene_props is None:
         return
 
-    # Which character the panel is showing: `panel_character` reads the *selection*, so deselecting everything
-    # goes back to the global values even though Blender keeps an active object (the user's report).
+    # Which character the panel is showing: `panel_character` reads the *selection*, so deselecting everything shows
+    # no values at all even though Blender keeps an active object (the user's report, and the reason `panel_character`
+    # exists).
     character, materials = panel_character(context)
-    in_use = shaders_in_use(context, materials if materials else None)
-
-    if character is not None and materials:
-        # her own copy decides which shader this block is about - not the scene's choice, which may be another one
-        manifest = shader_of(sorted(materials, key=lambda item: item.name)[0], context)
-        use_table(context, manifest=manifest)
-        host = shader_host(context, manifest)
-        box = layout.box()
-        box.label(text="Shading for %s - %s" % (character.name, (manifest or {}).get("name") or TABLE_ID),
-                  icon='OBJECT_DATA')
-        if len(materials) != 1:
-            box.label(text="%d shader material(s) in this character" % len(materials))
-        if len(in_use) > 1:
-            box.label(text="She also wears %d other shader(s); select her other copy to set those"
-                      % (len(in_use) - 1), icon='INFO')
-        _draw_host_note(box, host, manifest)
-        if host is None:
-            box.label(text="No sun empty for %s in this scene" % TABLE_ID, icon='ERROR')
-            return
-        ensure_properties_from_draw(host, KEYS)
-        ensure_properties_from_draw(character, KEYS, inherit=True)
-        _draw_local_block(box, character, host, scene_props, manifest)
+    if character is None or not materials:
+        hint = layout.box()
+        # a better sentence than "select a uma" when the active object *is* a uma with no shader yet
+        active_root, active_objects = character_objects(context)
+        if active_root is not None and active_objects and not character_materials(active_objects):
+            hint.label(text="%s has no uma shader yet - run Shading on her" % active_root.name, icon='INFO')
+        else:
+            hint.label(text="Select a uma (her root empty, mesh or armature) for her own values", icon='INFO')
         return
 
-    drawn = 0
-    for shader_id, manifest in in_use.items():
-        use_table(context, manifest=manifest)
-        host = shader_host(context, manifest)
-        box = layout.box()
-        box.label(text="%s - %d setting(s)" % ((manifest or {}).get("name") or shader_id, len(SETTINGS)),
-                  icon='SHADING_RENDERED')
-        _draw_host_note(box, host, manifest)
-        if host is None or not SETTINGS:
-            continue
-        ensure_properties_from_draw(host, KEYS)
-        _draw_global_block(box, host, scene_props, manifest)
-        drawn += 1
-
-    if not drawn:
-        box = layout.box()
-        box.label(text="No uma shader here yet: run Shading on a character", icon='INFO')
-    hint = layout.box()
-    # a better sentence than "select a uma" when the active object *is* a uma with no shader yet
-    active_root, active_objects = character_objects(context)
-    if active_root is not None and active_objects and not character_materials(active_objects):
-        hint.label(text="%s has no uma shader yet - run Shading on her" % active_root.name, icon='INFO')
-    else:
-        hint.label(text="Select a uma (her root empty, mesh or armature) for her own values", icon='INFO')
+    # her own copy decides which shader this block is about - not the scene's choice, which may be another one
+    manifest = shader_of(sorted(materials, key=lambda item: item.name)[0], context)
+    use_table(context, manifest=manifest)
+    host = shader_host(context, manifest)
+    box = layout.box()
+    box.label(text="Shading for %s - %s" % (character.name, (manifest or {}).get("name") or TABLE_ID),
+              icon='OBJECT_DATA')
+    if len(materials) != 1:
+        box.label(text="%d shader material(s) in this character" % len(materials))
+    in_use = shaders_in_use(context, materials)
+    if len(in_use) > 1:
+        box.label(text="She also wears %d other shader(s); select her other copy to set those"
+                  % (len(in_use) - 1), icon='INFO')
+    _draw_host_note(box, host, manifest)
+    if not SETTINGS:
+        box.label(text="%s has no settings to edit" % TABLE_ID, icon='INFO')
+        return
+    seed_character_rows(character, host)
+    _draw_character_block(box, character, scene_props, manifest)
+    buttons = layout.row(align=True)
+    buttons.operator(UmaShaderCopyToAll.bl_idname, icon='DUPLICATE')
+    buttons.operator(UmaShaderCopyToSelected.bl_idname, icon='RESTRICT_SELECT_OFF')
 
 
 def _draw_host_note(layout, host, manifest):
