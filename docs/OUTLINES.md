@@ -939,8 +939,13 @@ What must **not** merge is the whole of `material_identity`, and each axis is th
   merged into a single material on a second run - `Uma Outline Material.001 [chr1038_26_hair]` into `[bdy1038_26]` -
   which would have collapsed the per-material cut. A different bracket is now a different material
   (`Tools/probe_share_idempotency.py` is the instrument that found it: 23 slots → 20 on a re-shade).
-* **the render method and the presentation fields**, which come from the model rather than the library master and are not
-  uniform across twins: `mtl_bdy1038_26_Alpha0` is `DITHERED` while its `.001` is `BLENDED`, so those two are not a pair.
+* **the render method and the presentation fields**, which come from the model rather than the library master - but the
+  split between twins is **mmd_tools' own**, not the model's: `importer.py`'s `__fixOverlappingFaceMaterials` hashes each
+  triangle by rounded position and promotes a material to `BLENDED` when a triangle was already seen under a lower index.
+  `mtl_bdy1038_26_Alpha0` reading `DITHERED` beside a `.001` reading `BLENDED` is therefore **not** evidence that the two
+  are different surfaces - the PMX carries the two records identically. The rule that does tell them apart is the one in
+  the exporter repository's `docs/BODY_MESH_DUPLICATION.md`: same name, every field equal, and an element-wise equal index
+  slice. Twins like that are one submesh drawn twice, which is what the body's own pair is.
 * **the drivers**, so a per-copy driver keeps its copy instead of being merged away.
 * **the node properties a graph alone does not show** - `Math.operation`, `Mix.blend_type`, `TexImage.extension`,
   `use_transparent_shadow` and `diffuse_color` among them. An auditor measured two graphs differing only in those
