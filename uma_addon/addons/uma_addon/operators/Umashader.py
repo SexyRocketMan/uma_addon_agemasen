@@ -660,6 +660,17 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
         return report
     recipes = manifest.get("textures") or {}
     recipe = recipes.get("decal") or recipes.get("default") or []
+    # A master that cannot be drawn is worse than the material it would replace: every copy comes out as a lit,
+    # untextured sheet lying over the art it was meant to show, and nothing raises because the copy was made. A library
+    # that carries the role's *name* but not its nodes is exactly that - the example's filler materials were empty. So
+    # the recipe's node has to exist before anything is replaced, and a library missing it keeps what it has.
+    if master.node_tree is None or not any(master.node_tree.nodes.get(rule.get("node"))
+                                         for rule in recipe if rule.get("node")):
+        report["notes"].append("%s: no decal master this library can draw (%s has no %s node), so its decals keep "
+                               "the materials they have" % (
+                                   manifest["id"], master.name,
+                                   " / ".join(sorted({rule.get("node") for rule in recipe if rule.get("node")}))))
+        return report
 
     def is_decal(name):
         # through the ` [role]` suffix this add-on adds, so a copy answers the same question its stock name did
@@ -1939,6 +1950,13 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
 #: repaired with `Tools/fix_outline_realize_instances.py` in the viewer repository.
 REALIZE_OUTLINE_INSTANCES = False
 
+#: The part names a mini's overlay sheets are made of: the cheek blush, the two brows and the mouth. They are overlays,
+#: not body surfaces - each one is a copy of the face carrying a single feature, drawn over the skin with its
+#: transparency in the map's alpha - so they take the decal route. Only the cheek announces itself (`blend=multiply`);
+#: a mini's brows and mouth carry no token at all, which is why the list is a name test rather than a read of their
+#: comments, and why it applies to a mini only: `Fix mini` is what gives those parts their names.
+MINI_OVERLAY_TOKENS = ("_cheek", "_mayu", "_mouth")
+
 
 def realize_outline_instances(modifier):
     """Put a `Realize Instances` node in front of the group's output, so Edit Mode does not crash Blender 5.3.
@@ -3033,6 +3051,23 @@ class ApplyShader(bpy.types.Operator):
                 character_meshes = []
         if not character_meshes:
             character_meshes = [obj]
+        # A mini's cheek, brows and mouth are the same kind of overlay as the decals above, and only one of them says
+        # so: the cheek carries `blend=multiply`, while the brows and mouth carry no token at all and so reached
+        # neither route - they kept mmd's material while the face around them was shaded. They are named here because a
+        # mini's parts are the fixed set `Fix mini` names, and because a *part rule* for them was measured as the wrong
+        # instrument: it routes them to a body shader, which drops the sheet's alpha and paints the area it should
+        # leave clear (2,717 near-black pixels over the right brow of 1062/00).
+        if ModelInfo.model_class(context) == "mini":
+            before = len(decal)
+            for mesh in character_meshes:
+                for slot in mesh.material_slots:
+                    if slot.material is None:
+                        continue
+                    bare = base_material_name(slot.material.name)
+                    if any(token in bare.lower() for token in MINI_OVERLAY_TOKENS):
+                        decal.add(bare)
+            if len(decal) > before:
+                steps and steps.note("a mini's %d overlay sheet(s) treated as decals" % (len(decal) - before))
         touched = [(mesh, slot) for mesh in character_meshes for slot in mesh.material_slots
                    if slot.material is not None and part_rule(manifest, slot.material.name) is not None
                    and not is_decal(slot.material.name)]
