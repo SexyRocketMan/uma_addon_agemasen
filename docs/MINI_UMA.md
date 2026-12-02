@@ -177,7 +177,7 @@ old code only refused because its selection was narrow enough to make the test f
 the operator does, and reads a `uma_mini_fixed` stamp on the root empty - or, for files made before the stamp, the
 split eyes or the outline the run used to build.
 
-## Shading a mini is refused, and says why
+## Shading a mini: refused by the toon shaders, served by the example
 
 `supports` is a top-level field in each shader manifest - `["big"]`, `["mini"]` or both - **absent meaning `["big"]`**,
 so a manifest that forgets the field cannot enable a mini. `Shading`'s `poll` refuses the wrong class with
@@ -185,14 +185,28 @@ so a manifest that forgets the field cannot enable a mini. `Shading`'s `poll` re
 own is what this replaces. The run makes the same check itself (`unsupported_class`), because a poll is a UI state that
 a keymap or a script steps around.
 
-Both shipped manifests declare `["big"]`. The failure mode behind the field is that shading a mini *does not fail*: the
-shader asks for maps the export does not carry and `bind_texture` returns False without raising.
+**A shader can serve both classes, and one does.** The condition is not the class but the maps: a shader built around
+`_ctrl`, `_base`, `_shad_c` and `_emi` cannot shade a mini, because a mini export is `_diff` and nothing else, and the
+failure mode is that shading a mini *does not fail* - `bind_texture` returns False without raising. A shader built
+around the diffuse map alone can shade either. `operators/shaders/example-1.0.json` - "Example (diffuse only)", the
+worked example a user copies - therefore declares `["big", "mini"]`, and it is the pattern for a mini shader of one's
+own. `umashader-0.2.6` and `spork-1.0` still declare `["big"]`, which the gate pins.
 
-Measured with `Tools/verify_shader_supports.py`: **19 checks, 0 failures** - each shipped manifest declares its classes
-and the reader returns them, `Shading` allows a full-size model and refuses a mini with a message naming the shader,
-`Outlines` and `Fix mini`, and the direction reverses for a manifest declaring `["mini"]`, planted for the length of the
-run and removed afterwards: that one is allowed on a mini and refused on a full-size model. The reversal is what says
-the declaration is read rather than the class alone.
+Measured with `Tools/verify_shader_supports.py`: each shipped manifest declares its classes and the reader returns
+them, `Shading` allows a full-size model everywhere, the two toon shaders refuse a mini with a message naming the
+shader, `Outlines` and `Fix mini`, the direction reverses for a planted `["mini"]` manifest (allowed on a mini, refused
+on a full-size model), **and the dual example really shades a mini** — the run finishes, 18 slots come out wearing its
+copies, and their `Diffuse Map` nodes hold the mini's own `_diff` maps (`tex_mbdy1062_00_diff.png`,
+`tex_mchr0001_00_face0_1_diff.png`, `tex_mchr1062_00_eye_diff.png`, …). That last check is the one that makes a
+`supports` claim evidence rather than a promise: a run that reports FINISHED while binding no image has shaded
+nothing, which is exactly what the example did before `source_image_nodes` was named.
+
+**What the example does not do on a mini, observed and not yet explained:** its **cheek decal renders as a white
+patch**. The cheek material is a slot no part rule matches, so it keeps mmd_tools' own `mmd_shader` while everything
+around it wears the example's group; the picture shows the blush sheet opaque where an unshaded import shows a soft
+blush. Whether that is the stock material's blend method, its alpha handling or something the shading run writes over
+is **unmeasured** — it wants its own before/after probe rather than a guess here. Everything else on the mini shades
+correctly, so this is a defect of one slot and not of the dual route.
 
 ## The gate
 

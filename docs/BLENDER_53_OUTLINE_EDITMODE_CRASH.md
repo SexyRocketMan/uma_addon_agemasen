@@ -7,7 +7,12 @@ a UV editor is open: `EXCEPTION_ACCESS_VIOLATION` reading `0x7A0`. It is reprodu
 
 Two fixes exist. The one that works today is one node in the group (`Realize Instances` before the group output,
 verified on the user's file); the one that lets the group keep its instances is a guard in Blender itself, which is
-not shipped. Neither is landed. See *What is open*.
+not shipped.
+
+**What ships today: neither.** `realize_outline_instances` was in `wire_outline_shell` for one build and is off again
+(`Umashader.REALIZE_OUTLINE_INSTANCES = False`): realizing makes the shell real geometry on every redraw, so every user
+pays frame rate to prevent a crash that needs 5.3 *and* a UV editor open. A file that needs the guard is repaired with
+`Tools/fix_outline_realize_instances.py` in the viewer repository. See *What is open*.
 
 ## The crash
 

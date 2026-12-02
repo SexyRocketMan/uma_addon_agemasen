@@ -1919,9 +1919,10 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     # to edit. Setting it here is what makes the panel show the offset the run uses.
     if geom_mod.node_group is not None and " [" in geom_mod.node_group.name:
         set_group_default(geom_mod.node_group, "Depth Offset", OUTLINE_DEPTH_OFFSET)
-    realized = realize_outline_instances(geom_mod)
-    if realized:
-        reports.append(realized)
+    if REALIZE_OUTLINE_INSTANCES:
+        realized = realize_outline_instances(geom_mod)
+        if realized:
+            reports.append(realized)
     if contain:
         contain_report = contain_outline(operator, geom_mod, obj, blend_file, manifest, outline_masters)
         if contain_report:
@@ -1929,6 +1930,14 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
     if steps:
         steps.mark("the outline shell")
     return "; ".join(reports) if reports else "shell: %r on %s" % (modifier_name, obj.name)
+
+
+#: Whether the shell's instances are realized before the group output. **Off**: realizing turns the shell into real
+#: geometry on every frame of every viewport redraw, and it costs more than the Edit Mode crash it prevents, which only
+#: fires on Blender 5.3 with a UV editor open. `realize_outline_instances` and
+#: `docs/BLENDER_53_OUTLINE_EDITMODE_CRASH.md` carry what it buys and what it costs; a file that needs the guard can be
+#: repaired with `Tools/fix_outline_realize_instances.py` in the viewer repository.
+REALIZE_OUTLINE_INSTANCES = False
 
 
 def realize_outline_instances(modifier):

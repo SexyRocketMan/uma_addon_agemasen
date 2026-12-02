@@ -1,0 +1,121 @@
+# Where the time goes
+
+Every number here came from a run, not from reading Blender's API. The instrument lives in the **viewer repository**
+(`Tools/bench_controller.py`, next to the rest of the tooling) and prints the operator's own phase timings plus an
+independent count of `bpy.ops.object.mode_set` calls taken by a proxy underneath the add-on's own.
+
+    blender --background --factory-startup --python Tools/bench_controller.py -- <chibi.pmx> \
+        [--big <pmx>] [--second <pmx>] [--runs N] [--batch off] [--label TEXT] [--json OUT]
+
+This page exists because six comments in this add-on cite `docs/PERFORMANCE.md` and it did not; each citation is served
+by a section below, and the numbers a citation quotes are marked as **recorded** (the run that landed that change) or
+**measured** (this page's run: Blender 5.2.0 LTS, `1062_Matikanetannhauser` a chibi export, one machine, 2026-12-02).
+
+## 3.1 A rig run, in phases
+
+`bpy.ops.uma.rigify_chains` on one chibi, one press, **measured**:
+
+| phase (the operator's own `Progress` steps) | seconds |
+|---|---|
+| find the model, rules, families and chains | 0.40 |
+| **generate the rig (MMR + rigify)** | **7.61** |
+| wire the model to the chains | 0.08 |
+| collections, UI rows and the style | 0.23 |
+| **wall clock, around the operator** | **8.40** |
+
+The run's own line says it exactly: `timings: the MMR call itself 7.6s, of which this operator's metarig work 0.0s`.
+Everything expensive is inside one call — MMR's `uma.mmr_rig`, which appends the metarig template and lets rigify
+generate. That is why the step bar is nearly useless on this operator: it is one step.
+
+## 3.2 A mode switch costs what the file costs
+
+The same run, **measured**: **558** `mode_set` calls, **6.89 s** inside them — 82% of the 8.40 s. Modes: EDIT 219,
+OBJECT 214, POSE 125. So the wait is not arithmetic; it is mode switching, and what a switch costs depends on what the
+file holds, because each one flushes the dependency graph:
+
+| file state | cost of one switch | source |
+|---|---|---|
+| no rig in the file | 7.9 ms | **recorded** (`operators/RigifyCopyBatch.py`) |
+| a finished rig in the file | 50-58 ms | **recorded**, same |
+| one chibi, no rig (above) | ~12 ms | **measured** |
+
+That single fact explains the report "it takes a very long time" better than any other number here: a **second
+character generated in the same session** — so the file already contains the first rig — **measured 21.31 s**, with 554
+switches inside it costing **19.15 s**, i.e. **34.5 ms** each against 12.2 ms for the same switch on the first
+character.
+
+What does *not* matter much, **measured**:
+
+* **another model merely present in the file**: a full-size uma beside the chibi took the run from 8.26 s to **9.16 s**
+  (+9%), with the same 558 switches at 12.2 → 13.8 ms each. It is the second *generated* character that hurts, not the
+  second imported one;
+* **a second press on the same model**: it never gets that far. The operator refuses in **0.08 s** with zero switches —
+  `[FAIL] this model can still be rigged - … is already rigged: 93 of its chain bones are released and follow
+  RIG-…` and then *"A Full run here would produce a worse rig"*. The path the code comments about (un-hiding the MMD
+  armature for a second full run) is only reached by a run on a **different** model in the same session, which is the
+  21.31 s row above.
+
+## 3.3 The batcher: what it saves, and what it does not cover
+
+`operators/RigifyCopyBatch.py` replaces rigify's per-bone copying live — `_legacy_copy_bone` switches to object mode and
+back for **every** copied bone, because a bone made inside an edit session has no pose data to copy properties onto.
+The batcher keeps the edit session open and copies the properties once per session instead.
+
+| scenario | mode switches | seconds in them | wall | source |
+|---|---|---|---|---|
+| first character, batcher off | 966 | 12.57 | **14.04 s** | **measured** (`--batch off`) |
+| first character, batcher on | 558 | 6.82 | **8.26 s** | **measured** |
+| **second character, batcher off** | 962 | 42.77 | **45.09 s** | **measured** |
+| **second character, batcher on** | 554 | 19.15 | **21.31 s** | **measured** |
+| recorded run (earlier machine/model) | — | — | 21.00 -> 14.21 s first, 63.89 -> 36.34 s second | **recorded** |
+
+**1.67x on a first character and 2.12x on a second** — same or better than the 1.48x/1.76x the recorded run claims, at
+lower absolutes. The delta is exactly the legacy switches: 966 − 558 = **408** calls, and
+`utils/bones.py:244` + `:246 in _legacy_copy_bone` measure **408 calls / 5.96 s** with the batcher off. (The batcher's
+own line says "402 mode switch(es) avoided": it charges two per flush, and the three flushes cost none.)
+
+**It is installed.** Asked directly (`Batcher().install()` in a fresh session), today's Blender answers `True` with
+`reason 'installed'`, having rewritten `rigify.utils`, `rigify.rigs.experimental.super_chain` and
+`rigify.rigs.faces.super_face`. No refusal branch is taken: rigify here is the **0.6.10** bundled with Blender 5.2,
+`_legacy_copy_bone` still exists with its two `mode_set` calls, `rigify.utils.copy_bone` is still bound to it, and
+`bpy.ops` is still writable. (`copy_bone_simple` has been removed from rigify — the batcher never looks for it.)
+So "the fix died" is false: it is running.
+
+**What the 558 residual switches are**, by caller (**measured**, the same run):
+
+| caller | calls | seconds |
+|---|---|---|
+| rigify `faces/super_face.py:654` `make_constraints` | 172 | 2.20 |
+| `operators/Controller.py:1167` `execute` | 31 | 1.75 |
+| `operators/Controller.py:1373` `execute` | 31 | 0.99 |
+| `operators/Controller.py:1126` `execute` | 31 | 0.37 |
+| `operators/Controller.py:1267` `execute` | 31 | 0.20 |
+| `operators/Controller.py:1129` `execute` | 31 | 0.19 |
+| `operators/Controller.py:336` `align_bones` | 39 | 0.15 |
+| everything else (rigify generate/ui, skirt master, …) | ~190 | ~1.0 |
+
+So the same disease survives in two places the batcher does not patch: **rigify's own `super_face.make_constraints`**
+(one `mode_set('OBJECT')` per constraint) and **MMR's `Controller.py`**, whose `execute` bodies switch mode around each
+of the 31 matched bones. Those two are ~5.7 s of an 8.3 s run — and the `super_face` 172 calls cost 2.20 s whether the
+batcher is on or off, so it is not the batcher's business. Extending it to cover them is a change of its own: another
+deferred-property pass over code we did not write, gated the way the first one was — identical rig by fingerprint.
+
+**These walls are upper bounds.** The machine was not idle during the run (~32% CPU with no Blender running, from other
+processes), so absolute seconds read high; the comparisons are back-to-back, and the add-on's own `timings:` lines agree
+with the Python measurement to 0.15 s, so the ratios are what to trust.
+
+## 3.4 The other costs that have been measured
+
+* **The face-normals step is 94-96% of a `Shading` run** — 4.2 s of 4.4 s on the reference model (**recorded**,
+  `operators/FaceNormals.py`, `operators/Progress.py`, `step_timing_check.py`). A shading run's own timings line prints
+  each sub-step, so the split is readable per run rather than trusted from here.
+* **Binding textures and hooking the drivers** are the two that cost anything in a shading run; the other steps are
+  noise (**recorded**, `operators/Umashader.py`).
+
+## 3.5 What this page does not say
+
+* Nothing here is a benchmark of the **MMR call's internals** — it is one call, and only rigify's and MMR's own mode
+  switches show up under it.
+* The recorded numbers (7.9 ms, 50-58 ms, 21.00 -> 14.21 s, 63.89 -> 36.34 s, 4.2 s of 4.4 s) come from the runs that
+  landed those changes, on an earlier reference model. They are quoted from the code that cites them, not re-measured.
+* No GPU, viewport or playback figure is here. Frames per second is a different question with a different instrument.

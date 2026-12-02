@@ -3,7 +3,8 @@
   "id": "example-1.0",
   "name": "Example (diffuse only)",
   "supports": [
-    "big"
+    "big",
+    "mini"
   ],
   "blend": "ExampleShader.blend",
   "key_prefix": "example_",
