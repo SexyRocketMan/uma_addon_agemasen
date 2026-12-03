@@ -5,7 +5,9 @@
 > `Tools/probe_ribbon_report.py` in the viewer repository), `Shading` no longer drops the `MiniUma Face Selector`, and a
 > mini's cheek, brows and mouth now shade as decal copies with their maps and alpha - which needed `Uma Decal` in
 > `ExampleShader.blend` to be a material rather than an empty filler, so **both `.blend` libraries are in this archive
-> for the first time**. `verify_shader_supports.py` is 27 checks, 0 failures.
+> for the first time**. `verify_shader_supports.py` is 27 checks, 0 failures. The example shader is **flat and unlit on
+> purpose** - `Diffuse` into the group output, no lighting model - and `Tools/build_example_shader.py` in the viewer
+> repository now emits that graph instead of reverting it to a Principled BSDF on every run.
 
 The build that gives a shaded character her own settings instead of a copy on the scene's sun, and that closes the two
 defects a tester found in the chibi path: a body outline that drew **white**, and `Fix mini` refusing a chibi after a
@@ -14,8 +16,8 @@ instead of twice.
 
 | | |
 |---|---|
-| file | `uma_addon-2.42.0.zip` (7,259,749 B) |
-| sha256 | `4187325EF24D12D696E6909E27F116689FB1D72B6F08EE9D86FB088FF1AB6C97` |
+| file | `uma_addon-2.42.0.zip` (7,267,090 B) |
+| sha256 | `D546A5A9330D1C0820886B2994132F811481D59E35C16DAB004BD6829373460B` |
 | Blender | 5.2 floor, unchanged |
 | reports as | 2.42.0 in **both** manifests — the root `blender_manifest.toml` and the inner one that had drifted to 2.6.1 |
 | pairs with | `AgemaViewer-3.7-win64.zip` |
