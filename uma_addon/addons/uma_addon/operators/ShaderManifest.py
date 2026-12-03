@@ -41,6 +41,33 @@ DIRECTORY = os.path.join(os.path.dirname(__file__), "shaders")
 #: 20, and two libraries in one scene. The file lives in `UmaViewer-DevTools/fixtures/`.
 DEFAULT_ID = "umashader-0.2.6"
 
+#: The file that is a **base**, not a shader: the shared half the others inherit through `extends`. It is named here
+#: because it is the one entry in the folder that has to be skipped, and skipping it by `looks_like_a_manifest` would
+#: stop working the day a base grew the fields that test asks for.
+BASE_ID = "uma-shader.interface"
+
+
+def shader_ids(directory=None):
+    """Every shader the folder holds, by id, in name order.
+
+    A shader is a directory holding `manifest.toml`, or - until the folder is fully migrated - a flat `<id>.json`. The
+    base is skipped by name, so enumeration does not depend on which fields a manifest states.
+    """
+    folder = directory or DIRECTORY
+    found = []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return found
+    for name in names:
+        if name.endswith(".json"):
+            if name != BASE_ID + ".json":
+                found.append(name[:-len(".json")])
+        elif os.path.isfile(os.path.join(folder, name, "manifest.toml")):
+            found.append(name)
+    return found
+
+
 #: The ID property that records which shader a datablock belongs to: the library collection the append step created,
 #: and the sun empty whose settings were made for one shader. One name, one meaning - "this came from / belongs to
 #: <manifest id>" - and it is what makes two shaders in one scene tell each other apart, since both files name their
