@@ -78,225 +78,35 @@ replace = ["diff", "emi"]
 colorspace = "Non-Color"
 set_inputs = [{ group = "Uma Shader", input = "Emmission Toggle", value = 1 }]
 
+# --- the property names the interface cannot supply ---------------------------------------------------
+#
+# Every other control comes from the group's own interface: socket names, types, defaults, ranges, its panels (which
+# are the sections) and its descriptions (which are the tooltips). What is left here is the one thing an interface
+# cannot say - which ID property a control's value lives under. The key is the socket name snaked, and these five
+# sockets are named for someone reading the node editor rather than for a property Blender has already saved in
+# somebody's file: `uma_shader_eye_cry` on a socket called `Crying`. Renaming one would drop a value a user set, so
+# the name is stated and the label stays the library's.
+[[settings."Eye highlights"]]
+input = "Crying"
+key = "uma_shader_eye_cry"
+
+[[settings."Eye highlights"]]
+input = "Tremble rate"
+key = "uma_shader_eye_tremble_rate"
+
+[[settings."Eye highlights"]]
+input = "Tremble amount"
+key = "uma_shader_eye_tremble_amount"
+
+[[settings."Eye highlights"]]
+input = "Highlight colour"
+key = "uma_shader_eye_color_hi0"
+
+[[settings."Eye highlights"]]
+input = "Second highlight colour"
+key = "uma_shader_eye_color_hi1"
+
+# The same for the world-light switch, whose socket is named for what it toggles.
 [[settings."World Light"]]
-key = "uma_shader_world_light"
 input = "Toggle World Light Influence"
-section = "World Light"
-kind = "number"
-default = 0.0
-max = 1.0
-soft_min = 0.0
-soft_max = 1.0
-description = "Off: the shader's own light direction (the sun empty) decides which side is lit. On: the scene's real lighting does, sampled through a Diffuse BSDF and Shader to RGB - the release note's option for the shader to react to world lighting. 0 is off, 1 is on"
-
-[[settings."Light Threshold"]]
-key = "uma_shader_light_threshold"
-input = "Light Threshold"
-section = "Light Threshold"
-kind = "number"
-default = 0.2
-max = 4.0
-soft_min = 0.0
-soft_max = 1.0
-description = "How dark a shaded area has to be before it counts as shadow. Lower catches more of the model; higher keeps more of the flat colour"
-
-[[settings."Global Color"]]
-key = "uma_shader_global_color"
-input = "Global Color"
-section = "Global Color"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint multiplied over the whole character, over both the lit and the shaded side - the release note's global colour tint"
-
-[[settings."Diffuse"]]
-key = "uma_shader_diffuse_intensity"
-input = "Diffuse Intensity"
-section = "Diffuse"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the lit (diffuse) side of the character"
-
-[[settings."Diffuse"]]
-key = "uma_shader_diffuse_saturation"
-input = "Diffuse Saturation"
-section = "Diffuse"
-kind = "number"
-default = 1.0
-max = 4.0
-soft_min = 0.0
-soft_max = 2.0
-description = "Colour saturation of the lit side. 0 is greyscale, 1 is the texture's own colours"
-
-[[settings."Diffuse"]]
-key = "uma_shader_diffuse_color"
-input = "Diffuse Color"
-section = "Diffuse"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint of the lit side, multiplied over the texture"
-
-[[settings."Shaded"]]
-key = "uma_shader_shaded_intensity"
-input = "Shaded Intensity"
-section = "Shaded"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the shadowed side"
-
-[[settings."Shaded"]]
-key = "uma_shader_shaded_saturation"
-input = "Shaded Saturation"
-section = "Shaded"
-kind = "number"
-default = 1.0
-max = 4.0
-soft_min = 0.0
-soft_max = 2.0
-description = "Colour saturation of the shadowed side"
-
-[[settings."Shaded"]]
-key = "uma_shader_shaded_color"
-input = "Shaded Color"
-section = "Shaded"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint of the shadowed side, multiplied over the texture"
-
-[[settings."Metallic"]]
-key = "uma_shader_metallic_intensity"
-input = "Metallic Intensity"
-section = "Metallic"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the metallic response"
-
-[[settings."Metallic"]]
-key = "uma_shader_metallic_color"
-input = "Metallic Color"
-section = "Metallic"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint of the metallic response"
-
-[[settings."Highlight"]]
-key = "uma_shader_highlight_intensity"
-input = "Highlight Intensity"
-section = "Highlight"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the specular highlight"
-
-[[settings."Highlight"]]
-key = "uma_shader_highlight_color"
-input = "Highlight Color"
-section = "Highlight"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint of the specular highlight"
-
-[[settings."Ambient Rimlight"]]
-key = "uma_shader_ambient_rimlight_size"
-input = "Ambient Rimlight Size"
-section = "Ambient Rimlight"
-kind = "number"
-default = 0.1
-max = 4.0
-soft_min = 0.0
-soft_max = 1.0
-description = "Width of the ambient rim, the light that wraps the whole silhouette"
-
-[[settings."Ambient Rimlight"]]
-key = "uma_shader_ambient_rimlight_intensity"
-input = "Ambient Rimlight Intensity"
-section = "Ambient Rimlight"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the ambient rim"
-
-[[settings."Ambient Rimlight"]]
-key = "uma_shader_ambient_rimlight_color"
-input = "Ambient Rimlight Color"
-section = "Ambient Rimlight"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint of the ambient rim"
-
-[[settings."Rimlight"]]
-key = "uma_shader_rimlight_size"
-input = "Rimlight Size"
-section = "Rimlight"
-kind = "number"
-default = 0.1
-max = 4.0
-soft_min = 0.0
-soft_max = 1.0
-description = "Width of the directional rim, the edge light on the lit side"
-
-[[settings."Rimlight"]]
-key = "uma_shader_rimlight_intensity"
-input = "Rimlight Intensity"
-section = "Rimlight"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the directional rim"
-
-[[settings."Rimlight"]]
-key = "uma_shader_rimlight_color"
-input = "Rimlight Color"
-section = "Rimlight"
-kind = "colour"
-default = [1.0, 1.0, 1.0, 1.0]
-description = "Tint of the directional rim"
-
-[[settings."Emission"]]
-key = "uma_shader_emission_intensity"
-input = "Emission Intensity"
-section = "Emission"
-kind = "number"
-default = 1.0
-max = 8.0
-soft_min = 0.0
-soft_max = 3.0
-description = "Strength of the glow on the parts that have an emission texture (the eyes, mostly)"
-
-[[settings."Eye highlights"]]
-description = "0 rests the eyes dry, 1 is the wet-eye look: the highlights grow and start to wander. This is the library's own `CrySwitch` - the highlight graph reads it by link, so this is the only thing that decides whether the highlights move"
-stem = "eye_cry"
-
-[[settings."Eye highlights"]]
-description = "How fast the highlight angles wander (the library's NoiseGenerator TimeScale). 2 is the shipped value; 0 freezes the wander and leaves only the size change"
-stem = "eye_tremble_rate"
-
-[[settings."Eye highlights"]]
-description = "How far the highlights wander from where they rest (NoiseGenerator Gain). 0 holds them still, 0.15 is the shipped value, and larger values start to slide the highlights off the eye"
-stem = "eye_tremble_amount"
-
-[[settings."Eye highlights"]]
-description = "Tint multiplied into the first highlight layer (the library's `Color` node). White leaves the map alone; a dimmer colour makes that highlight fainter without touching the threshold that gates it"
-stem = "eye_color_hi0"
-
-[[settings."Eye highlights"]]
-description = "Tint multiplied into the second highlight layer (`Color.001`), the same way as the first"
-stem = "eye_color_hi1"
-
-[[settings."Decals"]]
-description = "How strongly every decal is painted - the blush, the eye manga, the tears. It multiplies the map's own alpha, so 1 is the map as drawn and 0 hides them all. One value for all of them"
-stem = "decal_opacity"
+key = "uma_shader_world_light"

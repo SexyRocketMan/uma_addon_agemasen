@@ -107,6 +107,17 @@ LIBRARY_COLLECTION_HINT = ""
 INHERIT = -1.0
 
 
+def stated_rows(manifest):
+    """The manifest's own rows, leaving out the ones that cannot be a control.
+
+    An override row may carry nothing but the socket it addresses and the property name it keeps, taking its kind and
+    default from the interface - which is only there when there is something to derive from. With no library in the
+    scene there is not, and a row the panel would raise on is left out instead of drawn.
+    """
+    return tuple(row for row in (manifest or {}).get("settings") or ()
+                 if isinstance(row, dict) and row.get("kind") and "default" in row)
+
+
 def table_for(manifest, roles=None):
     """Everything the rest of this file reads out of one manifest, in one place.
 
@@ -132,21 +143,21 @@ def table_for(manifest, roles=None):
       (measured: 288 drivers where 252 were expected, and the global seeded from the master material's own
       defaults).
     * `mode`, `problems` and `report`: `"derived"` when the rows were built from the interfaces in `roles`, `"stated"`
-      when the manifest's own `settings` are the table. `problems` is why a derivation could not be believed, and a
-      table nobody can believe is replaced by the stated rows rather than drawn around: a panel derived from no socket
-      is a page of sliders no node reads.
+      when the manifest's own `settings` are the table. `problems` is what the derivation says about a table it could
+      not build: those rows are still dropped, and the panel draws the sentences rather than a page of sliders that
+      drive nothing.
     """
     manifest = manifest or {}
     problems, report = [], {}
     if roles is None:
-        settings, mode = tuple(manifest.get("settings") or ()), "stated"
+        settings, mode = stated_rows(manifest), "stated"
     else:
         derived, report = ShaderManifest.derive_table(manifest, roles)
         problems = ShaderManifest.derivation_problems(manifest, roles, derived, report)
-        if problems and manifest.get("settings"):
-            settings, mode = tuple(manifest.get("settings") or ()), "stated"
-        else:
-            settings, mode = tuple(derived), "derived"
+        # The rows that did derive are kept even when the derivation has something to report: they are what works, and
+        # what is missing is named in `problems`. There is no longer a whole table in the file to fall back to - the
+        # manifest states overrides - so swapping to it would trade a panel with a red line for a blank one.
+        settings, mode = tuple(derived), "derived"
     materials = manifest.get("materials") or {}
     return {
         "id": manifest.get("id") or "",
@@ -1046,10 +1057,11 @@ def master_sockets(context, shader_id, manifest=None):
     from . import Umashader      # local: Umashader imports this module back for the table
     offered = {}
     for role, material in Umashader.library_masters(collection, manifest).items():
-        names = set()
-        for node in shader_nodes(material):
-            names.update(socket.name for socket in node.inputs)
-        offered[role] = names
+        # By the role, not by the copy's tag: a master carries no `uma_shader_source`, so `shader_nodes` answers it with
+        # the default group's hints and reports the eye and decal roles as offering nothing at all - which switches off
+        # the missing-socket report for exactly the controls those roles own.
+        node = shader_group_of(material, manifest, role=role)
+        offered[role] = set() if node is None else {socket.name for socket in node.inputs}
     return offered
 
 

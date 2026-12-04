@@ -366,10 +366,16 @@ def validate(manifest):
         if key in seen:
             problems.append("the settings key %r appears twice" % key)
         seen.add(key)
-        if row.get("kind") not in ("number", "colour"):
-            problems.append("the settings row %r has the kind %r, not 'number' or 'colour'" % (key, row.get("kind")))
-        if "default" not in row:
-            problems.append("the settings row %r has no 'default'" % key)
+        # A row that names a socket is a *restatement*: the group's interface carries that socket's kind, default,
+        # range and tooltip, and the derivation fills them in, so a row that only renames the property - or corrects
+        # one field - is complete without them. A row that drives a node *inside* a material is not: no interface
+        # describes that node, so nothing else can supply what it leaves out.
+        if target is not None:
+            if row.get("kind") not in ("number", "colour"):
+                problems.append("the settings row %r has the kind %r, not 'number' or 'colour'"
+                                % (key, row.get("kind")))
+            if "default" not in row:
+                problems.append("the settings row %r has no 'default'" % key)
         if target is not None:
             if not isinstance(target, dict):
                 problems.append("the settings row %r has a 'target' that is not an object" % key)
@@ -576,7 +582,12 @@ def derive_settings(roles, stated=(), prefix="", ignored=(), default_section="")
             by_key[key] = (role, name)
             report["forced"] += 1
             continue
-        rows.append(row)
+        # A row that named no socket. A *whole* row - one carrying its own kind and default - is kept and reported:
+        # the file is a decision, and one day a socket may appear for it. A restatement that named nothing has no
+        # control to be: drawn, it is a slider on a property no node reads, which is the failure this module reports
+        # rather than hides.
+        if row.get("kind") and "default" in row:
+            rows.append(row)
         report["overrides_unmatched"].append(row.get("key") or name or "?")
 
     for name in sorted(ignored):
@@ -656,6 +667,11 @@ def derivation_problems(manifest, roles, rows, report):
     return problems
 
 
+#: What Blender reports for a float socket whose range was never set. It is not a range: a property given it draws a
+#: slider spanning the whole float type, which is a control a user cannot hit a value on.
+FLOAT_FLOOR = -3.4028234663852886e+38
+
+
 def _derived_row(name, socket, key, default_section):
     """One control built from what a group's interface says about `name`."""
     row = {"key": key, "input": name, "kind": SOCKET_KINDS.get(socket.get("type"), "number"),
@@ -666,10 +682,12 @@ def _derived_row(name, socket, key, default_section):
                                                              else False)
     if socket.get("description"):
         row["description"] = socket["description"]
-    if isinstance(socket.get("min"), (int, float)):
-        row["min"] = socket["min"]
-    if isinstance(socket.get("max"), (int, float)):
-        row["max"] = socket["max"]
+    for field in ("min", "max"):
+        value = socket.get(field)
+        # `abs` because the ceiling is the mirror of the floor: an interface that set neither reports the full float
+        # type range, and `ensure_properties` writes it straight into the property's slider.
+        if isinstance(value, (int, float)) and abs(value) < abs(FLOAT_FLOOR) * 0.99:
+            row[field] = value
     return row
 
 
