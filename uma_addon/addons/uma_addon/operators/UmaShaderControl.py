@@ -251,11 +251,12 @@ def use_table(context=None, manifest=None, materials=None):
     else:
         MANIFEST = manifest
         MANIFEST_PROBLEMS = ShaderManifest.load((manifest or {}).get("id"))[1]
-    # `None` is "nothing offered itself to derive from" - the import-time call, or a scene the library has not reached
-    # yet - which is the manifest's own table and not a fault. An empty list is a derivation that ran and found no
-    # group, and `table_for` reports that one.
+    # `None` is "nothing offered itself to derive from" - the import-time call, a scene the library has not reached
+    # yet, or a character whose copies were made for another shader - which is the manifest's own table and not a
+    # fault. An empty list is a derivation that ran and found no group, and `table_for` reports that one.
     if materials:
-        roles = roles_for(materials, MANIFEST)
+        mine = [material for material in materials if ShaderManifest.belongs_to(material, MANIFEST)]
+        roles = roles_for(mine, MANIFEST) if mine else None
     elif context is not None:
         roles = master_roles(context, MANIFEST)
     else:
@@ -566,8 +567,14 @@ def roles_for(materials, manifest=None):
     group: a copy is the master's node tree, so two copies of one role offer one interface. A role with no group node -
     the eye and the decal, whose controls live *inside* them - has nothing to derive from, and its rows stay the
     manifest's own.
+
+    **A copy of another shader is skipped.** Both shipped libraries carry a group called `Eye Controls`, so a group
+    *name* alone lets a copy of Spork answer for Looper: asked for Looper's table, a character wearing Spork resolved
+    the eye and decal roles from Spork's groups and reported Looper's own rows as missing from them. The tag is what
+    says whose copy it is, and it is written for exactly this reason.
     """
-    return _roles_from([(material_role(material) or "default", material) for material in materials or []], manifest)
+    mine = [material for material in materials or [] if ShaderManifest.belongs_to(material, manifest)]
+    return _roles_from([(material_role(material) or "default", material) for material in mine], manifest)
 
 
 def _roles_from(role_materials, manifest=None):

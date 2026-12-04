@@ -628,6 +628,19 @@ def per_part_sockets(manifest):
     return names
 
 
+def belongs_to(material, manifest=None):
+    """Whether a material copy was made from this shader: its tag names this shader's id, or it has no tag at all.
+
+    A copy from before `Shading` wrote the tag belongs to whatever asks, which is what keeps a file saved by an older
+    build working. Everything else is decided by the tag - a group *name* cannot decide it, because both shipped
+    libraries carry an `Eye Controls` and a `Decal Controls`, so a copy of one answers for the other.
+    """
+    if material is None:
+        return False
+    source = material.get(SOURCE_PROPERTY)
+    return not source or source == (manifest or {}).get("id")
+
+
 def derive_table(manifest, roles):
     """`(rows, report)` - a shader's panel for one character, from the groups her copies wear.
 

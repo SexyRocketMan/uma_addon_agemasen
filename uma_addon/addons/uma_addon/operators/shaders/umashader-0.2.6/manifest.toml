@@ -1,19 +1,15 @@
-# Shader manifest for Looper
+# Looper. The id is this directory and the library is the .blend beside it, so neither is written here.
 #
-# Converted from the flat JSON manifest by `Tools/manifest_to_toml.py`. The id is this
-# directory and the library is the .blend beside it, so neither is written here.
+# The panel itself comes from the library: a socket's name is the row's label, an interface panel is its section, its
+# description is the tooltip, and its default and range are the control's. What is left below is only the property name
+# a saved value lives under, for the sockets whose own name would rename it.
 
 extends = "uma-shader.interface"
 name = "Looper"
-# Stated rather than left to the default, which is also `big`: a shipped manifest should *say* what it can shade, and
-# `verify_shader_supports.py` reads that declaration rather than the fallback. A user's manifest may omit it.
 supports = ["big"]
 key_prefix = "uma_shader_"
-# The node group a shaded material wears. **Not optional**: the shading control resolves a group-input setting against
-# these names, and an empty list leaves every such row with no node to drive - the properties appear in the panel and
-# nothing follows them. `Umashader` falls back to this name when the list is absent, the control does not, so a manifest
-# that means this group has to say so. The list used to name `Uma Eyes` as a second hint, which is a *material* - no node
-# group of that name exists in this library or any other.
+# The group a shaded material wears. Not optional: a row that names a socket is driven through these names, and an empty
+# list leaves every such row driving nothing.
 group_hints = ["Uma Shader"]
 materials = { default = "Uma Shader", eye = "Uma Eyes" }
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
@@ -78,14 +74,7 @@ replace = ["diff", "emi"]
 colorspace = "Non-Color"
 set_inputs = [{ group = "Uma Shader", input = "Emmission Toggle", value = 1 }]
 
-# --- the property names the interface cannot supply ---------------------------------------------------
-#
-# Every other control comes from the group's own interface: socket names, types, defaults, ranges, its panels (which
-# are the sections) and its descriptions (which are the tooltips). What is left here is the one thing an interface
-# cannot say - which ID property a control's value lives under. The key is the socket name snaked, and these five
-# sockets are named for someone reading the node editor rather than for a property Blender has already saved in
-# somebody's file: `uma_shader_eye_cry` on a socket called `Crying`. Renaming one would drop a value a user set, so
-# the name is stated and the label stays the library's.
+# Keep the property names a saved value already lives under; everything else is the library's.
 [[settings."Eye highlights"]]
 input = "Crying"
 key = "uma_shader_eye_cry"
@@ -106,7 +95,6 @@ key = "uma_shader_eye_color_hi0"
 input = "Second highlight colour"
 key = "uma_shader_eye_color_hi1"
 
-# The same for the world-light switch, whose socket is named for what it toggles.
 [[settings."World Light"]]
 input = "Toggle World Light Influence"
 key = "uma_shader_world_light"
