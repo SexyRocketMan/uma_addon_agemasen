@@ -1,0 +1,68 @@
+# The half of a shader manifest that every shader states the same way.
+#
+# A shader names this file with `extends` and keeps only what it does differently; the loader merges the two. Nothing
+# here belongs to one shader: the roles, the texture recipes they share, and the outline.
+
+# role -> the library's master material. A shader's own `materials` extend this table, and `null` removes a role.
+materials = { brows = "Uma Brows", decal = "Uma Decal", outline = "Uma Outline Material" }
+# role -> the group that role's material wears, when it is not the shader's own group. The eye and the decal are graphs
+# of their own, so their controls sit on a group of their own.
+groups = { eye = "Eye Controls", decal = "Decal Controls" }
+# The collection `Shading` appends the library's materials into, and the light direction it brings with it.
+collection = "Icosphere of Materials Collection"
+sun = "Uma Sun [DO NOT DELETE]"
+# Images that ship with the add-on, so a texture recipe can bind one by name.
+shipped_textures = { blush = "shipped_textures/blush.png" }
+
+# The image nodes a role's material has, and what fills them. `source` takes the model's own map, `replace` looks one up
+# by filename keyword, and `optional` means the export may not carry that map. Add a block when a role's material gains
+# an image node.
+[[textures.brows]]
+node = "Diffuse Map"
+source = true
+colorspace = "sRGB"
+
+[[textures.eye]]
+node = "Iris Map"
+source = true
+colorspace = "sRGB"
+
+[[textures.eye]]
+node = "Highlight Map 0"
+replace = ["eye0", "eyehi00"]
+colorspace = "Non-Color"
+optional = true
+
+[[textures.eye]]
+node = "Highlight Map 1"
+replace = ["eye0", "eyehi01"]
+colorspace = "Non-Color"
+optional = true
+
+[[textures.eye]]
+node = "Highlight Map 2"
+replace = ["eye0", "eyehi02"]
+colorspace = "Non-Color"
+optional = true
+
+[[textures.decal]]
+node = "Decal Map"
+source = true
+colorspace = "sRGB"
+
+# The outline shell: the group that builds it, the modifier name it wears on a shaded mesh, and the material it draws
+# with. `blend` names the library the group is in, when that is not the shader's own.
+[outline]
+group = "Uma Outline v2"
+modifier = "Uma Outlines"
+material = "outline"
+blend = "Umashaders.blend"
+source_attribute = "UV3"
+width_attribute = "UMA_OutlineWidth"
+width = 0.25
+
+# The socket on the outline group that takes the material, by the name it shows and the identifier it keeps when the
+# socket is renamed.
+[outline.inputs.material]
+name = "Outline Material"
+identifier = "Input_18"

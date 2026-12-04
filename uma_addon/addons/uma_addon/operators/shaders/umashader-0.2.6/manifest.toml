@@ -1,19 +1,22 @@
-# Looper. The id is this directory and the library is the .blend beside it, so neither is written here.
+# Shader manifest for Looper's shader.
 #
-# Every control in the panel comes from the library: a socket's name is the row's label and the property it drives, an
-# interface panel is its section, its description is the tooltip, and its default and range are the control's. Nothing
-# is stated below about a setting - a shader's own controls are the group's interface and nothing else.
+# A shader is a directory: the id is its name and the library is the .blend beside it. The panel's rows come from that
+# library's interface, so nothing here lists a setting.
 
-extends = "uma-shader.interface"
-name = "Looper"
-supports = ["big"]
-key_prefix = "uma_shader_"
-# The group a shaded material wears. Not optional: a setting's property is driven through these names, and an empty
-# list leaves every row driving nothing.
+extends = "uma-shader.interface"                       # the values every shader shares; this file states only its own
+name = "Looper"                                        # what the shader chooser and the panel call it
+supports = ["big"]                                     # which models it shades: "big", "mini", or both
+key_prefix = "uma_shader_"                             # how every ID property this shader writes begins
+# The node groups a shaded material wears. Add a name here when your library's group is called something else; with it
+# wrong or missing, every setting is written but nothing is driven.
 group_hints = ["Uma Shader"]
+# role -> the library's master material. Add a role here when a part needs a material of its own.
 materials = { default = "Uma Shader", eye = "Uma Eyes" }
+# Where sources sit in a MMD-style export, for a model whose maps are not in the usual nodes.
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
 
+# A part is whatever material name contains one of `match`. `material` names a role above; leave it out for the body's.
+# Add a part when your model names something differently ("hair2", "skirt") and it is being taken for the body.
 [[parts]]
 id = "bdy"
 match = ["bdy", "body"]
@@ -40,12 +43,16 @@ id = "eye"
 match = ["eye"]
 material = "eye"
 
+# A group input the shader sets for one part before the panel is ever touched - here, that this material is the face.
 [[part_inputs]]
 part = "face"
 group = "Uma Shader"
 input = "Toggle If Face [0=Off,1=On]"
 value = 1
 
+# The image nodes a texture recipe fills in: `source` takes the model's own map, `replace` looks one up by filename
+# keyword, `keywords` is what that map's name must contain, and `set_inputs` switches a group socket on. Add a block
+# when your library has an image node this manifest does not feed.
 [[textures.default]]
 node = "Diffuse Map"
 source = true

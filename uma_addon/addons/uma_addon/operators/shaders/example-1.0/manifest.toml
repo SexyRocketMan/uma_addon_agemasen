@@ -1,18 +1,21 @@
-# Shader manifest for Example (diffuse only)
+# Shader manifest for Example (diffuse only).
 #
-# Converted from the flat JSON manifest by `Tools/manifest_to_toml.py`. The id is this
-# directory and the library is the .blend beside it, so neither is written here.
+# A shader is a directory: the id is its name and the library is the .blend beside it. This one is the smallest shader
+# there can be - one map, no controls - and it is the pattern to copy for a mini.
 
-extends = "uma-shader.interface"
-name = "Example (diffuse only)"
-supports = ["big", "mini"]
-key_prefix = "example_"
-group_hints = ["Example Shader"]
+extends = "uma-shader.interface"                       # the values every shader shares; this file states only its own
+name = "Example (diffuse only)"                        # what the shader chooser and the panel call it
+supports = ["big", "mini"]                             # it reads the one map both classes carry, so it shades either
+key_prefix = "example_"                                # how every ID property this shader writes begins
+group_hints = ["Example Shader"]                       # the node group a shaded material wears
 materials = { default = "Example Shader", eye = "Example Shader" }
+# Where sources sit in a MMD-style export, for a model whose maps are not in the usual nodes.
 source_image_nodes = ["mmd_base_tex", "Image Texture"]
-# `"settings": null` in the JSON: none of the shared rows apply to this shader.
+# This shader has no panel: the group's interface offers nothing to drive, and the shared rows do not apply to it.
+# Say `false` to decline them rather than deleting the line - an absent key means "inherit".
 settings = false
 
+# A part is whatever material name contains one of `match`. `material` names a role above; leave it out for the body's.
 [[parts]]
 id = "bdy"
 match = ["bdy", "body"]
@@ -34,6 +37,8 @@ id = "eye"
 match = ["eye"]
 material = "eye"
 
+# The image nodes a texture recipe fills in: `source` takes the model's own map, `replace` looks one up by filename
+# keyword - here the diffuse map twice, because both slots want the same one.
 [[textures.default]]
 node = "Diffuse Map"
 replace = ["diff", "diff"]

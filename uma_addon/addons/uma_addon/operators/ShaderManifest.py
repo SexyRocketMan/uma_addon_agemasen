@@ -49,6 +49,8 @@ MANIFEST_NAME = "manifest.toml"
 #: What a manifest was called before it had a directory of its own, and what a folder still part-way through the move
 #: holds. Kept readable for one release so a shader already in somebody's folder does not stop loading.
 LEGACY_SUFFIX = ".json"
+#: What a flat manifest is written in now: the shared half is a file, not a directory.
+TOML_SUFFIX = ".toml"
 
 #: The file that is a **base**, not a shader: the shared half the others inherit through `extends`. It is named here
 #: because it is the one entry in the folder that has to be skipped, and skipping it by `looks_like_a_manifest` would
@@ -110,15 +112,19 @@ _LOADED = {}
 
 
 def path_for(manifest_id):
-    """The file a manifest id names: `<id>/manifest.toml` in a directory, else the legacy flat `<id>.json`.
+    """The file a manifest id names: `<id>/manifest.toml` in a directory, else `<id>.toml`, else the legacy `<id>.json`.
 
-    A shader that has been given its own directory is found there; one that has not is still found where it was, so a
-    folder part-way through the move works. When neither exists the legacy path is returned, because that is the one a
-    reader of the message can act on: it names the id and the folder it is missing from.
+    A shader with its own directory is found there, and the shared half - `uma-shader.interface`, which is a file rather
+    than a directory because it is not a shader - is found as a flat `.toml` beside them. A flat `.json` is still read
+    for one release, because that is what the shaders were before they moved into directories. When nothing exists the
+    legacy path is returned, because that is the one a reader of the message can act on.
     """
     in_directory = os.path.join(DIRECTORY, manifest_id, MANIFEST_NAME)
     if os.path.exists(in_directory):
         return in_directory
+    flat_toml = os.path.join(DIRECTORY, "%s%s" % (manifest_id, TOML_SUFFIX))
+    if os.path.exists(flat_toml):
+        return flat_toml
     return os.path.join(DIRECTORY, "%s%s" % (manifest_id, LEGACY_SUFFIX))
 
 
@@ -599,13 +605,11 @@ def derive_settings(roles, stated=(), prefix="", ignored=(), default_section="")
     return rows, report
 
 
-def describe_key_prefix(manifest):
-    """The prefix *older builds* put in front of a property name, or `""`.
+def key_prefix(manifest):
+    """The prefix this shader's property names are built with, as its file states it - `""` when it states none.
 
-    The derivation no longer applies it: a control's property is its socket's name, and the namespace it lives in is a
-    `PropertyGroup` of its own (`uma_values_looper.eye_cry`), so two shaders cannot collide however they name a socket.
-    What the prefix is still needed for is finding a value a build *before* the container wrote as a loose property -
-    `root["uma_shader_eye_cry"]` - which `ShaderValues.migrate` lifts into the group on the way past.
+    `expand` drops the field once it has completed the rows' keys, so the manifest a reader is handed no longer
+    carries it, and the deriver has to build a key for a socket no row mentions.
     """
     stated_manifest, _problems = stated((manifest or {}).get("id") or "")
     prefix = (stated_manifest if isinstance(stated_manifest, dict) else {}).get("key_prefix")
@@ -647,12 +651,12 @@ def belongs_to(material, manifest=None):
 def derive_table(manifest, roles):
     """`(rows, report)` - a shader's panel for one character, from the groups her copies wear.
 
-    The single entry point, because two of the arguments are the manifest's own and each is a trap when left out: the
-    sockets it sets per part (not knobs), and its name as the section for a socket that sits in no panel. No
-    `key_prefix`: a property is named by its socket, and the group it lives in is the namespace.
+    The single entry point, because three of the arguments are the manifest's own and each is a trap when left out:
+    the `key_prefix` the expansion dropped, the sockets it sets per part (not knobs), and its name as the section for
+    a socket that sits in no panel.
     """
     manifest = manifest or {}
-    return derive_settings(roles, stated=manifest.get("settings") or [], prefix="",
+    return derive_settings(roles, stated=manifest.get("settings") or [], prefix=key_prefix(manifest),
                            ignored=per_part_sockets(manifest),
                            default_section=manifest.get("name") or manifest.get("id") or "")
 
