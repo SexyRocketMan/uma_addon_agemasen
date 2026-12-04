@@ -462,6 +462,124 @@ def _sections(rows):
     return found
 
 
+#: The socket types a panel can drive, and the `kind` of control each becomes. A type that is not here is not a control:
+#: a vector is usually data flowing between nodes, and a shader socket cannot be reduced to a slider.
+SOCKET_KINDS = {"NodeSocketFloat": "number", "NodeSocketInt": "number", "NodeSocketBool": "toggle",
+                "NodeSocketColor": "colour"}
+
+
+def derive_settings(roles, stated=(), prefix="", ignored=(), default_section=""):
+    """`(rows, report)` - the settings a shader's own groups describe, as rows a panel already understands.
+
+    `roles` is `[(role, interface, fed)]`: `interface` maps a socket name to what the group's interface says about it
+    (`type`, `default`, `min`, `max`, `description`, `panel`), in the interface's own order, and `fed` is the set of
+    socket names the material wires something into.
+
+    **A socket the material feeds is data flowing in, not a knob.** That single test is what keeps map inputs out of the
+    panel without a list naming any of them, which is why it is the rule rather than a name filter: every map input in
+    every shipped library is connected, so nothing has to be maintained as libraries change.
+
+    Three further rules, each from measuring the shipped shaders:
+
+    * a control is one **key**, not one socket. The same socket in two roles' groups would otherwise appear twice in the
+      panel, so the first role wins and the collision is reported - two rows with one name is a panel a user cannot read;
+    * `stated` rows win field by field, and one may **force** a socket the material feeds, or name a socket that is not
+      on any interface at all;
+    * `ignored` holds a socket back, and reports both what it matched and what it did not: an ignore list that has
+      stopped matching is a control silently reappearing.
+
+    A stated row carrying a `target` drives a node *inside* the material rather than the group, which no interface can
+    describe; it is passed through untouched. `report` says how many rows came from each path so a caller can log it
+    rather than believe it.
+    """
+    report = {"controls": 0, "from_sockets": 0, "from_stated": 0, "passed_through": 0, "forced": 0,
+              "ignored_hit": [], "ignored_missing": [], "collisions": [], "overrides_unmatched": []}
+    ignored = set(ignored or ())
+    rows, by_key, interfaces = [], {}, {}
+    for role, interface, fed in roles:
+        for name, socket in (interface or {}).items():
+            interfaces.setdefault(name, (role, socket))
+            if name in ignored:
+                report["ignored_hit"].append("%s (%s)" % (name, role))
+                continue
+            if socket.get("type") not in SOCKET_KINDS:
+                continue
+            if name in (fed or ()):
+                continue                      # the material feeds it: this is a map, not a knob
+            key = "%s%s" % (prefix, snake(name))
+            if key in by_key:
+                report["collisions"].append("%s is on %s and %s" % (key, by_key[key][0], role))
+                continue
+            row = _derived_row(name, socket, key, default_section)
+            by_key[key] = (role, name)
+            rows.append(row)
+
+    for stated_row in stated or ():
+        if not isinstance(stated_row, dict):
+            continue
+        row = normalise_row(stated_row, prefix)
+        if row.get("target"):
+            rows.append(row)
+            report["passed_through"] += 1
+            continue
+        match = next((item for item in rows if _same_control(item, row)), None)
+        if match is not None:
+            match.update({field: value for field, value in row.items() if field not in ("key", "input")})
+            if row.get("key"):
+                match["key"] = row["key"]
+            report["from_stated"] += 1
+            continue
+        name = row.get("input") or ""
+        if name in interfaces:
+            # Named a socket that exists but was held back - fed, ignored or an unsupported type. The file overrules:
+            # a stated row is a decision, while the filter above is a default.
+            role, socket = interfaces[name]
+            key = row.get("key") or "%s%s" % (prefix, snake(name))
+            if key in by_key:
+                match = next((item for item in rows if item.get("key") == key), None)
+                if match is not None:
+                    match.update(row)
+                    report["from_stated"] += 1
+                    continue
+            rows.append(dict(_derived_row(name, socket, key, default_section), **row))
+            by_key[key] = (role, name)
+            report["forced"] += 1
+            continue
+        rows.append(row)
+        report["overrides_unmatched"].append(row.get("key") or name or "?")
+
+    for name in sorted(ignored):
+        if not any(name in (interface or {}) for _role, interface, _fed in roles):
+            report["ignored_missing"].append(name)
+    report["controls"] = len(rows)
+    report["from_sockets"] = len(rows) - report["from_stated"] - report["passed_through"] - report["forced"]
+    return rows, report
+
+
+def _derived_row(name, socket, key, default_section):
+    """One control built from what a group's interface says about `name`."""
+    row = {"key": key, "input": name, "kind": SOCKET_KINDS.get(socket.get("type"), "number"),
+           "name": name, "default": socket.get("default"),
+           "section": socket.get("panel") or default_section}
+    if row["default"] is None:
+        row["default"] = 0.0 if row["kind"] == "number" else ([1.0, 1.0, 1.0, 1.0] if row["kind"] == "colour"
+                                                             else False)
+    if socket.get("description"):
+        row["description"] = socket["description"]
+    if isinstance(socket.get("min"), (int, float)):
+        row["min"] = socket["min"]
+    if isinstance(socket.get("max"), (int, float)):
+        row["max"] = socket["max"]
+    return row
+
+
+def _same_control(row, other):
+    """True when a stated row is about the control a derived row already is: same key, or same socket name."""
+    if row.get("key") and other.get("key") and row["key"] == other["key"]:
+        return True
+    return bool(row.get("input")) and row.get("input") == other.get("input")
+
+
 def _identical_row(left, right):
     """True when two settings rows are the same row: the same `stem`, or else the same `key`."""
     if left.get("stem") and right.get("stem"):
