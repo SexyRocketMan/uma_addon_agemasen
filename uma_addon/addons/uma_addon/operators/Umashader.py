@@ -356,12 +356,17 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
 
 
 def shipped_texture(manifest, key):
-    """The path of a texture the add-on ships, from the manifest's `shipped_textures` block."""
+    """The path of a texture the add-on ships, from the manifest's `shipped_textures` block.
+
+    Resolved against the manifests' own folder, not the folder the manifest sits in: a texture the add-on ships belongs
+    to the add-on, while the manifest that names it may be one directory down (`<id>/manifest.toml`). Deriving the base
+    from `dirname(path_for(id))` worked only while every manifest was a file at the top, and would have returned
+    `shaders/<id>/shipped_textures/blush.png` - `None`, silently, since a missing shipped texture is not an error.
+    """
     relative = (manifest.get("shipped_textures") or {}).get(key)
     if not relative:
         return None
-    base = os.path.dirname(ShaderManifest.path_for(manifest["id"]))
-    path = os.path.join(base, relative)
+    path = os.path.join(ShaderManifest.DIRECTORY, relative)
     return path if os.path.exists(path) else None
 
 

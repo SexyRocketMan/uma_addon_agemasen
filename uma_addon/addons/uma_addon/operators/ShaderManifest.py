@@ -41,6 +41,15 @@ DIRECTORY = os.path.join(os.path.dirname(__file__), "shaders")
 #: 20, and two libraries in one scene. The file lives in `UmaViewer-DevTools/fixtures/`.
 DEFAULT_ID = "umashader-0.2.6"
 
+#: The file a shader's own directory holds. `manifest.toml` beside the `.blend` it describes is the layout a user
+#: copies: the id is the directory and the library is the one `.blend` in it, so neither has to be written down and then
+#: kept in step with a file name.
+MANIFEST_NAME = "manifest.toml"
+
+#: What a manifest was called before it had a directory of its own, and what a folder still part-way through the move
+#: holds. Kept readable for one release so a shader already in somebody's folder does not stop loading.
+LEGACY_SUFFIX = ".json"
+
 #: The file that is a **base**, not a shader: the shared half the others inherit through `extends`. It is named here
 #: because it is the one entry in the folder that has to be skipped, and skipping it by `looks_like_a_manifest` would
 #: stop working the day a base grew the fields that test asks for.
@@ -101,8 +110,16 @@ _LOADED = {}
 
 
 def path_for(manifest_id):
-    """The file a manifest id names."""
-    return os.path.join(DIRECTORY, "%s.json" % manifest_id)
+    """The file a manifest id names: `<id>/manifest.toml` in a directory, else the legacy flat `<id>.json`.
+
+    A shader that has been given its own directory is found there; one that has not is still found where it was, so a
+    folder part-way through the move works. When neither exists the legacy path is returned, because that is the one a
+    reader of the message can act on: it names the id and the folder it is missing from.
+    """
+    in_directory = os.path.join(DIRECTORY, manifest_id, MANIFEST_NAME)
+    if os.path.exists(in_directory):
+        return in_directory
+    return os.path.join(DIRECTORY, "%s%s" % (manifest_id, LEGACY_SUFFIX))
 
 
 def blend_path(name):
@@ -134,7 +151,18 @@ def supports(manifest):
 
 
 def _read(path):
+    """`(manifest, problems)` from a manifest file, decoded by suffix: `tomllib` for TOML, `json` otherwise.
+
+    TOML is read with the standard library rather than by shipping a parser: a manifest is a file people edit by hand,
+    and the format therefore has to be one Blender's own Python can read. `tomllib` arrived in 3.11 and Blender 4.2
+    ships 3.11, so this costs the add-on no dependency and no vendored code.
+    """
+    kind = "TOML" if path.endswith(".toml") else "JSON"
     try:
+        if kind == "TOML":
+            import tomllib
+            with open(path, "rb") as handle:
+                return tomllib.load(handle), []
         with open(path, encoding="utf-8") as handle:
             return json.load(handle), []
     except FileNotFoundError:
@@ -142,7 +170,72 @@ def _read(path):
     except OSError as error:
         return None, ["could not read %s (%s)" % (path, error)]
     except ValueError as error:
-        return None, ["%s is not valid JSON (%s)" % (path, error)]
+        # `tomllib.TOMLDecodeError` is a `ValueError`, so one clause covers both formats; the message names which.
+        return None, ["%s is not valid %s (%s)" % (path, kind, error)]
+
+
+def _derive(manifest, manifest_id, path):
+    """`(manifest, problems)` with what the folder already knows filled in: `id`, and `blend`.
+
+    A manifest in its own directory does not restate its id, and does not name the library beside it: the directory is
+    the id, and the single `.blend` in it is the library. Both are injected *as if stated*, so every reader downstream
+    - and `validate`, and the chooser's filter - keeps seeing the flat object it already understands.
+
+    `blend` is injected as `<id>/<file>` rather than a bare name, so `blend_path` resolves it the way it resolves the
+    shared libraries that stay in the flat folder (`Umashaders.blend`, `Uma_Utils.blend`) - one address for a library,
+    whether it belongs to a shader or to the folder.
+
+    A legacy flat manifest is left alone: its folder holds every shader's library and the shared ones too, so there is
+    nothing to derive and a guess would pick somebody else's blend.
+    """
+    problems = []
+    if not isinstance(manifest, dict):
+        return manifest, problems
+    if os.path.basename(path) != MANIFEST_NAME:
+        return manifest, problems
+    if not isinstance(manifest.get("id"), str) or not manifest["id"]:
+        manifest["id"] = manifest_id
+    if not isinstance(manifest.get("blend"), str) or not manifest["blend"]:
+        folder = os.path.dirname(path)
+        libraries = sorted(name for name in os.listdir(folder) if name.lower().endswith(".blend"))
+        if len(libraries) == 1:
+            manifest["blend"] = "%s/%s" % (manifest_id, libraries[0])
+        elif not libraries:
+            problems.append("%s names no 'blend' and there is no .blend beside it" % path)
+        else:
+            problems.append("%s names no 'blend' and %d .blend files sit beside it (%s) - name the one this shader "
+                            "draws from" % (path, len(libraries), ", ".join(libraries)))
+    return manifest, problems
+
+
+#: Every key a manifest may state at the top level. A key outside this set is reported rather than ignored, because the
+#: mistake is easy to make and silent: in TOML a bare `key = value` written *after* `[materials]` belongs to that table,
+#: so a shader that meant to say `settings = false` ends up with `materials.settings` and inherits the rows instead.
+KNOWN_KEYS = ("extends", "id", "name", "supports", "blend", "key_prefix", "group_hints", "materials", "parts",
+              "part_inputs", "textures", "settings", "source_image_nodes", "collection", "sun", "shipped_textures",
+              "outline", "notes")
+
+
+def unknown_keys(manifest):
+    """`[problems]` for what this add-on will not read: unknown top-level keys, and role entries that are not names.
+
+    Checked on the file as written rather than on the expansion, because the expansion is built from the keys that were
+    understood - anything else has already been dropped by then.
+    """
+    problems = []
+    if not isinstance(manifest, dict):
+        return problems
+    for key in sorted(manifest):
+        if key not in KNOWN_KEYS:
+            problems.append("'%s' is not a key this add-on reads" % key)
+    materials = manifest.get("materials")
+    if isinstance(materials, dict):
+        for role in sorted(materials):
+            if not isinstance(materials[role], str):
+                problems.append("materials.%s holds %s where a material name belongs - a key written after a "
+                                "[materials] table lands inside it instead of beside it"
+                                % (role, type(materials[role]).__name__))
+    return problems
 
 
 def validate(manifest):
@@ -264,12 +357,16 @@ def load(manifest_id=None):
     if manifest_id in _LOADED:
         return _LOADED[manifest_id]
     manifest, problems = _read(path_for(manifest_id))
+    manifest, derived_problems = _derive(manifest, manifest_id, path_for(manifest_id))
+    problems = list(problems) + list(derived_problems)
     if manifest is not None and not isinstance(manifest, dict):
-        manifest, problems = None, ["%s does not hold a JSON object" % path_for(manifest_id)]
+        manifest, problems = None, ["%s does not hold an object" % path_for(manifest_id)]
     if manifest is not None:
+        stated = manifest
         expanded, expansion_problems = expand(manifest, (manifest_id,))
         manifest = expanded
-        problems = list(expansion_problems) + (validate(manifest) if manifest is not None else [])
+        problems = list(expansion_problems) + unknown_keys(stated) + (
+            validate(manifest) if manifest is not None else [])
     _LOADED[manifest_id] = (manifest, problems)
     return manifest, problems
 
@@ -439,10 +536,11 @@ def expand(manifest, seen=()):
             # `parts`, `source_image_nodes`, `part_inputs` and anything added later: the child's list or table is
             # behaviour of its own - a part list is ordered, first substring wins - so it is taken whole.
             merged[key] = value
-    if stated_settings and manifest.get("settings") is None:
+    if manifest.get("settings") is False or (stated_settings and manifest.get("settings") is None):
         # `"settings": null` is how a shader with none of the interface's materials declines its rows: a shader that
         # binds one image has no `Cry Switch` to drive, and inheriting seven rows that address nodes it has not got
-        # would put seven dead controls in its panel.
+        # would put seven dead controls in its panel. TOML cannot spell `null`, so `settings = false` says the same
+        # thing there - and *absence* still means inherit, which is the meaning a converted file relies on.
         merged["settings"] = []
     elif parent_rows or child_rows:
         merged["settings"] = merge_settings(parent_rows, child_rows)
@@ -532,30 +630,68 @@ def looks_like_a_manifest(manifest):
 
 
 #: `available()` cached against the folder's own state, because the panel asks for it on every redraw (through
-#: `shader_of` and `shaders_in_use`) and each call is an `os.listdir` plus a dict build over every manifest. Measured
-#: on 1001: `shaders_in_use()` was 1.0 ms per redraw, all of it this. The key is the folder's `(path, mtime, count)`,
-#: so dropping a shader into `operators/shaders/` invalidates it exactly when the folder changes - a manifest edited
-#: in place keeps its mtime only if the filesystem is coarse, and `load()` would still serve the old one either way.
-#: `available(refresh=True)` is there for a probe that rewrites a manifest and asks again.
+#: `shader_of` and `shaders_in_use`) and each call is a `listdir` plus a dict build over every manifest. Measured on
+#: 1001: `shaders_in_use()` was 1.0 ms per redraw, all of it this.
+#:
+#: The key is the folder plus **each manifest file's modification time**, which is what the docstring here used to claim
+#: while the code keyed on the folder's top-level names alone. That was adequate only while every manifest was a file at
+#: the top: once a shader is a directory, adding or editing `<id>/manifest.toml` changes nothing at the top level, so a
+#: cached answer would outlive the edit it was made from. `available(refresh=True)` remains for a probe that rewrites a
+#: manifest and asks again in the same process.
 _AVAILABLE = (None, None)
+
+#: Library-less directories already reported, so the message below is said once per folder rather than on every redraw.
+_REPORTED_DIRECTORIES = set()
 
 
 def available(refresh=False):
-    """Every readable manifest in the folder, by id - what a shader chooser will list (step 5)."""
+    """Every readable manifest in the folder, by id - what a shader chooser will list."""
     global _AVAILABLE
-    try:
-        names = sorted(os.listdir(DIRECTORY))
-    except OSError:
-        return {}
-    stamp = (DIRECTORY, tuple(names))
+    ids = shader_ids()
+    stamp_parts = [DIRECTORY]
+    for manifest_id in ids:
+        path = path_for(manifest_id)
+        try:
+            stamp_parts.append((path, os.path.getmtime(path)))
+        except OSError:
+            stamp_parts.append((path, None))
+    _report_stray_libraries()
+    stamp = tuple(stamp_parts)
     if not refresh and _AVAILABLE[0] == stamp:
         return dict(_AVAILABLE[1])
     found = {}
-    for name in names:
-        if not name.endswith(".json"):
-            continue
-        manifest, _problems = load(name[:-len(".json")])
+    for manifest_id in ids:
+        manifest, _problems = load(manifest_id)
         if manifest is not None and looks_like_a_manifest(manifest):
-            found[manifest.get("id") or name[:-len(".json")]] = manifest
+            found[manifest.get("id") or manifest_id] = manifest
     _AVAILABLE = (stamp, dict(found))
     return found
+
+
+def _report_stray_libraries(directory=None):
+    """Say once about a directory that holds a library but no manifest - the mistake a copied shader folder makes.
+
+    A folder in `shaders/` that is not a shader is normal (`shipped_textures/`, `collection_presets/`), so only the
+    shape of a *half-copied* shader is reported: a `.blend` with no `manifest.toml` beside it. Silence there is the
+    expensive kind - the shader simply is not in the chooser, and nothing says why.
+    """
+    folder = directory or DIRECTORY
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(folder, name)
+        if not os.path.isdir(path) or name in _REPORTED_DIRECTORIES:
+            continue
+        if os.path.exists(os.path.join(path, MANIFEST_NAME)):
+            continue
+        try:
+            libraries = [item for item in os.listdir(path) if item.lower().endswith(".blend")]
+        except OSError:
+            continue
+        if not libraries:
+            continue
+        _REPORTED_DIRECTORIES.add(name)
+        print("[uma_addon] %s holds %d .blend file(s) and no %s, so no shader is offered for it"
+              % (name, len(libraries), MANIFEST_NAME))
