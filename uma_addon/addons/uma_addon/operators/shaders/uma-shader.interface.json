@@ -23,8 +23,6 @@
     "material": "outline",
     "blend": "Umashaders.blend",
     "inputs": {
-      "depth_offset": {"name": "Depth Offset", "identifier": "Input_15", "value": 0.0},
-      "camera": {"name": "Camera", "identifier": "Input_13"},
       "material": {"name": "Outline Material", "identifier": "Input_18"}
     },
     "source_attribute": "UV3",

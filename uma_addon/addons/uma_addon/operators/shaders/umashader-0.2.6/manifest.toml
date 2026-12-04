@@ -5,9 +5,12 @@
 
 extends = "uma-shader.interface"
 name = "Looper"
+# Stated rather than left to the default, which is also `big`: a shipped manifest should *say* what it can shade, and
+# `verify_shader_supports.py` reads that declaration rather than the fallback. A user's manifest may omit it.
 supports = ["big"]
 key_prefix = "uma_shader_"
-group_hints = ["Uma Shader", "Uma Eyes"]
+# No `group_hints`: the fallback is `Uma Shader`, which is this shader's group. The list used to name `Uma Eyes` as a
+# second hint, which is a *material* - no node group of that name exists in this library or any other.
 materials = { default = "Uma Shader", eye = "Uma Eyes" }
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
 

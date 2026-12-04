@@ -5,8 +5,12 @@
 
 extends = "uma-shader.interface"
 name = "Spork"
+# Stated rather than left to the default, which is also `big`: a shipped manifest should *say* what it can shade, and
+# `verify_shader_supports.py` reads that declaration rather than the fallback. A user's manifest may omit it.
 supports = ["big"]
 key_prefix = "spork_"
+# Both of these are load-bearing: this library carries no group called `Uma Shader`, so without the hints the cutout and
+# the exported-normal offset would silently not apply.
 group_hints = ["Simple Diff + Shaded", "Simple Diff + Shaded FACE"]
 materials = { default = "Spork Shader", face = "Spork Shader Face", eye = "Spork Eye", eye_inner = "Spork Eye Inner" }
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map"]
