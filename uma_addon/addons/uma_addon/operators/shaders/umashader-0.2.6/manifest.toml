@@ -9,8 +9,12 @@ name = "Looper"
 # `verify_shader_supports.py` reads that declaration rather than the fallback. A user's manifest may omit it.
 supports = ["big"]
 key_prefix = "uma_shader_"
-# No `group_hints`: the fallback is `Uma Shader`, which is this shader's group. The list used to name `Uma Eyes` as a
-# second hint, which is a *material* - no node group of that name exists in this library or any other.
+# The node group a shaded material wears. **Not optional**: the shading control resolves a group-input setting against
+# these names, and an empty list leaves every such row with no node to drive - the properties appear in the panel and
+# nothing follows them. `Umashader` falls back to this name when the list is absent, the control does not, so a manifest
+# that means this group has to say so. The list used to name `Uma Eyes` as a second hint, which is a *material* - no node
+# group of that name exists in this library or any other.
+group_hints = ["Uma Shader"]
 materials = { default = "Uma Shader", eye = "Uma Eyes" }
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
 

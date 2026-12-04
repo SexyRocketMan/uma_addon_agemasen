@@ -269,6 +269,18 @@ def validate(manifest):
         materials = materials if isinstance(materials, dict) else {}
 
     parts = manifest.get("parts") if isinstance(manifest.get("parts"), list) else []
+    # A settings row that names no `target` is a socket on the shader's group node, and finding that node needs a group
+    # name. With none declared, every such row is created as a property and driven by nothing: the panel moves and the
+    # material does not follow, with no message anywhere. Measured, by deleting the key from a manifest: 86 drivers on a
+    # character became 332 when it came back, and the 246 that reappeared were all on body parts.
+    group_rows = [row for row in (manifest.get("settings") or [])
+                  if isinstance(row, dict) and not row.get("target")]
+    declares_group = bool(manifest.get("group_hints")) or any(
+        isinstance(rule, dict) and rule.get("group") for rule in parts)
+    if group_rows and not declares_group:
+        problems.append("%d setting(s) address the shader's own group node, but the manifest names no 'group_hints' - "
+                        "nothing would drive them, and the properties would read as plain numbers"
+                        % len(group_rows))
     for rule in parts:
         if not isinstance(rule, dict):
             problems.append("a 'parts' entry is not an object: %r" % (rule,))

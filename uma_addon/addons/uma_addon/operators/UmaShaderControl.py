@@ -144,10 +144,29 @@ def table_for(manifest):
         "numeric": tuple(row["key"] for row in settings if row.get("kind") == "number"),
         "colours": tuple(row["key"] for row in settings if row.get("kind") == "colour"),
         "sun": manifest.get("sun") or "Uma Sun",
-        "group_hints": tuple(manifest.get("group_hints") or ()),
+        # Resolved by the one function that owns the rule, not by `or ()`: a manifest that omits `group_hints` used to
+        # leave this empty here while `Umashader` fell back to `Uma Shader`, so every group-input setting lost its driver
+        # and nothing said so - the properties stayed plain numbers and the panel wrote values no node read.
+        "group_hints": shader_group_names(manifest),
         "library_materials": tuple(materials.values()),
         "collection_hint": manifest.get("collection") or "",
     }
+
+
+def shader_group_names(manifest=None):
+    """The node-group names a shaded material can wear: `group_hints`, then a part's own `group`, then `Uma Shader`.
+
+    The fallback is not decoration - `Umashader.shader_group_names` has always had it and this module used to not, so a
+    manifest naming no hints drove nothing while the shading run itself still found the group. One rule, in the module
+    both halves already import, is what stops the two from disagreeing again.
+    """
+    hints = [hint for hint in ((manifest or {}).get("group_hints") or []) if hint]
+    if hints:
+        return tuple(hints)
+    for part in (manifest or {}).get("parts") or []:
+        if part.get("group"):
+            return (part["group"],)
+    return ("Uma Shader",)
 
 
 def use_table(context=None, manifest=None):

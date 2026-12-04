@@ -1172,7 +1172,10 @@ def shader_group_names(manifest):
     for part in (manifest or {}).get("parts") or []:
         if part.get("group"):
             return (part["group"],)
-    return ("Uma Shader",)
+    # One resolver, shared with the shading control: the two used to fall back differently, and the control - which
+    # decides whether a setting has a node to drive at all - fell back to nothing.
+    from .UmaShaderControl import shader_group_names as control_group_names
+    return control_group_names(manifest)
 
 
 def shader_group_name(manifest):
