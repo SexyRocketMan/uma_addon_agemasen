@@ -57,6 +57,7 @@ from bpy.props import BoolProperty, IntProperty, StringProperty
 from bpy.types import Menu, Operator
 
 from . import ShaderManifest
+from . import ShaderValues
 
 # The world-light patch and the sun aiming (operators/WorldLight.py). Optional in the same way the control is: the
 # panel and the drivers still work without it, they just cannot soften the world-light option or aim the sun.
@@ -266,6 +267,9 @@ def use_table(context=None, manifest=None, materials=None):
     TABLE_MODE = table["mode"]
     TABLE_PROBLEMS = list(table["problems"])
     SETTINGS = table["settings"]
+    # The values live in a class generated from this table, so every entry point builds it before anything reads or
+    # writes a value - and a table that changed rebuilds it, keyed by its own fingerprint.
+    ShaderValues.ensure(MANIFEST, SETTINGS)
     SETTING_BY_KEY = table["by_key"]
     SETTING_BY_INPUT = table["by_input"]
     KEYS = table["keys"]
@@ -536,13 +540,23 @@ def shader_group_of(material, manifest=None, role=None):
 
 
 def interface_of(node):
-    """`{socket name: {type, default, min, max, description, panel}}` for one group node's inputs, in their order."""
+    """`{socket name: {type, default, min, max, description, panel}}` for one group node's inputs, in their order.
+
+    Everything is copied out as a plain Python value. An interface item's `default_value` is a **live RNA array**, and a
+    table that keeps one holds a reference into the node tree: it stops matching itself, and anything that hashes or
+    writes out a colour default gets an object where four numbers belong.
+    """
     found = {}
     for item in node.node_tree.interface.items_tree:
         if getattr(item, "item_type", "SOCKET") != 'SOCKET' or getattr(item, "in_out", None) != 'INPUT':
             continue
+        default = getattr(item, "default_value", None)
+        try:
+            default = tuple(float(component) for component in default)
+        except TypeError:
+            pass
         found[item.name] = {"type": getattr(item, "socket_type", "?"),
-                            "default": getattr(item, "default_value", None),
+                            "default": default,
                             "min": getattr(item, "min_value", None),
                             "max": getattr(item, "max_value", None),
                             "description": getattr(item, "description", "") or "",
@@ -741,22 +755,8 @@ def resolve_values(root=None):
 # --- reading and writing the properties -----------------------------------------------------------------
 
 def read_value(obj, key, setting):
-    """The property as a plain Python value: a float, or a 4-tuple for a colour. None when it is absent."""
-    if obj is None or key not in obj.keys():
-        return None
-    raw = obj[key]
-    if setting["kind"] == "colour":
-        try:
-            values = [float(component) for component in raw]
-        except TypeError:
-            return None
-        while len(values) < 4:
-            values.append(1.0)
-        return tuple(values[:4])
-    try:
-        return float(raw)
-    except (TypeError, ValueError):
-        return None
+    """The property as a plain Python value: a float, or a 4-tuple for a colour. None when nothing holds it."""
+    return ShaderValues.read(obj, MANIFEST, key)
 
 
 def is_inheriting(value, setting):
@@ -773,48 +773,35 @@ def is_inheriting(value, setting):
 
 
 def ensure_properties(obj, keys=None, seed=None):
-    """Create the settings on `obj` if they are missing, with the UI metadata that makes them usable.
+    """Give `obj` the values this shader's rows need: lift what an older build saved loose, then seed what has none.
 
-    An ID property is a bare number in Blender's Custom Properties panel until `id_properties_ui` gives it a
-    range and a description, and the API needs the property to exist first - hence one function doing both. A new
-    property starts at `seed`'s value for it, or at the shader's own default: a character's row is a value, never a
-    "follow something else" state.
+    A `PropertyGroup` always has its properties - the generated class supplies them, with the tooltip, range and colour
+    subtype the table asked for - so there is nothing left to *create*. What creation used to do is now two things: a
+    value an older build wrote as a loose ID property (`root["uma_shader_eye_cry"]`) moves into the group, and a row
+    whose value is still the table's default takes `seed`'s value when the caller has one.
 
-    `keys=None` rather than `keys=KEYS` on purpose: a default argument is bound when the function is *defined*, so
-    a table that a scene can change would be frozen into it.
+    The order matters. Migration runs first: seeding treats "still the default" as "nothing holds this", and a value
+    that is only loose would look exactly like that and be overwritten by the copy's own.
 
-    `obj=None` is a scene with no such datablock yet - there is nothing to create the settings on, and the caller has
-    nothing to do about it either, so this returns an empty list rather than raising (see `reorder_properties`).
+    `keys=None` rather than `keys=KEYS` on purpose: a default argument is bound when the function is *defined*, so a
+    table a scene can change would be frozen into it. `obj=None` is a scene with no such datablock yet.
     """
     if obj is None:
         return []
     keys = KEYS if keys is None else keys
-    created = []
-    for key in keys:
-        setting = SETTING_BY_KEY[key]
-        if key not in obj.keys():
-            obj[key] = seed.get(key, setting["default"]) if seed else setting["default"]
-            created.append(key)
-    for key in keys:
-        setting = SETTING_BY_KEY[key]
-        if key not in created and describe_property(obj, key) == setting.get("description", ""):
-            # already described: the panel calls this on every redraw, and a write that cannot change anything is
-            # a write worth not making
+    rows = [SETTING_BY_KEY[key] for key in keys if key in SETTING_BY_KEY]
+    changed = [key for key, _value in ShaderValues.migrate(obj, MANIFEST, rows,
+                                                          ShaderManifest.describe_key_prefix(MANIFEST))]
+    for row in rows:
+        key = row["key"]
+        if not seed or key not in seed:
             continue
-        update = {"description": setting.get("description", "")}
-        if setting["kind"] == "colour":
-            # subtype alone leaves a colour property with no range at all, and Blender's picker then cannot
-            # clamp its value: give it 0..1 like a colour should have
-            update.update(subtype='COLOR', min=0.0, max=1.0, soft_min=0.0, soft_max=1.0)
-        else:
-            update.update(min=setting.get("min", 0.0), max=setting.get("max", 8.0),
-                          soft_min=setting.get("soft_min", 0.0), soft_max=setting.get("soft_max", 2.0))
-        try:
-            obj.id_properties_ui(key).update(**update)
-        except (TypeError, AttributeError, KeyError):
-            # a Blender without id_properties_ui keeps working, the properties just draw as plain numbers
-            pass
-    return created
+        current = read_value(obj, key, row)
+        if current is not None and current != row.get("default"):
+            continue
+        if ShaderValues.write(obj, MANIFEST, key, seed[key]) and key not in changed:
+            changed.append(key)
+    return changed
 
 
 #: (object, keys) pairs whose properties a refused draw asked for and a timer is about to create.
@@ -831,7 +818,11 @@ def seed_values(root, materials, settings=None):
     that has no such socket.
     """
     wanted = {}
-    for setting in settings if settings is not None else SETTINGS:
+    rows = settings if settings is not None else SETTINGS
+    # Before anything is judged missing: a value an older build saved loose is not missing, it is hers. Migrating here
+    # rather than at the write is what keeps the first Hook up after this change from overwriting a look she set.
+    ShaderValues.migrate(root, MANIFEST, rows, ShaderManifest.describe_key_prefix(MANIFEST))
+    for setting in rows:
         key = setting["key"]
         current = read_value(root, key, setting)
         if current is not None and not is_inheriting(current, setting):
@@ -869,49 +860,21 @@ def describe_property(obj, key):
 
 
 def reorder_properties(obj, keys=None):
-    """Put the settings in the shader's own order, which is the order Blender's own list shows them in.
+    """Nothing to do any more: the order of a `PropertyGroup`'s properties is the order of its class.
 
-    Measured, because it decides what is possible (`shader_property_shape_check.py`): an ID
-    property group keeps its **insertion order** (created z, a, m -> that order; created m, a, z -> that order),
-    the only handle Blender gives on a property carries `as_dict/clear/update/update_from` and **no grouping or
-    order field at all**, so sections are impossible in that list - but its order is ours to choose. A driver
-    addresses its target by *name*, so deleting and re-creating a driven property keeps the driver working
-    (measured: a socket read 0.42 before, 0.42 after), which makes re-ordering a file saved by an earlier build a
-    safe one-off.
+    What this existed for is gone. It re-ordered loose ID properties, because Blender keeps those in insertion order
+    and the panel's sections follow the shader's own order; a generated class declares its properties in table order,
+    so the list is already right, and re-creating a property to move it would now throw the value away with it.
 
-    Returns the keys it moved, or an empty tuple when they were already in order - and `()` for `None`, which is
-    the state a scene is in before its first Shading run: the sun these settings live on arrives with the shader
-    library, so "there is no host yet" is normal rather than a mistake, and a caller that forgets to check must not
-    take the operator down with an `AttributeError` (which is exactly what choosing a shader in a fresh scene did).
+    It still answers `()`, which every caller already treats as "nothing moved" - `None` included, for a scene with no
+    shader host yet. See `ShaderValues` for the measurement that replaced the ordering trick.
     """
-    if obj is None:
-        return ()
-    keys = KEYS if keys is None else keys
-    ours = [name for name in obj.keys() if name in SETTING_BY_KEY]
-    wanted = [key for key in keys if key in ours]
-    if ours == wanted:
-        return ()
-    values = {key: read_value(obj, key, SETTING_BY_KEY[key]) for key in wanted}
-    for key in wanted:
-        del obj[key]
-    for key in wanted:
-        write_value(obj, key, values[key])
-    ensure_properties(obj, wanted)
-    return tuple(wanted)
+    return ()
 
 
 def write_value(obj, key, value):
-    """Set one setting, in the shape an ID property wants."""
-    setting = SETTING_BY_KEY[key]
-    if setting["kind"] == "colour":
-        if isinstance(value, (int, float)):
-            value = (float(value),) * 4
-        values = [float(component) for component in value]
-        while len(values) < 4:
-            values.append(1.0)
-        obj[key] = values[:4]
-    else:
-        obj[key] = float(value)
+    """Set one setting on the character's own group for the shader the table is pointed at."""
+    return ShaderValues.write(obj, MANIFEST, key, value)
 
 
 # --- the drivers ---------------------------------------------------------------------------------------
@@ -1112,13 +1075,19 @@ def _is_our_driver(curve):
 
 
 def _is_local_copy(driver):
-    """An `AVERAGE` of exactly one `local` variable reading a custom property of the driven object."""
+    """An `AVERAGE` of exactly one `local` variable reading a value off the driven object.
+
+    Two shapes of path, because the values moved: a loose ID property (`["uma_shader_eye_cry"]`, which is what a file
+    saved by an earlier build holds and what a migration leaves in place) and a property of the generated group
+    (`uma_values_looper.eye_cry`). Asking for only the first is exactly how a driven character comes to read as baked.
+    """
     if len(driver.variables) != 1:
         return False
     variable = driver.variables[0]
     if variable.name != "local" or variable.type != 'SINGLE_PROP' or not variable.targets:
         return False
-    return (variable.targets[0].data_path or "").startswith('["')
+    path = variable.targets[0].data_path or ""
+    return path.startswith('["') or path.startswith(ShaderValues.PREFIX)
 
 
 def _own_driver_paths(material):
@@ -1287,13 +1256,14 @@ def hook(context, roots=None, materials=None):
                 for path, _socket in targets:
                     # The character's own value, and nothing else: there is no file-wide fallback to invalidate, so
                     # editing one character's row re-evaluates that character's copies and not the whole file's.
-                    variables = [("local", root, '["%s"]' % key)]
+                    variables = [("local", root, "%s.%s" % (ShaderValues.pointer_name(MANIFEST), key))]
                     if setting["kind"] == "colour":
                         # A colour socket is four scalar curves, so it takes four drivers reading one channel each.
                         # A single driver on the 4-float socket evaluates to [0, 0, 0, 0] - measured - and a scalar
                         # curve handed a 4-float variable reads 0, which is why this is per channel.
                         for component in range(4):
-                            per_component = [("local", root, '["%s"][%d]' % (key, component))]
+                            per_component = [("local", root, "%s.%s[%d]" % (ShaderValues.pointer_name(MANIFEST),
+                                                                             key, component))]
                             curves = _add_driver(tree, path, component, None, per_component)
                             entry["drivers"] += len(curves)
                             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0) + len(curves)
@@ -1912,10 +1882,14 @@ def clear_host_settings(context):
     panel-shaped lie - the numbers are editable and moving one changes nothing - so Hook up and Shading drop them.
     """
     removed = 0
+    # The names to look for are the ones a build before this one wrote: the row's stem behind the manifest's prefix,
+    # which is no longer how a property is named but is exactly what is sitting on those suns.
+    prefix = ShaderManifest.describe_key_prefix(MANIFEST)
+    doomed = {"%s%s" % (prefix, key) for key in SETTING_BY_KEY} | set(SETTING_BY_KEY)
     for obj in context.scene.objects:
         if obj.type != 'EMPTY' or SUN_NAME not in obj.name:
             continue
-        for key in [name for name in obj.keys() if name in SETTING_BY_KEY]:
+        for key in [name for name in obj.keys() if name in doomed]:
             try:
                 del obj[key]
                 removed += 1
@@ -1943,16 +1917,17 @@ def _draw_section_header(layout, scene_props, section, index, shader_id):
 def _draw_character_row(layout, root, key, shader_id=""):
     """One row: the setting's own name, its value on this character, and a reset to the shader's default.
 
-    The reset appears only when the value is not already the shader's own, so the common state is a name and a
-    slider rather than a row of buttons that would do nothing.
+    The row draws the character's own group for this shader, so the slider, its range and its tooltip are the ones the
+    generated class declares - the library's, not ours. The reset appears only when the value is not already the
+    shader's own, so the common state is a name and a slider rather than a row of buttons that would do nothing.
     """
     setting = SETTING_BY_KEY[key]
-    if key not in root.keys():
-        # the seeding has not run yet: skip the row rather than ask Blender to draw a property that is not there
-        # (a missing ID property is not a value, it is a TypeError from `prop`)
+    held = ShaderValues.group(root, MANIFEST)
+    if held is None or not hasattr(held, key):
+        # the class for this table is not built, or the row is not one it declares: nothing to draw
         return
     row = layout.row(align=True)
-    row.prop(root, '["%s"]' % key, text=setting_label(setting), slider=setting["kind"] == "number")
+    row.prop(held, key, text=setting_label(setting), slider=setting["kind"] == "number")
     if _differs(read_value(root, key, setting), setting["default"], setting):
         reset = row.operator(ShaderControlResetRow.bl_idname, text="", icon='LOOP_BACK')
         reset.key = key

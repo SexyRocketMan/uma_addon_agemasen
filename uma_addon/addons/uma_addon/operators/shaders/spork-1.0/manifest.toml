@@ -81,12 +81,3 @@ colorspace = "sRGB"
 node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"
-
-# The decals keep Looper's property names: a scene wearing both shaders has one decal opacity, not two.
-[[settings."Decals"]]
-input = "Decal opacity"
-key = "uma_shader_decal_opacity"
-
-[[settings."Decals"]]
-input = "Decal tint"
-key = "uma_shader_decal_tint"
