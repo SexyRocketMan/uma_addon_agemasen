@@ -87,6 +87,10 @@ TAG = "look-5"
 MANIFEST = None
 MANIFEST_PROBLEMS = []
 TABLE_ID = ""
+#: `"derived"` when the rows came from the groups the copies wear, `"stated"` when they are the manifest's own rows.
+TABLE_MODE = "stated"
+#: What the derivation said about itself. An empty table here is a panel to explain, not a panel to draw.
+TABLE_PROBLEMS = []
 SETTINGS = ()
 SETTING_BY_KEY = {}
 SETTING_BY_INPUT = {}
@@ -103,7 +107,7 @@ LIBRARY_COLLECTION_HINT = ""
 INHERIT = -1.0
 
 
-def table_for(manifest):
+def table_for(manifest, roles=None):
     """Everything the rest of this file reads out of one manifest, in one place.
 
     * `settings`, `by_key` and `by_input`: the table itself. `key` is the ID property name on the sun and root
@@ -116,11 +120,10 @@ def table_for(manifest):
       re-orders a file saved by an earlier build).
     * `keys`/`sections`/`numeric`/`colours`: the derived views the panel and the operators use.
     * `sun`: the empty the shader library brings in, and the object the global settings live on.
-    * `group_hints`: a group node whose node tree name contains one of these is a shader the control drives. The eye
-      half is defensive: measured, the shipped `Uma Eyes` material carries **no group node at all** (18 nodes of
-      Mix, Math and Image Texture), so an eye copy is not driven by this control and never will be - its look is its
-      own emission setup. The hint stays for files that do have such a group, and the control is driven by the
-      socket names a group actually offers rather than by which group it is.
+    * `group_hints`: the node-group names this shader's copies wear, from `shader_group_names` - the one place the
+      `Uma Shader` fallback lives. An eye copy wears no group this shader names, so group-input rows do not reach it
+      and its controls are the rows that name a node inside it. **Not optional**: a table that resolved the hints as
+      `or ()` left every group-input row with no node to drive while `Umashader` still found the group.
     * `library_materials` and `collection_hint`: the shader library's own materials and the collection its helper
       objects live in. `Shading` appends an "Icosphere of Materials" collection whose sphere carries the library's
       master materials as slots - a mesh with a material that has a `Uma Shader` group node, i.e. exactly what a
@@ -128,9 +131,22 @@ def table_for(manifest):
       to override, and counting it as a character gave it a set of drivers and made it the seed for the global look
       (measured: 288 drivers where 252 were expected, and the global seeded from the master material's own
       defaults).
+    * `mode`, `problems` and `report`: `"derived"` when the rows were built from the interfaces in `roles`, `"stated"`
+      when the manifest's own `settings` are the table. `problems` is why a derivation could not be believed, and a
+      table nobody can believe is replaced by the stated rows rather than drawn around: a panel derived from no socket
+      is a page of sliders no node reads.
     """
     manifest = manifest or {}
-    settings = tuple(manifest.get("settings") or ())
+    problems, report = [], {}
+    if roles is None:
+        settings, mode = tuple(manifest.get("settings") or ()), "stated"
+    else:
+        derived, report = ShaderManifest.derive_table(manifest, roles)
+        problems = ShaderManifest.derivation_problems(manifest, roles, derived, report)
+        if problems and manifest.get("settings"):
+            settings, mode = tuple(manifest.get("settings") or ()), "stated"
+        else:
+            settings, mode = tuple(derived), "derived"
     materials = manifest.get("materials") or {}
     return {
         "id": manifest.get("id") or "",
@@ -150,7 +166,35 @@ def table_for(manifest):
         "group_hints": shader_group_names(manifest),
         "library_materials": tuple(materials.values()),
         "collection_hint": manifest.get("collection") or "",
+        "mode": mode,
+        "problems": problems,
+        "report": report,
     }
+
+
+#: The table one (shader, set of role interfaces) resolved to, so a redraw derives nothing and two draws of one
+#: character hand out the same rows and the same order.
+_TABLES = {}
+
+
+def _fingerprint(roles):
+    """A signature of one set of role interfaces: their order, names, types, defaults and fed sockets."""
+    return tuple((role, tuple((name, socket.get("type"), repr(socket.get("default")))
+                              for name, socket in interface.items()), tuple(sorted(fed)))
+                 for role, interface, fed in roles)
+
+
+def cached_table(manifest, roles):
+    """`table_for`, memoised by what the interfaces say - so a library edit re-derives and a redraw does not.
+
+    `roles=None` is "there was nothing to derive from" and `roles=[]` is "what was offered offered no group". They are
+    different tables - one of them is a fault to report - so they do not share an entry.
+    """
+    key = ((manifest or {}).get("id") or "", None if roles is None else _fingerprint(roles))
+    table = _TABLES.get(key)
+    if table is None:
+        table = _TABLES[key] = table_for(manifest, roles)
+    return table
 
 
 def shader_group_names(manifest=None):
@@ -169,7 +213,7 @@ def shader_group_names(manifest=None):
     return ("Uma Shader",)
 
 
-def use_table(context=None, manifest=None):
+def use_table(context=None, manifest=None, materials=None):
     """Point every name above at one shader's table, and return `(manifest, problems)`.
 
     The names are module globals because about twenty functions read them, and a scene can choose its shader, so
@@ -183,8 +227,12 @@ def use_table(context=None, manifest=None):
     `manifest` points the table at one shader explicitly instead of asking the scene, which is what a *material
     copy* needs: every copy remembers the shader it was made from, so `hook`, `verify` and `bake` switch the table
     per copy - one scene can wear two shaders, each with its own table and its own host empty.
+
+    `materials` is the copies the table is derived from, so a character's panel is built from the groups **she**
+    wears. Without them the library's own masters stand in - what any copy of this shader will offer - and with
+    neither in the scene the manifest's own rows are the table, which is what every build before the derivation did.
     """
-    global MANIFEST, MANIFEST_PROBLEMS, TABLE_ID
+    global MANIFEST, MANIFEST_PROBLEMS, TABLE_ID, TABLE_MODE, TABLE_PROBLEMS
     global SETTINGS, SETTING_BY_KEY, SETTING_BY_INPUT, KEYS, SECTION_ORDER, NUMERIC_KEYS, COLOUR_KEYS
     global SUN_NAME, GROUP_HINTS, LIBRARY_MATERIALS, LIBRARY_COLLECTION_HINT
     if manifest is None:
@@ -192,8 +240,19 @@ def use_table(context=None, manifest=None):
     else:
         MANIFEST = manifest
         MANIFEST_PROBLEMS = ShaderManifest.load((manifest or {}).get("id"))[1]
-    table = table_for(MANIFEST)
+    # `None` is "nothing offered itself to derive from" - the import-time call, or a scene the library has not reached
+    # yet - which is the manifest's own table and not a fault. An empty list is a derivation that ran and found no
+    # group, and `table_for` reports that one.
+    if materials:
+        roles = roles_for(materials, MANIFEST)
+    elif context is not None:
+        roles = master_roles(context, MANIFEST)
+    else:
+        roles = None
+    table = cached_table(MANIFEST, roles)
     TABLE_ID = table["id"]
+    TABLE_MODE = table["mode"]
+    TABLE_PROBLEMS = list(table["problems"])
     SETTINGS = table["settings"]
     SETTING_BY_KEY = table["by_key"]
     SETTING_BY_INPUT = table["by_input"]
@@ -209,8 +268,8 @@ def use_table(context=None, manifest=None):
 
 
 def describe():
-    """One line naming the shader a run used, for a report: an id and how many settings it drives."""
-    return "%s (%d setting(s))" % (TABLE_ID or "no manifest", len(SETTINGS))
+    """One line naming the shader a run used and where its rows came from, for a report."""
+    return "%s (%d setting(s), %s)" % (TABLE_ID or "no manifest", len(SETTINGS), TABLE_MODE)
 
 
 # The default shader's table, so the names exist for everything defined below (a default argument like
@@ -442,6 +501,93 @@ def shader_nodes(material):
     return [node for node in material.node_tree.nodes
             if node.type == 'GROUP' and node.node_tree is not None
             and _hint_matches(node.node_tree.name, hints)]
+
+
+def shader_group_of(material, manifest=None, role=None):
+    """The node this material wears as `manifest`'s shader: its role's own `groups` entry first, then its hints.
+
+    Resolved from the manifest under examination rather than from the copy's tag, because a library **master** carries
+    no `uma_shader_source` - asking `shader_nodes` about one answers for whichever shader the scene has active, and a
+    table derived from the wrong library is every row wrong at once with nothing raised. `role` is the role the caller
+    already knows: a master has no tag to read one from, so guessing there labelled every master `default`.
+    """
+    if material is None or getattr(material, "node_tree", None) is None:
+        return None
+    manifest = MANIFEST if manifest is None else manifest
+    per_role = (manifest or {}).get("groups") or {}
+    role = (material_role(material) if role is None else role) or "default"
+    hints = (per_role[role],) if per_role.get(role) else shader_group_names(manifest)
+    for node in material.node_tree.nodes:
+        if node.type == 'GROUP' and node.node_tree is not None and _hint_matches(node.node_tree.name, hints):
+            return node
+    return None
+
+
+def interface_of(node):
+    """`{socket name: {type, default, min, max, description, panel}}` for one group node's inputs, in their order."""
+    found = {}
+    for item in node.node_tree.interface.items_tree:
+        if getattr(item, "item_type", "SOCKET") != 'SOCKET' or getattr(item, "in_out", None) != 'INPUT':
+            continue
+        found[item.name] = {"type": getattr(item, "socket_type", "?"),
+                            "default": getattr(item, "default_value", None),
+                            "min": getattr(item, "min_value", None),
+                            "max": getattr(item, "max_value", None),
+                            "description": getattr(item, "description", "") or "",
+                            "panel": getattr(getattr(item, "parent", None), "name", "") or ""}
+    return found
+
+
+def fed_sockets(node):
+    """The sockets this material wires something into: data flowing in, which no interface row can make a knob."""
+    return {socket.name for socket in node.inputs if socket.is_linked}
+
+
+def _role_order(role):
+    """`default` first, then by name - the order rows are taken in, and so the order collisions are decided in."""
+    return (role != "default", role)
+
+
+def roles_for(materials, manifest=None):
+    """`[(role, interface, fed)]` for the roles these material copies play, one entry per role.
+
+    The role comes from the copy's own tag, which `Shading` writes. Read from the first copy that wears the shader's
+    group: a copy is the master's node tree, so two copies of one role offer one interface. A role with no group node -
+    the eye and the decal, whose controls live *inside* them - has nothing to derive from, and its rows stay the
+    manifest's own.
+    """
+    return _roles_from([(material_role(material) or "default", material) for material in materials or []], manifest)
+
+
+def _roles_from(role_materials, manifest=None):
+    """`roles_for`'s body, over `(role, material)` pairs - the role stated rather than read, as masters need."""
+    found = {}
+    for role, material in role_materials or []:
+        if role in found:
+            continue
+        node = shader_group_of(material, manifest, role=role)
+        if node is None:
+            continue
+        found[role] = (interface_of(node), fed_sockets(node))
+    return [(role,) + found[role] for role in sorted(found, key=_role_order)]
+
+
+def master_roles(context, manifest=None):
+    """`roles_for` over the library's own masters: what any copy of this shader will offer, before one is made.
+
+    `None` when the scene holds no library for this shader - there is nothing to derive from yet, which is the state
+    before the first `Shading` run and not a fault. An empty list is a library that offers no group this shader names.
+    """
+    manifest = MANIFEST if manifest is None else manifest
+    collection = library_collection(context, (manifest or {}).get("id"))
+    if collection is None:
+        # A library appended by something other than `Shading` carries no tag, and `library_collection` answers an
+        # untagged collection only for the shader the table is already pointed at - which is the *previous* one here.
+        collection = library_collection(context, TABLE_ID)
+    if collection is None:
+        return None
+    from . import Umashader      # local: Umashader imports this module back for the table
+    return _roles_from(sorted(Umashader.library_masters(collection, manifest).items()), manifest)
 
 
 def is_library_object(obj):
@@ -836,8 +982,13 @@ def setting_targets(material, setting):
         paths = []
         for node in shader_nodes(material):
             found = _named_socket(node, setting.get("input") or "")
-            if found is not None:
-                paths.append(found)
+            if found is None:
+                continue
+            # An invented control does not override a link: on a copy that wires this socket the link decides the
+            # value, so a driver here would be one the panel moves and nothing downstream reads.
+            if setting.get("derived") and found[1].is_linked:
+                continue
+            paths.append(found)
         return paths
     wanted_role = setting.get("material")
     if wanted_role and material_role(material) != wanted_role:
@@ -856,11 +1007,25 @@ def _sockets_for(node, setting):
     return [found] if found is not None else []
 
 
+def feeds_setting(material, setting):
+    """True when this copy wires something into the row's socket, so it is a map's input here and not a knob."""
+    if setting.get("target"):
+        return False
+    for node in shader_nodes(material):
+        found = _named_socket(node, setting.get("input") or "")
+        if found is not None and found[1].is_linked:
+            return True
+    return False
+
+
 def _should_report(setting, material):
     """Whether an empty `setting_targets` is worth telling the user about, or is simply not this copy's business."""
     if setting.get("target"):
         # a targeted row applies to its own role; on that copy, no node found is a real fault
         return (setting.get("material") or "default") == material_role(material)
+    # an invented row whose socket this copy feeds is not missing - the copy has a map there, by design
+    if setting.get("derived") and feeds_setting(material, setting):
+        return False
     # a group row applies to copies that carry a shader group at all - a copy like the eyes has none
     return bool(shader_nodes(material))
 
@@ -1037,11 +1202,14 @@ def hook(context, roots=None, materials=None):
         tables.append((manifest, tuple(KEYS)))
     for root, _objects, copies in characters:
         for manifest, _keys in tables:
-            use_table(context, manifest=manifest)
             group = [copy for copy in copies
                      if (shader_of(copy, context) or {}).get("id") == (manifest or {}).get("id")]
-            if group:
-                seed_from_copies(root, group)
+            if not group:
+                continue
+            # Her own copies: the table is derived from the groups *she* wears, so a shader she does not wear has no
+            # table here to derive and no fault to report.
+            use_table(context, manifest=manifest, materials=group)
+            seed_from_copies(root, group)
 
     # the property *order* Blender's own list shows: once per root over the union of the keys she wears (calling
     # `reorder_properties` per shader would move each shader's keys into their own order and undo the previous
@@ -1069,10 +1237,16 @@ def hook(context, roots=None, materials=None):
         entry = {"root": root.name, "materials": len(copies), "drivers": 0, "missing": [], "shaders": []}
         for material in copies:
             manifest = shader_of(material, context)
-            use_table(context, manifest=manifest)          # this copy's own table, and nothing else's
+            use_table(context, manifest=manifest, materials=copies)   # her shader, from the groups she wears
             if TABLE_ID not in entry["shaders"]:
                 entry["shaders"].append(TABLE_ID)
             report["shaders"][TABLE_ID] = report["shaders"].get(TABLE_ID, 0)
+            if TABLE_PROBLEMS:
+                # A run that drove the file's own rows because her groups could not answer is a run whose panel and
+                # whose drivers come from different places; the report is where that is visible.
+                note = "%s: %s" % (TABLE_ID, "; ".join(TABLE_PROBLEMS))
+                if note not in report["notes"]:
+                    report["notes"].append(note)
             tree = material.node_tree
             if tree is None:
                 entry["missing"].append("%s / every setting (no node tree)" % material.name)
@@ -1174,7 +1348,7 @@ def verify(context, characters=None, settle=True):
     for root, _objects, copies in characters:
         for material in copies:
             manifest = shader_of(material, context)
-            use_table(context, manifest=manifest)
+            use_table(context, manifest=manifest, materials=copies)
             resolved = resolve_values(root)
             for setting in SETTINGS:
                 expected = resolved[setting["key"]]
@@ -1217,7 +1391,7 @@ def bake(context, roots=None):
         materials.extend(copies)
         for material in copies:
             manifest = shader_of(material, context)
-            use_table(context, manifest=manifest)               # her copy's own shader, not the scene's choice
+            use_table(context, manifest=manifest, materials=copies)   # her copy's own shader, not the scene's choice
             resolved = resolve_values(root)
             for setting in SETTINGS:
                 value = resolved[setting["key"]]
@@ -1849,7 +2023,7 @@ def draw_shading_control(layout, context, switches=None):
 
     # her own copy decides which shader this block is about - not the scene's choice, which may be another one
     manifest = shader_of(sorted(materials, key=lambda item: item.name)[0], context)
-    use_table(context, manifest=manifest)
+    use_table(context, manifest=manifest, materials=materials)
     box = layout.box()
     box.label(text="Shading for %s - %s" % (character.name, (manifest or {}).get("name") or TABLE_ID),
               icon='OBJECT_DATA')
@@ -1860,6 +2034,8 @@ def draw_shading_control(layout, context, switches=None):
         box.label(text="She also wears %d other shader(s); select her other copy to set those"
                   % (len(in_use) - 1), icon='INFO')
     _draw_source_note(box, materials, manifest)
+    for problem in TABLE_PROBLEMS:
+        box.label(text=problem, icon='ERROR')
     if not SETTINGS:
         box.label(text="%s has no settings to edit" % TABLE_ID, icon='INFO')
         return

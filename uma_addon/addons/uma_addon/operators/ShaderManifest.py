@@ -538,6 +538,7 @@ def derive_settings(roles, stated=(), prefix="", ignored=(), default_section="")
                 report["collisions"].append("%s is on %s and %s" % (key, by_key[key][0], role))
                 continue
             row = _derived_row(name, socket, key, default_section)
+            row["derived"] = True             # a control invented from an interface, not one the file asked for
             by_key[key] = (role, name)
             rows.append(row)
 
@@ -554,6 +555,9 @@ def derive_settings(roles, stated=(), prefix="", ignored=(), default_section="")
             match.update({field: value for field, value in row.items() if field not in ("key", "input")})
             if row.get("key"):
                 match["key"] = row["key"]
+            # The file asked for this control, so it keeps the file's authority - a stated row may force a socket the
+            # material feeds, which an invented one may not.
+            match.pop("derived", None)
             report["from_stated"] += 1
             continue
         name = row.get("input") or ""
@@ -581,6 +585,75 @@ def derive_settings(roles, stated=(), prefix="", ignored=(), default_section="")
     report["controls"] = len(rows)
     report["from_sockets"] = len(rows) - report["from_stated"] - report["passed_through"] - report["forced"]
     return rows, report
+
+
+def key_prefix(manifest):
+    """The prefix this shader's property names are built with, as its file states it - `""` when it states none.
+
+    `expand` drops the field once it has completed the rows' keys, so the manifest a reader is handed no longer
+    carries it, and the deriver has to build a key for a socket no row mentions.
+    """
+    stated_manifest, _problems = stated((manifest or {}).get("id") or "")
+    prefix = (stated_manifest if isinstance(stated_manifest, dict) else {}).get("key_prefix")
+    return prefix if isinstance(prefix, str) else ""
+
+
+def per_part_sockets(manifest):
+    """The group sockets a manifest sets itself: every `part_inputs` and texture-rule `set_inputs` name.
+
+    A socket set per part is not a per-character knob - `Toggle If Face [0=Off,1=On]` is 1 on the face and 0 on the
+    body, and one value on the root empty drives both copies to the same number. Computed rather than listed, so a
+    rule that stops setting a socket stops holding it back in the same edit.
+    """
+    names = set()
+    for rule in (manifest or {}).get("part_inputs") or []:
+        if isinstance(rule, dict) and rule.get("input"):
+            names.add(rule["input"])
+    for rules in ((manifest or {}).get("textures") or {}).values():
+        for rule in rules or []:
+            for entry in (rule or {}).get("set_inputs") or []:
+                if isinstance(entry, dict) and entry.get("input"):
+                    names.add(entry["input"])
+    return names
+
+
+def derive_table(manifest, roles):
+    """`(rows, report)` - a shader's panel for one character, from the groups her copies wear.
+
+    The single entry point, because three of the arguments are the manifest's own and each is a trap when left out:
+    the `key_prefix` the expansion dropped, the sockets it sets per part (not knobs), and its name as the section for
+    a socket that sits in no panel.
+    """
+    manifest = manifest or {}
+    return derive_settings(roles, stated=manifest.get("settings") or [], prefix=key_prefix(manifest),
+                           ignored=per_part_sockets(manifest),
+                           default_section=manifest.get("name") or manifest.get("id") or "")
+
+
+def derivation_problems(manifest, roles, rows, report):
+    """What a derived table says about itself when it cannot be believed - empty when it can.
+
+    A table derived from nothing is a page of sliders no node reads, which is the same silent shape as a manifest
+    with no `group_hints`. The caller falls back to the file's own rows on any of these, and shows them. With no role
+    to derive from that is one fault and not three: the rest are symptoms of the same absent group.
+    """
+    manifest = manifest or {}
+    report = report or {}
+    if not roles:
+        return ["no shader group node on the copies this table was derived from, so it is the manifest's own"]
+    socket_rows = [row for row in manifest.get("settings") or []
+                   if isinstance(row, dict) and row.get("input") and not row.get("target")]
+    problems = []
+    if socket_rows and not rows:
+        problems.append("%d setting(s) are stated and the derivation found no socket - the group these copies wear is "
+                        "not the one the manifest names" % len(socket_rows))
+    if report.get("overrides_unmatched"):
+        problems.append("%d stated setting(s) name a socket no group offers: %s"
+                        % (len(report["overrides_unmatched"]), ", ".join(report["overrides_unmatched"][:6])))
+    if report.get("ignored_missing"):
+        problems.append("offered by no group, though the manifest sets it per part: %s - the rule has stopped matching"
+                        % ", ".join(sorted(report["ignored_missing"])))
+    return problems
 
 
 def _derived_row(name, socket, key, default_section):
