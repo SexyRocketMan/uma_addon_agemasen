@@ -174,6 +174,16 @@ def _read(path):
         return None, ["%s is not valid %s (%s)" % (path, kind, error)]
 
 
+def stated(manifest_id):
+    """`(manifest, problems)` for the file as its author wrote it: unexpanded, undecorated, and format-aware.
+
+    For a reader that has to compare what the file *says* with what the loader makes of it - a gate asking whether a
+    shader really declares what the expansion claims, or a report naming a manifest's own declaration. `_read` is the
+    decoder; this is its public face, so nothing outside here has to know which suffix a manifest has.
+    """
+    return _read(path_for(manifest_id))
+
+
 def _derive(manifest, manifest_id, path):
     """`(manifest, problems)` with what the folder already knows filled in: `id`, and `blend`.
 

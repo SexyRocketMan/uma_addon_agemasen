@@ -1,0 +1,45 @@
+# Shader manifest for Example (diffuse only)
+#
+# Converted from the flat JSON manifest by `Tools/manifest_to_toml.py`. The id is this
+# directory and the library is the .blend beside it, so neither is written here.
+
+extends = "uma-shader.interface"
+name = "Example (diffuse only)"
+supports = ["big", "mini"]
+key_prefix = "example_"
+group_hints = ["Example Shader"]
+materials = { default = "Example Shader", eye = "Example Shader" }
+source_image_nodes = ["mmd_base_tex", "Image Texture"]
+# `"settings": null` in the JSON: none of the shared rows apply to this shader.
+settings = false
+
+[[parts]]
+id = "bdy"
+match = ["bdy", "body"]
+
+[[parts]]
+id = "hair"
+match = ["hair"]
+
+[[parts]]
+id = "face"
+match = ["face"]
+
+[[parts]]
+id = "tail"
+match = ["tail"]
+
+[[parts]]
+id = "eye"
+match = ["eye"]
+material = "eye"
+
+[[textures.default]]
+node = "Diffuse Map"
+replace = ["diff", "diff"]
+colorspace = "sRGB"
+
+[[textures.eye]]
+node = "Diffuse Map"
+replace = ["diff", "diff"]
+colorspace = "sRGB"
