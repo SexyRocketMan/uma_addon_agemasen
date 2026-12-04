@@ -3076,9 +3076,19 @@ class ApplyShader(bpy.types.Operator):
                         decal.add(bare)
             if len(decal) > before:
                 steps and steps.note("a mini's %d overlay sheet(s) treated as decals" % (len(decal) - before))
-        touched = [(mesh, slot) for mesh in character_meshes for slot in mesh.material_slots
-                   if slot.material is not None and part_rule(manifest, slot.material.name) is not None
-                   and not is_decal(slot.material.name)]
+        # A slot is shaded only when a `parts` rule claims it, which is upstream's if/elif chain kept as data. What that
+        # chain did in silence - leave the slot exactly as the model shipped it - is collected here instead, because a
+        # part that looks untouched is otherwise indistinguishable from a shader that did nothing.
+        touched, unmatched_parts = [], []
+        for mesh in character_meshes:
+            for slot in mesh.material_slots:
+                material = slot.material
+                if material is None or is_decal(material.name):
+                    continue
+                if part_rule(manifest, material.name) is None:
+                    unmatched_parts.append(material.name)
+                    continue
+                touched.append((mesh, slot))
         if decal:
             steps and steps.note("leaving %d decal material(s) alone" % len(decal))
         # The advanced morphs are a step of their own (operators/MorphDrivers.py) rather than part of the shader
@@ -3382,6 +3392,15 @@ class ApplyShader(bpy.types.Operator):
             # The bar is closed by `execute`'s `finally` (`Progress.finish_running`), so this last step is only the
             # timing - the `timings:` line is printed when the run is closed, on every path out.
             steps.mark("the face-normal transfer")
+
+        # Slots no part rule claimed are not a fault - a model carries materials a shader has nothing to say about, and
+        # Looper leaving the tears alone is normal - so this is a note rather than a warning: the list is what to compare
+        # `match` against when a part looks untouched.
+        if unmatched_parts:
+            steps and steps.note("%d slot(s) matched no 'parts' rule and were left as they were: %s"
+                                 % (len(unmatched_parts), ", ".join(sorted(set(unmatched_parts))[:8])))
+            print("[uma_addon] shading: %d slot(s) matched no 'parts' rule - %s"
+                  % (len(unmatched_parts), ", ".join(sorted(set(unmatched_parts))[:8])))
 
         # Slots that were skipped rather than aborting the run, said once at the end where they cannot be missed.
         if problems_seen:
