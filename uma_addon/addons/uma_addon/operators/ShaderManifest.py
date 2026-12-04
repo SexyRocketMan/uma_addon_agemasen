@@ -221,7 +221,7 @@ def _derive(manifest, manifest_id, path):
 #: Every key a manifest may state at the top level. A key outside this set is reported rather than ignored, because the
 #: mistake is easy to make and silent: in TOML a bare `key = value` written *after* `[materials]` belongs to that table,
 #: so a shader that meant to say `settings = false` ends up with `materials.settings` and inherits the rows instead.
-KNOWN_KEYS = ("extends", "id", "name", "supports", "blend", "key_prefix", "group_hints", "materials", "parts",
+KNOWN_KEYS = ("extends", "id", "name", "supports", "blend", "key_prefix", "group_hints", "groups", "materials", "parts",
               "part_inputs", "textures", "settings", "source_image_nodes", "collection", "sun", "shipped_textures",
               "outline", "notes")
 
@@ -281,6 +281,21 @@ def validate(manifest):
         problems.append("%d setting(s) address the shader's own group node, but the manifest names no 'group_hints' - "
                         "nothing would drive them, and the properties would read as plain numbers"
                         % len(group_rows))
+
+    # A per-role group exists because the eye and decal materials are separate graphs: their controls are promoted onto a
+    # group of their own. A role that `materials` does not declare can never be matched - the lookup is by the copy's
+    # role tag - so a typo would put the controls back to driving nothing, silently.
+    per_role = manifest.get("groups")
+    if per_role is not None:
+        if not isinstance(per_role, dict):
+            problems.append("'groups' is not a table of role -> node group name")
+        else:
+            declared = manifest.get("materials") if isinstance(manifest.get("materials"), dict) else {}
+            for role, name in sorted(per_role.items()):
+                if role not in declared:
+                    problems.append("'groups' names the role %r, which 'materials' does not declare" % role)
+                if not isinstance(name, str) or not name:
+                    problems.append("'groups.%s' is not a node group name" % role)
     for rule in parts:
         if not isinstance(rule, dict):
             problems.append("a 'parts' entry is not an object: %r" % (rule,))

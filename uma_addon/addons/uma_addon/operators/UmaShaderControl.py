@@ -430,7 +430,14 @@ def shader_nodes(material):
     source = material.get(ShaderManifest.SOURCE_PROPERTY)
     if source:
         manifest, _problems = ShaderManifest.load(source)
-        if manifest is not None and manifest.get("group_hints"):
+        # A role may wear a group of its own: the eye and decal materials are separate graphs from the body's, so the
+        # controls that live inside them are promoted onto a group per role (`groups = { eye = "Eye Controls" }`). The
+        # copy's role comes off its tag, so one expression answers for every material of a character.
+        role = material_role(material) if manifest is not None else None
+        per_role = (manifest or {}).get("groups") or {}
+        if role and per_role.get(role):
+            hints = (per_role[role],)
+        elif manifest is not None and manifest.get("group_hints"):
             hints = tuple(manifest["group_hints"])
     return [node for node in material.node_tree.nodes
             if node.type == 'GROUP' and node.node_tree is not None
