@@ -1,8 +1,8 @@
 # Spork. The id is this directory and the library is the .blend beside it, so neither is written here.
 #
-# The panel itself comes from the library: a socket's name is the row's label, an interface panel is its section, its
-# description is the tooltip, and its default and range are the control's. What is left below is only the property name
-# a saved value lives under, for the sockets whose own name would rename it.
+# Every control in the panel comes from the library: a socket's name is the row's label and the property it drives, an
+# interface panel is its section, its description is the tooltip, and its default and range are the control's. The rows
+# below are the one thing a socket name cannot say on its own.
 
 extends = "uma-shader.interface"
 name = "Spork"
@@ -82,28 +82,7 @@ node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"
 
-# Keep the property names a saved value already lives under; everything else is the library's. The two decal rows keep
-# Looper's names on purpose: a scene wearing both shaders has one decal opacity, not two.
-[[settings."Eye highlights"]]
-input = "Crying"
-key = "spork_eye_cry"
-
-[[settings."Eye highlights"]]
-input = "Tremble rate"
-key = "spork_eye_tremble_rate"
-
-[[settings."Eye highlights"]]
-input = "Tremble amount"
-key = "spork_eye_tremble_amount"
-
-[[settings."Eye highlights"]]
-input = "Highlight colour"
-key = "spork_eye_color_hi0"
-
-[[settings."Eye highlights"]]
-input = "Second highlight colour"
-key = "spork_eye_color_hi1"
-
+# The decals keep Looper's property names: a scene wearing both shaders has one decal opacity, not two.
 [[settings."Decals"]]
 input = "Decal opacity"
 key = "uma_shader_decal_opacity"

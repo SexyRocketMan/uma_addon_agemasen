@@ -241,7 +241,8 @@ def unknown_keys(manifest):
     materials = manifest.get("materials")
     if isinstance(materials, dict):
         for role in sorted(materials):
-            if not isinstance(materials[role], str):
+            # `None` is how a child removes a role the interface declared (`expand` pops it), so a name or nothing.
+            if materials[role] is not None and not isinstance(materials[role], str):
                 problems.append("materials.%s holds %s where a material name belongs - a key written after a "
                                 "[materials] table lands inside it instead of beside it"
                                 % (role, type(materials[role]).__name__))

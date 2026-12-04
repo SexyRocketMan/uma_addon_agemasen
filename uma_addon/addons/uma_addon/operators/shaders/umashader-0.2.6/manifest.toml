@@ -1,15 +1,15 @@
 # Looper. The id is this directory and the library is the .blend beside it, so neither is written here.
 #
-# The panel itself comes from the library: a socket's name is the row's label, an interface panel is its section, its
-# description is the tooltip, and its default and range are the control's. What is left below is only the property name
-# a saved value lives under, for the sockets whose own name would rename it.
+# Every control in the panel comes from the library: a socket's name is the row's label and the property it drives, an
+# interface panel is its section, its description is the tooltip, and its default and range are the control's. Nothing
+# is stated below about a setting - a shader's own controls are the group's interface and nothing else.
 
 extends = "uma-shader.interface"
 name = "Looper"
 supports = ["big"]
 key_prefix = "uma_shader_"
-# The group a shaded material wears. Not optional: a row that names a socket is driven through these names, and an empty
-# list leaves every such row driving nothing.
+# The group a shaded material wears. Not optional: a setting's property is driven through these names, and an empty
+# list leaves every row driving nothing.
 group_hints = ["Uma Shader"]
 materials = { default = "Uma Shader", eye = "Uma Eyes" }
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
@@ -73,28 +73,3 @@ node = "Emi Map"
 replace = ["diff", "emi"]
 colorspace = "Non-Color"
 set_inputs = [{ group = "Uma Shader", input = "Emmission Toggle", value = 1 }]
-
-# Keep the property names a saved value already lives under; everything else is the library's.
-[[settings."Eye highlights"]]
-input = "Crying"
-key = "uma_shader_eye_cry"
-
-[[settings."Eye highlights"]]
-input = "Tremble rate"
-key = "uma_shader_eye_tremble_rate"
-
-[[settings."Eye highlights"]]
-input = "Tremble amount"
-key = "uma_shader_eye_tremble_amount"
-
-[[settings."Eye highlights"]]
-input = "Highlight colour"
-key = "uma_shader_eye_color_hi0"
-
-[[settings."Eye highlights"]]
-input = "Second highlight colour"
-key = "uma_shader_eye_color_hi1"
-
-[[settings."World Light"]]
-input = "Toggle World Light Influence"
-key = "uma_shader_world_light"
