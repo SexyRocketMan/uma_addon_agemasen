@@ -501,13 +501,13 @@ def shader_nodes(material):
     source = material.get(ShaderManifest.SOURCE_PROPERTY)
     if source:
         manifest, _problems = ShaderManifest.load(source)
-        # A role may wear a group of its own: the eye and decal materials are separate graphs from the body's, so the
-        # controls that live inside them are promoted onto a group per role (`groups = { eye = "Eye Controls" }`). The
+        # A role may wear a group of its own, or several: the eye and decal materials are separate graphs from the
+        # body's, and the eye's controls sit on two of them (`groups = { eye = ["Cry system", "NodeGroup"] }`). The
         # copy's role comes off its tag, so one expression answers for every material of a character.
         role = material_role(material) if manifest is not None else None
-        per_role = (manifest or {}).get("groups") or {}
-        if role and per_role.get(role):
-            hints = (per_role[role],)
+        per_role = ShaderManifest.groups_by_role(manifest).get(role or "") if role else None
+        if per_role:
+            hints = tuple(per_role)
         elif manifest is not None and manifest.get("group_hints"):
             hints = tuple(manifest["group_hints"])
     return [node for node in material.node_tree.nodes
@@ -515,24 +515,38 @@ def shader_nodes(material):
             and _hint_matches(node.node_tree.name, hints)]
 
 
+def shader_groups_of(material, manifest=None, role=None):
+    """Every node this material wears as `manifest`'s shader for `role`, in the order the manifest declares them.
+
+    A role may wear more than one graph - the eye's cry controls on one group and its highlight colours on another - so
+    this is the list form of `shader_group_of`. Resolved from the manifest under examination rather than from the copy's
+    tag, because a library **master** carries no `uma_shader_source`: asking `shader_nodes` about one answers for
+    whichever shader the scene has active, and a table derived from the wrong library is every row wrong at once with
+    nothing raised. A node matching no declared name is skipped rather than guessed at.
+    """
+    if material is None or getattr(material, "node_tree", None) is None:
+        return []
+    manifest = MANIFEST if manifest is None else manifest
+    role = (material_role(material) if role is None else role) or "default"
+    names = ShaderManifest.groups_by_role(manifest).get(role) or shader_group_names(manifest)
+    found = []
+    for name in names:
+        for node in material.node_tree.nodes:
+            if node.type == 'GROUP' and node.node_tree is not None and _hint_matches(node.node_tree.name, (name,)):
+                if node not in found:
+                    found.append(node)
+    return found
+
+
 def shader_group_of(material, manifest=None, role=None):
     """The node this material wears as `manifest`'s shader: its role's own `groups` entry first, then its hints.
 
-    Resolved from the manifest under examination rather than from the copy's tag, because a library **master** carries
-    no `uma_shader_source` - asking `shader_nodes` about one answers for whichever shader the scene has active, and a
-    table derived from the wrong library is every row wrong at once with nothing raised. `role` is the role the caller
-    already knows: a master has no tag to read one from, so guessing there labelled every master `default`.
+    The first of `shader_groups_of` - the group that owns the role's name - for the callers that need one node: what a
+    copy is tagged with, and which tree to draw. A role wearing several groups has its controls derived from all of
+    them.
     """
-    if material is None or getattr(material, "node_tree", None) is None:
-        return None
-    manifest = MANIFEST if manifest is None else manifest
-    per_role = (manifest or {}).get("groups") or {}
-    role = (material_role(material) if role is None else role) or "default"
-    hints = (per_role[role],) if per_role.get(role) else shader_group_names(manifest)
-    for node in material.node_tree.nodes:
-        if node.type == 'GROUP' and node.node_tree is not None and _hint_matches(node.node_tree.name, hints):
-            return node
-    return None
+    found = shader_groups_of(material, manifest, role=role)
+    return found[0] if found else None
 
 
 def interface_of(node):
@@ -593,10 +607,13 @@ def _roles_from(role_materials, manifest=None):
     for role, material in role_materials or []:
         if role in found:
             continue
-        node = shader_group_of(material, manifest, role=role)
-        if node is None:
+        nodes = shader_groups_of(material, manifest, role=role)
+        if not nodes:
             continue
-        found[role] = (interface_of(node), fed_sockets(node))
+        # Several groups on one role are one interface: first name wins, and a socket only counts as fed when every
+        # group offering it wires something into it, so a control the free group offers is not lost to a link elsewhere.
+        found[role] = ShaderManifest.merge_interfaces(
+            [(interface_of(node), fed_sockets(node)) for node in nodes])
     return [(role,) + found[role] for role in sorted(found, key=_role_order)]
 
 

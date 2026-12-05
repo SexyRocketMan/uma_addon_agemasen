@@ -317,6 +317,26 @@ def set_group_input(nodes, spec):
     return changed
 
 
+def image_node(nodes, name):
+    """The node a manifest calls `name`, tolerating Blender's `.###` suffix.
+
+    Blender renames a node that collides with one already in the tree, and appending a library material next to an
+    existing one is enough to do it: Spork's `Uma Decal` arrived with `Decal Map.001`, so a recipe naming `Decal Map`
+    found nothing and its decals were silently left with mmd_tools' lit material. The suffix is the library's accident,
+    not the manifest's, so it is matched rather than reported.
+    """
+    if not name:
+        return None
+    found = nodes.get(name)
+    if found is not None:
+        return found
+    for node in nodes:
+        head, _sep, tail = str(node.name).rpartition(".")
+        if head == name and tail.isdigit() and len(tail) == 3:
+            return node
+    return None
+
+
 def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
     """Put one texture where the manifest says it goes, and return whether a node was given an image.
 
@@ -326,7 +346,7 @@ def bind_texture(nodes, rule, tex_dir, tex_diff, source_path, part_id):
     there (`find_file_by_keywords(tex_dir, [part, "ctrl"])`), and `optional` is for the eye highlights, which
     upstream skipped in silence where the part textures print the name they looked for.
     """
-    node = nodes.get(rule.get("node"))
+    node = image_node(nodes, rule.get("node"))
     if node is None:
         return False
     if rule.get("source"):
@@ -669,8 +689,8 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
     # untextured sheet lying over the art it was meant to show, and nothing raises because the copy was made. A library
     # that carries the role's *name* but not its nodes is exactly that - the example's filler materials were empty. So
     # the recipe's node has to exist before anything is replaced, and a library missing it keeps what it has.
-    if master.node_tree is None or not any(master.node_tree.nodes.get(rule.get("node"))
-                                         for rule in recipe if rule.get("node")):
+    if master.node_tree is None or not any(image_node(master.node_tree.nodes, rule.get("node"))
+                                          for rule in recipe if rule.get("node")):
         report["notes"].append("%s: no decal master this library can draw (%s has no %s node), so its decals keep "
                                "the materials they have" % (
                                    manifest["id"], master.name,

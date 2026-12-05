@@ -298,11 +298,11 @@ def validate(manifest):
             problems.append("'groups' is not a table of role -> node group name")
         else:
             declared = manifest.get("materials") if isinstance(manifest.get("materials"), dict) else {}
-            for role, name in sorted(per_role.items()):
+            for role, names in sorted(per_role.items()):
                 if role not in declared:
                     problems.append("'groups' names the role %r, which 'materials' does not declare" % role)
-                if not isinstance(name, str) or not name:
-                    problems.append("'groups.%s' is not a node group name" % role)
+                if not groups_by_role({"groups": {role: names}}):
+                    problems.append("'groups.%s' is not a node group name, or a list of them" % role)
     for rule in parts:
         if not isinstance(rule, dict):
             problems.append("a 'parts' entry is not an object: %r" % (rule,))
@@ -313,14 +313,29 @@ def validate(manifest):
         if not isinstance(rule.get("match"), list) or not rule["match"]:
             problems.append("%s has no 'match' substrings" % where)
         if rule.get("material") not in materials:
-            problems.append("%s names the material %r, which 'materials' does not declare"
-                            % (where, rule.get("material")))
+            # The value is a **role**, not a material name - the apply step reads `role = rule.get("material")` and
+            # looks the role up in `materials`. The natural mistake is to write the material's own name here, so the
+            # sentence says which of the two it wanted instead of accusing the library of missing a material it has.
+            problems.append("%s wears the role %r, which 'materials' does not declare (the roles are %s) - name the "
+                            "role, not the material inside the library"
+                            % (where, rule.get("material"), ", ".join(sorted(materials)) or "none"))
 
     recipes = manifest.get("textures")
     recipes = recipes if isinstance(recipes, dict) else {}
     if recipes and "default" not in recipes:
         problems.append("'textures' has no 'default' recipe, so a part without one of its own gets no textures")
+    # A recipe is chosen by the **part id**, not by the role: `recipes.get(rule["id"])` in the apply step. The shipped
+    # manifests name their parts after their roles, which makes the two spellings look interchangeable - so the mistake
+    # this catches is a block keyed by a role some part wears under a *different* id, which is never read. An inherited
+    # recipe for a role this shader has no part for is not that mistake and stays quiet: the shared half necessarily
+    # offers more recipes than any one shader uses.
+    part_ids = {rule.get("id") for rule in parts if isinstance(rule, dict)}
+    worn_roles = {(rule.get("material") or "default") for rule in parts if isinstance(rule, dict)}
     for recipe, rules in recipes.items():
+        if recipe not in part_ids and recipe not in ("default", "decal") and recipe in worn_roles:
+            problems.append("'textures.%s' is keyed by the role %r, and a recipe is chosen by the **part id**. No part "
+                            "has the id %r, so this block is never read - key it by the part's id instead"
+                            % (recipe, recipe, recipe))
         if not isinstance(rules, list):
             problems.append("the %r texture recipe is not a list" % recipe)
             continue
@@ -331,6 +346,13 @@ def validate(manifest):
                                                  and len(rule["replace"]) == 2):
                 problems.append("the %r rule for %r has neither 'source' nor a 2-entry 'replace'"
                                 % (recipe, rule["node"]))
+            # Blender raises on a colour space name it does not know, and the apply step assigns it to a live image
+            # datablock: the raise lands mid-run with the earlier slots already shaded, as a traceback rather than a
+            # red line here. Two names cover every shipped rule; anything else is a typo until proven otherwise.
+            space = rule.get("colorspace") if isinstance(rule, dict) else None
+            if space is not None and space not in ("sRGB", "Non-Color"):
+                problems.append("the %r rule for %r asks for the colour space %r; the ones the libraries use are 'sRGB' "
+                                "and 'Non-Color'" % (recipe, (rule or {}).get("node"), space))
 
     for rule in manifest.get("part_inputs") if isinstance(manifest.get("part_inputs"), list) else []:
         if not isinstance(rule, dict) or not rule.get("input") or "value" not in rule:
@@ -506,6 +528,44 @@ def _sections(rows):
 #: a vector is usually data flowing between nodes, and a shader socket cannot be reduced to a slider.
 SOCKET_KINDS = {"NodeSocketFloat": "number", "NodeSocketInt": "number", "NodeSocketBool": "toggle",
                 "NodeSocketColor": "colour"}
+
+
+def groups_by_role(manifest):
+    """`{role: (group name, ...)}` - one group per role, or several, in the order the manifest lists them.
+
+    A role may wear more than one graph: the eye's cry/tremble controls sit on one group and its highlight colours on
+    another, so `groups = { eye = ["Cry system", "NodeGroup"] }`. The order is the panel's order and decides which group
+    supplies a socket two of them offer.
+    """
+    found = {}
+    for role, names in ((manifest or {}).get("groups") or {}).items():
+        if isinstance(names, str):
+            names = [names]
+        if isinstance(names, (list, tuple)):
+            cleaned = tuple(name for name in names if isinstance(name, str) and name)
+            if cleaned:
+                found[role] = cleaned
+    return found
+
+
+def merge_interfaces(parts):
+    """`(interface, fed)` for one role that wears several groups - `parts` is `[(interface, fed), ...]` in order.
+
+    The first group's entry for a socket name wins, because a key is one control, and the declared order says which
+    graph owns the name. **A socket is fed only when every group offering it wires something into it**: the eye's
+    `Highlight threshold` is a link on one group and a free socket on the other, and taking the union of the fed sets
+    would drop the control the free one offers. One group left free is one place a driver can go.
+    """
+    merged, order, linked = {}, [], {}
+    for interface, fed in parts or ():
+        names = set(fed or ())
+        for name, socket in (interface or {}).items():
+            linked.setdefault(name, []).append(name in names)
+            if name not in merged:
+                merged[name] = socket
+                order.append(name)
+    return ({name: merged[name] for name in order},
+            {name for name, values in linked.items() if all(values)})
 
 
 def derive_settings(roles, stated=(), prefix="", ignored=(), default_section=""):
@@ -689,10 +749,11 @@ def derivation_problems(manifest, roles, rows, report):
     # An empty interface is not a worn group: a role the reader could not resolve comes back with no sockets, and
     # counting that as worn is how this check passed while seven controls were missing from the panel.
     worn = {role for role, interface, _fed in roles or () if interface}
-    for role, group in (sorted(((manifest or {}).get("groups") or {}).items()) if rows else ()):
+    for role, names in (sorted(groups_by_role(manifest).items()) if rows else ()):
         if role not in worn:
-            problems.append("'groups' gives the %s role the group %r, and no %s material wears it - that role's "
-                            "controls are missing from the panel" % (role, group, role))
+            problems.append("'groups' gives the %s role the group %s, and no %s material wears it - that role's "
+                            "controls are missing from the panel"
+                            % (role, " or ".join(repr(name) for name in names), role))
     return problems
 
 

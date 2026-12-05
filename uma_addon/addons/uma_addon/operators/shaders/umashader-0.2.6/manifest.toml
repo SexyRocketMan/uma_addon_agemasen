@@ -3,7 +3,6 @@ name = "Looper"
 supports = ["big"]
 key_prefix = "uma_shader_"
 group_hints = ["Uma Shader"]
-groups = { eye = "Cry system", decal = "Decal Shader" }
 materials = { default = "Uma Shader", eye = "Uma Eyes" }
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
 

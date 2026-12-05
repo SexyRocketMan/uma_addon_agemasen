@@ -7,7 +7,9 @@
 materials = { brows = "Uma Brows", decal = "Uma Decal", outline = "Uma Outline Material" }
 # role -> the group that role's material wears, when it is not the shader's own group. The eye and the decal are graphs
 # of their own, so their controls sit on a group of their own.
-groups = { eye = "Eye Controls", decal = "Decal Controls" }
+# role -> the group that role's material wears, when it is not the shader's own group. A role may wear several, in the
+# order here: the eye's cry controls are on one graph and its highlight colours on another.
+groups = { eye = ["Cry system", "NodeGroup"], decal = "Decal Shader" }
 # The collection `Shading` appends the library's materials into, and the light direction it brings with it.
 collection = "Icosphere of Materials Collection"
 sun = "Uma Sun [DO NOT DELETE]"
