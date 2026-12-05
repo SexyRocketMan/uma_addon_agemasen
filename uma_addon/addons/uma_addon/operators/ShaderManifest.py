@@ -684,6 +684,15 @@ def derivation_problems(manifest, roles, rows, report):
     if report.get("ignored_missing"):
         problems.append("offered by no group, though the manifest sets it per part: %s - the rule has stopped matching"
                         % ", ".join(sorted(report["ignored_missing"])))
+    # A role the manifest maps to a group of its own is a claim about the library: if no material of that role wears
+    # the group, walking to the sockets gets nothing and the panel quietly loses every control the role should add.
+    # An empty interface is not a worn group: a role the reader could not resolve comes back with no sockets, and
+    # counting that as worn is how this check passed while seven controls were missing from the panel.
+    worn = {role for role, interface, _fed in roles or () if interface}
+    for role, group in (sorted(((manifest or {}).get("groups") or {}).items()) if rows else ()):
+        if role not in worn:
+            problems.append("'groups' gives the %s role the group %r, and no %s material wears it - that role's "
+                            "controls are missing from the panel" % (role, group, role))
     return problems
 
 
