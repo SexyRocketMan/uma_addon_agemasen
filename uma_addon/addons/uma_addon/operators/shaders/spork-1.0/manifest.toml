@@ -1,22 +1,11 @@
-# Shader manifest for Spork's shader.
-#
-# A shader is a directory: the id is its name and the library is the .blend beside it. The panel's rows come from that
-# library's interface, so nothing here lists a setting.
-
-extends = "uma-shader.interface"                       # the values every shader shares; this file states only its own
-name = "Spork"                                         # what the shader chooser and the panel call it
-supports = ["big"]                                     # which models it shades: "big", "mini", or both
-key_prefix = "spork_"                                  # how every ID property this shader writes begins
-# The node groups a shaded material wears. This library has two - the plain one and the FACE variant - and neither is
-# called `Uma Shader`, so both are named; with them wrong or missing, every setting is written but nothing is driven.
+extends = "uma-shader.interface"
+name = "Spork"
+supports = ["big"]
+key_prefix = "spork_"
 group_hints = ["Simple Diff + Shaded", "Simple Diff + Shaded FACE"]
-# role -> the library's master material. The face and the eye are separate graphs here, hence their own roles.
 materials = { default = "Spork Shader", face = "Spork Shader Face", eye = "Spork Eye", eye_inner = "Spork Eye Inner" }
-# Where sources sit in a MMD-style export, for a model whose maps are not in the usual nodes.
 source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map"]
 
-# A part is whatever material name contains one of `match`. `material` names a role above; leave it out for the body's.
-# Add a part when your model names something differently and it is being taken for the body.
 [[parts]]
 id = "eye_inner"
 match = ["eye inner", "eye_inner"]
@@ -49,8 +38,6 @@ id = "eye"
 match = ["eye"]
 material = "eye"
 
-# The image nodes a texture recipe fills in: `source` takes the model's own map, `replace` looks one up by filename
-# keyword, `keywords` is what that map's name must contain. One recipe per role - `default` is what most parts take.
 [[textures.default]]
 node = "Diffuse Map"
 source = true
@@ -87,8 +74,6 @@ node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"
 
-# A control whose ID property name is not simply its socket's: the decals keep Looper's names, so a scene wearing both
-# shaders has one decal opacity rather than two. Add a row like this only to pin a name a saved file already uses.
 [[settings."Decals"]]
 input = "Decal opacity"
 key = "uma_shader_decal_opacity"
