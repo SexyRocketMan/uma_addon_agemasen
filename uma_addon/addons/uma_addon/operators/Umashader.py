@@ -2982,12 +2982,6 @@ class ApplyShader(bpy.types.Operator):
     def _apply(self, context: bpy.types.Context):
         obj = context.active_object
 
-        # The outline containment is a scene setting, drawn under the Shading button in the UMA panel, and it
-        # is read here rather than kept as a property of this operator: an operator property has nowhere to
-        # appear until the operator has run at least once (F9, Adjust Last Operation), so a toggle kept there is
-        # invisible in the UI.
-        fix_outlines = bool(getattr(getattr(context.scene, "uma_scene", None), "fix_outlines", False))
-        
         # The shader this run applies, and everything it is made of - the .blend, the collection to append, the
         # part rules, the materials, the texture recipes, the per-part toggles and the outline. The *scene* decides
         # which shader that is (`scene.uma_scene.shader`, chosen in the shading panel), so the context goes in. A
@@ -3508,9 +3502,11 @@ class ApplyOutlines(bpy.types.Operator):
             self.report({'ERROR'}, f"{blend_file} not found")
             return {'CANCELLED'}
 
-        # The scene's own switch, for the same reason the shading run reads it there: an operator property has nowhere
-        # to be seen until the operator has run, and this one is a scene-level choice about the file, not a per-press one.
-        contain = bool(getattr(getattr(context.scene, "uma_scene", None), "fix_outlines", False))
+        # The containment is not a choice: the shell has to be pointed at the scene camera, given the model's own
+        # per-vertex width and given its material, or it offsets from the model's origin and draws far too large. It
+        # used to be the "Contain the outline" scene switch, whose off state was that broken look rather than a feature;
+        # the row is gone from the panel and this passes it always. The property is still registered for older files.
+        contain = True
         collection, masters, notes = ensure_library(manifest, blend_file, context)
         for note in notes or []:
             print(f"[uma_addon] {note}")

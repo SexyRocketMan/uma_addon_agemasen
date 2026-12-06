@@ -568,6 +568,20 @@ class MorphPanel(BasePanel, bpy.types.Panel):
             else:
                 box.label(text="This family has no morphs", icon='INFO')
 
+def _show_work_in_progress(context=None):
+    """The preferences' switch for rows that are not ready for users - off unless someone turns it on.
+
+    Hidden rather than deleted: the operators stay registered, so a developer still reaches them from the search menu,
+    and the row comes back with one checkbox. Guarded, because a panel has to draw even if the preferences are not
+    where they should be.
+    """
+    try:
+        preferences = (context or bpy.context).preferences.addons[__addon_name__].preferences
+    except (AttributeError, KeyError, TypeError):
+        return False
+    return bool(getattr(preferences, "debug", False))
+
+
 def _draw_shading_switches(layout, scene_props, context=None):
     """The scene's look switches, drawn under the shader chooser rather than at the bottom of the panel.
 
@@ -577,9 +591,14 @@ def _draw_shading_switches(layout, scene_props, context=None):
     `context` is passed by that draw and defaults to `bpy.context` here, because the face-rig row below needs it to ask
     how many controls a character has, and a row that reads the name without it raises `NameError` on every redraw -
     which `Tools/verify_face_rig.py`'s panel smoke test catches.
+
+    **Two rows are deliberately not here.** "Contain the outline" is gone because what it switched is no longer
+    optional: the shell has to be pointed at the camera, given the model's own width and given its material, and with
+    the switch off it offset from the model's origin and drew far too large. `Outlines` does all three unconditionally
+    now, and the property stays registered so a file that carries it still opens. The face rig is work in progress and
+    is drawn only when this add-on's preferences say to show such rows.
     """
     context = context or bpy.context
-    layout.prop(scene_props, "fix_outlines")
     layout.prop(scene_props, "shader_control")
     layout.prop(scene_props, "advanced_morphs", text="Advanced morphs setup")
     layout.prop(scene_props, "share_identical_materials", text="Share identical materials")
@@ -598,8 +617,9 @@ def _draw_shading_switches(layout, scene_props, context=None):
         row.operator(FaceNormalsRemove.bl_idname, text="", icon='TRASH')
     # --- the face rig: control bones that drive the model's own facial morphs (operators/FaceRig.py). One row with
     # its own count, because "how many controls and drivers does she have" is what a user asks before touching a rig
-    # they did not make.
-    if face_rig_module is not None:
+    # they did not make. Work in progress, so it is behind the preferences' switch for such rows - the operators stay
+    # registered either way, which is how it is still reachable from the search menu.
+    if face_rig_module is not None and _show_work_in_progress(context):
         box = layout.row(align=True)
         box.label(text="Face rig", icon='OUTLINER_OB_ARMATURE')
         controls, drivers = face_rig_status(context) if face_rig_status is not None else (0, 0)

@@ -47,7 +47,13 @@ class AddonPreferences(AddonPreferences):
             bpy.utils.register_class(c)
 
     panel_name: StringProperty(name="", default=get_panel_name(), update=update_panel_name)
-    debug: BoolProperty(default=False)
+    #: Draws the rows that are not ready for users - the face rig today. Off by default. The operators behind those rows
+    #: stay registered either way, so this is a hint to the panel rather than a capability.
+    debug: BoolProperty(
+        name="Show work-in-progress rows",
+        default=False,
+        description="Draw controls that are still being built, the face rig among them. The operators stay reachable "
+                    "from the search menu whether this is on or not")
     ear_targets: CollectionProperty(type=EarTargets)
     all_actions: CollectionProperty(type=AllActions)
 
@@ -56,6 +62,7 @@ class AddonPreferences(AddonPreferences):
         layout = self.layout
 
         layout.prop(self, "panel_name")
+        layout.prop(self, "debug")
 
         row = layout.row()
         row.operator(RefreshData.bl_idname, icon="FILE_REFRESH")
