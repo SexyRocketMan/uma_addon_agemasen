@@ -6,8 +6,8 @@ folder.
 
 | | |
 |---|---|
-| file | `BuildDev/uma_addon-2.43.0.zip` in the viewer repository (7,309,939 B) |
-| sha256 | `1919D8884EA12D2C9D79E2B73D0E221998E37CC9432022B055058701CB60C221` |
+| file | `BuildDev/uma_addon-2.43.0.zip` in the viewer repository (7,310,488 B) |
+| sha256 | `87E8350C3D0800F0D3AF391D23693DFD206CA88D7C0CE08B160E4622BCA3F26B` |
 | version | 2.43.0, in both `blender_manifest.toml` files |
 | validated | `blender --command extension validate` → `Success parsing TOML` |
 | change list | below |
