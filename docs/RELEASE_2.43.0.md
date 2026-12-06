@@ -1,6 +1,8 @@
 # Blender add-on 2.43.0
 
-Released 6 December 2026 with AgemaViewer **3.8**. This is the release where the shading system was rebuilt: the
+Released 6 December 2026 with AgemaViewer **3.8**, published as
+<https://github.com/SexyRocketMan/uma_addon_agemasen/releases/tag/v2.43.0> (the viewer is at
+<https://github.com/SexyRocketMan/UmaViewer-PMX-Export-Patch/releases/tag/v3.8>). This is the release where the shading system was rebuilt: the
 settings panel is derived from each character's own node groups, and a shader's manifest is a small TOML file in its own
 folder.
 
