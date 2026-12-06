@@ -1,66 +1,66 @@
 extends = "uma-shader.interface"
 name = "Looper"
-supports = ["big"]
-key_prefix = "uma_shader_"
-group_hints = ["Uma Shader"]
-materials = { default = "Uma Shader", eye = "Uma Eyes" }
-source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
+uma_types = ["full-size"]
+property_prefix = "uma_shader_"
+shader_group = ["Uma Shader"]
+role_materials = { default = "Uma Shader", eye = "Uma Eyes" }
+model_map_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map", "Decal Map"]
 
-[[parts]]
+[[bodyparts]]
 id = "bdy"
-match = ["bdy", "body"]
+name_contains = ["bdy", "body"]
 
-[[parts]]
+[[bodyparts]]
 id = "hair"
-match = ["hair"]
+name_contains = ["hair"]
 
-[[parts]]
+[[bodyparts]]
 id = "brows"
-match = ["mayu"]
-material = "brows"
+name_contains = ["mayu"]
+role = "brows"
 
-[[parts]]
+[[bodyparts]]
 id = "face"
-match = ["face", "mayu"]
+name_contains = ["face", "mayu"]
 
-[[parts]]
+[[bodyparts]]
 id = "tail"
-match = ["tail"]
+name_contains = ["tail"]
 
-[[parts]]
+[[bodyparts]]
 id = "eye"
-match = ["eye"]
-material = "eye"
+name_contains = ["eye"]
+role = "eye"
 
-[[part_inputs]]
-part = "face"
+[[bodypart_sockets]]
+bodypart = "face"
 group = "Uma Shader"
 input = "Toggle If Face [0=Off,1=On]"
 value = 1
 
-[[textures.default]]
+[[maps]]
 node = "Diffuse Map"
 source = true
 colorspace = "sRGB"
 
-[[textures.default]]
+[[maps]]
 node = "Ctrl Map"
 replace = ["diff", "ctrl"]
 colorspace = "Non-Color"
 keywords = ["ctrl"]
 
-[[textures.default]]
+[[maps]]
 node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"
 
-[[textures.default]]
+[[maps]]
 node = "Base Map"
 replace = ["diff", "base"]
 colorspace = "Non-Color"
 keywords = ["base"]
 
-[[textures.default]]
+[[maps]]
 node = "Emi Map"
 replace = ["diff", "emi"]
 colorspace = "Non-Color"

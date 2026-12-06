@@ -30,7 +30,7 @@ MINI_SIGNALS = ("no %s bone" % MINI_ABSENT_BONE,
 
 #: The classes of model this add-on tells apart: a full-size character and a mini. A shader manifest's `supports` is
 #: written in these two tokens.
-MODEL_CLASSES = ("big", "mini")
+MODEL_CLASSES = ("full-size", "mini")
 
 
 def model_object(context=None):
@@ -146,7 +146,7 @@ def is_mini_model(context=None):
 
 
 def model_class(context=None):
-    """`"mini"` or `"big"` - the token a shader manifest's `supports` is written in.
+    """`"mini"` or `"full-size"` - the token a shader manifest's `uma_types` is written in.
 
     Two classes and not a boolean, because a manifest declares a list: a shader written for one class can say so, and
     one that some day suits both names both.

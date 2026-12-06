@@ -1,75 +1,79 @@
 extends = "uma-shader.interface"
 name = "Spork"
-supports = ["big"]
-key_prefix = "spork_"
-group_hints = ["Simple Diff + Shaded", "Simple Diff + Shaded FACE"]
-materials = { default = "Spork Shader", face = "Spork Shader Face", eye = "Spork Eye", eye_inner = "Spork Eye Inner" }
-source_image_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map"]
+uma_types = ["full-size"]
+property_prefix = "spork_"
+shader_group = ["Simple Diff + Shaded", "Simple Diff + Shaded FACE"]
+role_materials = { default = "Spork Shader", face = "Spork Shader Face", eye = "Spork Eye", eye_inner = "Spork Eye Inner" }
+model_map_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map"]
 
-[[parts]]
+[[bodyparts]]
 id = "eye_inner"
-match = ["eye inner", "eye_inner"]
-material = "eye_inner"
+name_contains = ["eye inner", "eye_inner"]
+role = "eye_inner"
 
-[[parts]]
+[[bodyparts]]
 id = "bdy"
-match = ["bdy", "body"]
+name_contains = ["bdy", "body"]
 
-[[parts]]
+[[bodyparts]]
 id = "hair"
-match = ["hair"]
+name_contains = ["hair"]
 
-[[parts]]
+[[bodyparts]]
 id = "brows"
-match = ["mayu"]
-material = "brows"
+name_contains = ["mayu"]
+role = "brows"
 
-[[parts]]
+[[bodyparts]]
 id = "face"
-match = ["face", "mayu"]
-material = "face"
+name_contains = ["face", "mayu"]
+role = "face"
 
-[[parts]]
+[[bodyparts]]
 id = "tail"
-match = ["tail"]
+name_contains = ["tail"]
 
-[[parts]]
+[[bodyparts]]
 id = "eye"
-match = ["eye"]
-material = "eye"
+name_contains = ["eye"]
+role = "eye"
 
-[[textures.default]]
+[[maps]]
 node = "Diffuse Map"
 source = true
 colorspace = "sRGB"
 
-[[textures.default]]
+[[maps]]
 node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"
 
-[[textures.default]]
+[[maps]]
 node = "Base Map"
 replace = ["diff", "base"]
 colorspace = "Non-Color"
 keywords = ["base"]
 
-[[textures.face]]
+[[maps]]
+part = "face"
 node = "Diffuse Map"
 source = true
 colorspace = "sRGB"
 
-[[textures.face]]
+[[maps]]
+part = "face"
 node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"
 
-[[textures.eye_inner]]
+[[maps]]
+part = "eye_inner"
 node = "Diffuse Map"
 source = true
 colorspace = "sRGB"
 
-[[textures.eye_inner]]
+[[maps]]
+part = "eye_inner"
 node = "Shaded Map"
 replace = ["diff", "shad_c"]
 colorspace = "sRGB"

@@ -158,7 +158,7 @@ def table_for(manifest, roles=None):
         # what is missing is named in `problems`. There is no longer a whole table in the file to fall back to - the
         # manifest states overrides - so swapping to it would trade a panel with a red line for a blank one.
         settings, mode = tuple(derived), "derived"
-    materials = manifest.get("materials") or {}
+    materials = manifest.get("role_materials") or {}
     return {
         "id": manifest.get("id") or "",
         "settings": settings,
@@ -215,10 +215,10 @@ def shader_group_names(manifest=None):
     manifest naming no hints drove nothing while the shading run itself still found the group. One rule, in the module
     both halves already import, is what stops the two from disagreeing again.
     """
-    hints = [hint for hint in ((manifest or {}).get("group_hints") or []) if hint]
+    hints = [hint for hint in ((manifest or {}).get("shader_group") or []) if hint]
     if hints:
         return tuple(hints)
-    for part in (manifest or {}).get("parts") or []:
+    for part in (manifest or {}).get("bodyparts") or []:
         if part.get("group"):
             return (part["group"],)
     return ("Uma Shader",)
@@ -351,7 +351,7 @@ def master_material(manifest, role, context=None):
     (`Uma Shader.001`), so the match allows Blender's numeric suffix.
     """
     collection = library_collection(context, (manifest or {}).get("id"))
-    name = ((manifest or {}).get("materials") or {}).get(role)
+    name = ((manifest or {}).get("role_materials") or {}).get(role)
     if collection is None or not name:
         return None
     for obj in collection.all_objects:
@@ -508,8 +508,8 @@ def shader_nodes(material):
         per_role = ShaderManifest.groups_by_role(manifest).get(role or "") if role else None
         if per_role:
             hints = tuple(per_role)
-        elif manifest is not None and manifest.get("group_hints"):
-            hints = tuple(manifest["group_hints"])
+        elif manifest is not None and manifest.get("shader_group"):
+            hints = tuple(manifest["shader_group"])
     return [node for node in material.node_tree.nodes
             if node.type == 'GROUP' and node.node_tree is not None
             and _hint_matches(node.node_tree.name, hints)]
@@ -964,9 +964,9 @@ def material_role(material):
     name = material.name
     if "[" in name and name.endswith("]"):
         part = name[name.rindex("[") + 1:-1]
-        for rule in (MANIFEST or {}).get("parts") or []:
+        for rule in (MANIFEST or {}).get("bodyparts") or []:
             if rule.get("id") == part:
-                return rule.get("material") or ""
+                return rule.get("role") or ""
     # no suffix and no tag: a copy whose part is unknown can only be answered with its own shader's roles, and there
     # is exactly one role that applies to *everything* - `default`.
     return "default"

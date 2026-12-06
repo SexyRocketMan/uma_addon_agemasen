@@ -96,17 +96,17 @@ ROLE_PROPERTY = "uma_shader_role"
 #: `Shading`, `settings`/`sun`/`group_hints` for the control. `settings` may be empty (a shader with nothing to
 #: tune), so it is checked per row rather than required to be non-empty.
 REQUIRED_TEXT = ("id", "name", "blend", "collection", "sun")
-REQUIRED_LIST = ("parts",)
-REQUIRED_DICT = ("textures",)
+REQUIRED_LIST = ("bodyparts", "maps")
+REQUIRED_DICT = ()
 
 #: The classes of model a shader can be built for, and what a manifest that says nothing is taken to support.
 #:
-#: **Absent means `("big",)`**, which is what this add-on was written against: a manifest that forgets the field must
+#: **Absent means `("full-size",)`**, which is what this add-on was written against: a manifest that forgets the field must
 #: not enable a mini, because a mini's export carries none of the maps the shader reads (`_ctrl`, `_base`, `_shad_c`,
 #: `_emi`) - the run produces nonsense rather than failing, so nothing about it announces itself.
-SUPPORTS_FIELD = "supports"
-SUPPORTS = ("big", "mini")
-DEFAULT_SUPPORTS = ("big",)
+SUPPORTS_FIELD = "uma_types"
+SUPPORTS = ("full-size", "mini")
+DEFAULT_SUPPORTS = ("full-size",)
 
 _LOADED = {}
 
@@ -227,8 +227,8 @@ def _derive(manifest, manifest_id, path):
 #: Every key a manifest may state at the top level. A key outside this set is reported rather than ignored, because the
 #: mistake is easy to make and silent: in TOML a bare `key = value` written *after* `[materials]` belongs to that table,
 #: so a shader that meant to say `settings = false` ends up with `materials.settings` and inherits the rows instead.
-KNOWN_KEYS = ("extends", "id", "name", "supports", "blend", "key_prefix", "group_hints", "groups", "materials", "parts",
-              "part_inputs", "textures", "settings", "source_image_nodes", "collection", "sun", "shipped_textures",
+KNOWN_KEYS = ("extends", "id", "name", "uma_types", "blend", "property_prefix", "shader_group", "role_groups", "role_materials", "bodyparts",
+              "bodypart_sockets", "maps", "settings", "model_map_nodes", "collection", "sun", "shipped_textures",
               "outline", "notes")
 
 
@@ -244,7 +244,7 @@ def unknown_keys(manifest):
     for key in sorted(manifest):
         if key not in KNOWN_KEYS:
             problems.append("'%s' is not a key this add-on reads" % key)
-    materials = manifest.get("materials")
+    materials = manifest.get("role_materials")
     if isinstance(materials, dict):
         for role in sorted(materials):
             # `None` is how a child removes a role the interface declared (`expand` pops it), so a name or nothing.
@@ -270,78 +270,75 @@ def validate(manifest):
         elif not manifest[field]:
             problems.append("'%s' is empty" % field)
 
-    materials = manifest.get("materials")
+    materials = manifest.get("role_materials")
     if not isinstance(materials, dict) or not materials.get("default"):
-        problems.append("'materials' has no 'default' entry")
+        problems.append("'role_materials' has no 'default' entry")
         materials = materials if isinstance(materials, dict) else {}
 
-    parts = manifest.get("parts") if isinstance(manifest.get("parts"), list) else []
+    parts = manifest.get("bodyparts") if isinstance(manifest.get("bodyparts"), list) else []
     # A settings row that names no `target` is a socket on the shader's group node, and finding that node needs a group
     # name. With none declared, every such row is created as a property and driven by nothing: the panel moves and the
     # material does not follow, with no message anywhere. Measured, by deleting the key from a manifest: 86 drivers on a
     # character became 332 when it came back, and the 246 that reappeared were all on body parts.
     group_rows = [row for row in (manifest.get("settings") or [])
                   if isinstance(row, dict) and not row.get("target")]
-    declares_group = bool(manifest.get("group_hints")) or any(
+    declares_group = bool(manifest.get("shader_group")) or any(
         isinstance(rule, dict) and rule.get("group") for rule in parts)
     if group_rows and not declares_group:
-        problems.append("%d setting(s) address the shader's own group node, but the manifest names no 'group_hints' - "
+        problems.append("%d setting(s) address the shader's own group node, but the manifest names no 'shader_group' - "
                         "nothing would drive them, and the properties would read as plain numbers"
                         % len(group_rows))
 
     # A per-role group exists because the eye and decal materials are separate graphs: their controls are promoted onto a
     # group of their own. A role that `materials` does not declare can never be matched - the lookup is by the copy's
     # role tag - so a typo would put the controls back to driving nothing, silently.
-    per_role = manifest.get("groups")
+    per_role = manifest.get("role_groups")
     if per_role is not None:
         if not isinstance(per_role, dict):
-            problems.append("'groups' is not a table of role -> node group name")
+            problems.append("'role_groups' is not a table of role -> node group name")
         else:
-            declared = manifest.get("materials") if isinstance(manifest.get("materials"), dict) else {}
+            declared = manifest.get("role_materials") if isinstance(manifest.get("role_materials"), dict) else {}
             for role, names in sorted(per_role.items()):
                 if role not in declared:
-                    problems.append("'groups' names the role %r, which 'materials' does not declare" % role)
-                if not groups_by_role({"groups": {role: names}}):
+                    problems.append("'role_groups' names the role %r, which 'role_materials' does not declare" % role)
+                if not groups_by_role({"role_groups": {role: names}}):
                     problems.append("'groups.%s' is not a node group name, or a list of them" % role)
     for rule in parts:
         if not isinstance(rule, dict):
-            problems.append("a 'parts' entry is not an object: %r" % (rule,))
+            problems.append("a 'bodyparts' entry is not an object: %r" % (rule,))
             continue
         where = "part %r" % rule.get("id")
         if not rule.get("id"):
             problems.append("%s has no 'id' - the part is what a texture keyword is searched with" % where)
-        if not isinstance(rule.get("match"), list) or not rule["match"]:
-            problems.append("%s has no 'match' substrings" % where)
-        if rule.get("material") not in materials:
-            # The value is a **role**, not a material name - the apply step reads `role = rule.get("material")` and
+        if not isinstance(rule.get("name_contains"), list) or not rule["name_contains"]:
+            problems.append("%s has no 'name_contains' substrings" % where)
+        if rule.get("role") not in materials:
+            # The value is a **role**, not a material name - the apply step reads `role = rule.get("role")` and
             # looks the role up in `materials`. The natural mistake is to write the material's own name here, so the
             # sentence says which of the two it wanted instead of accusing the library of missing a material it has.
-            problems.append("%s wears the role %r, which 'materials' does not declare (the roles are %s) - name the "
+            problems.append("%s wears the role %r, which 'role_materials' does not declare (the roles are %s) - name the "
                             "role, not the material inside the library"
-                            % (where, rule.get("material"), ", ".join(sorted(materials)) or "none"))
+                            % (where, rule.get("role"), ", ".join(sorted(materials)) or "none"))
 
-    recipes = manifest.get("textures")
-    recipes = recipes if isinstance(recipes, dict) else {}
+    recipes = maps_by_part(manifest)
     if recipes and "default" not in recipes:
-        problems.append("'textures' has no 'default' recipe, so a part without one of its own gets no textures")
-    # A recipe is chosen by the **part id**, not by the role: `recipes.get(rule["id"])` in the apply step. The shipped
-    # manifests name their parts after their roles, which makes the two spellings look interchangeable - so the mistake
-    # this catches is a block keyed by a role some part wears under a *different* id, which is never read. An inherited
-    # recipe for a role this shader has no part for is not that mistake and stays quiet: the shared half necessarily
-    # offers more recipes than any one shader uses.
+        problems.append("'maps' has no rule with no 'part' (the fallback every bodypart without one of its own takes)")
+    # A rule says which bodypart it is for, in the block itself: `[[maps]] part = "eye"`. The mistake this catches is
+    # naming a **role** there - the two vocabularies shadow each other, and a rule filed under a role no bodypart is
+    # called is never read. An inherited rule for a role this shader has no bodypart for is not that mistake and stays
+    # quiet: the shared half necessarily offers more rules than any one shader uses.
     part_ids = {rule.get("id") for rule in parts if isinstance(rule, dict)}
-    worn_roles = {(rule.get("material") or "default") for rule in parts if isinstance(rule, dict)}
+    worn_roles = {(rule.get("role") or "default") for rule in parts if isinstance(rule, dict)}
     for recipe, rules in recipes.items():
         if recipe not in part_ids and recipe not in ("default", "decal") and recipe in worn_roles:
-            problems.append("'textures.%s' is keyed by the role %r, and a recipe is chosen by the **part id**. No part "
-                            "has the id %r, so this block is never read - key it by the part's id instead"
-                            % (recipe, recipe, recipe))
+            problems.append("a 'maps' rule names the part %r, which is the *role* a bodypart wears and not the bodypart "
+                            "itself - no bodypart has that id, so the rule is never read" % recipe)
         if not isinstance(rules, list):
-            problems.append("the %r texture recipe is not a list" % recipe)
+            problems.append("the %r map rules are not a list" % recipe)
             continue
         for rule in rules:
             if not isinstance(rule, dict) or not rule.get("node"):
-                problems.append("a %r texture rule has no 'node' name" % recipe)
+                problems.append("a %r map rule has no 'node' name" % recipe)
             elif not rule.get("source") and not (isinstance(rule.get("replace"), list)
                                                  and len(rule["replace"]) == 2):
                 problems.append("the %r rule for %r has neither 'source' nor a 2-entry 'replace'"
@@ -354,12 +351,12 @@ def validate(manifest):
                 problems.append("the %r rule for %r asks for the colour space %r; the ones the libraries use are 'sRGB' "
                                 "and 'Non-Color'" % (recipe, (rule or {}).get("node"), space))
 
-    for rule in manifest.get("part_inputs") if isinstance(manifest.get("part_inputs"), list) else []:
+    for rule in manifest.get("bodypart_sockets") if isinstance(manifest.get("bodypart_sockets"), list) else []:
         if not isinstance(rule, dict) or not rule.get("input") or "value" not in rule:
-            problems.append("a 'part_inputs' rule (%r) has no 'input' or no 'value'" % (rule,))
+            problems.append("a 'bodypart_sockets' rule (%r) has no 'input' or no 'value'" % (rule,))
             continue
-        if not any(part.get("id") == rule.get("part") for part in parts):
-            problems.append("'part_inputs' names the part %r, which 'parts' does not declare" % rule.get("part"))
+        if not any(part.get("id") == rule.get("bodypart") for part in parts):
+            problems.append("'bodypart_sockets' names the part %r, which 'bodyparts' does not declare" % rule.get("bodypart"))
 
     outline = manifest.get("outline")
     if outline is not None and (not isinstance(outline, dict) or not isinstance(outline.get("inputs"), dict)):
@@ -411,9 +408,9 @@ def validate(manifest):
             elif not target.get("socket") or not (target.get("node") or target.get("group")):
                 problems.append("the settings row %r names a target without a 'socket', or with neither 'node' nor "
                                 "'group'" % key)
-        role = row.get("material")
+        role = row.get("role")
         if role is not None and isinstance(materials, dict) and role not in materials:
-            problems.append("the settings row %r names the role %r, which 'materials' does not declare"
+            problems.append("the settings row %r names the role %r, which 'role_materials' does not declare"
                             % (key, role))
     return problems
 
@@ -448,15 +445,15 @@ EXTENDS_FIELD = "extends"
 
 #: Keys a shader states for itself and never inherits: they name the shader, its file, or the namespace its settings
 #: properties live in.
-OWN_KEYS = ("id", "name", "blend", "group_hints", "supports", "key_prefix")
+OWN_KEYS = ("id", "name", "blend", "shader_group", "uma_types", "property_prefix")
 
 #: Keys merged entry by entry rather than replaced. A missing entry in the child keeps the parent's; a `null` in the
 #: child removes the role.
-LAID_OVER_KEYS = ("materials", "shipped_textures")
+LAID_OVER_KEYS = ("role_materials", "shipped_textures")
 
 #: Keys replaced per recipe: a shader that binds different nodes writes the whole recipe, one that binds the same
 #: nodes writes nothing and keeps the parent's.
-PER_RECIPE_KEYS = ("textures",)
+PER_RECIPE_KEYS = ("maps",)
 
 #: What a settings row's range fields fall back to when it does not state them - the same numbers
 #: `UmaShaderControl.ensure_properties` applies when a row leaves them out. Applied to number rows only: a colour row
@@ -530,6 +527,21 @@ SOCKET_KINDS = {"NodeSocketFloat": "number", "NodeSocketInt": "number", "NodeSoc
                 "NodeSocketColor": "colour"}
 
 
+def maps_by_part(manifest):
+    """`{bodypart id: [rule, ...]}` from the flat `maps` list, in the order the file states them.
+
+    A rule says which bodypart it is for in the block itself (`[[maps]] part = "eye"`), and a rule with no `part` is
+    the fallback every bodypart without one of its own takes. That is one vocabulary instead of a table key that had to
+    be a part id while the guide called it a role: the mistake a keyed table invited is no longer expressible.
+    """
+    found = {}
+    for rule in (manifest or {}).get("maps") or []:
+        if not isinstance(rule, dict):
+            continue
+        found.setdefault(rule.get("part") or "default", []).append(rule)
+    return found
+
+
 def groups_by_role(manifest):
     """`{role: (group name, ...)}` - one group per role, or several, in the order the manifest lists them.
 
@@ -538,7 +550,7 @@ def groups_by_role(manifest):
     supplies a socket two of them offer.
     """
     found = {}
-    for role, names in ((manifest or {}).get("groups") or {}).items():
+    for role, names in ((manifest or {}).get("role_groups") or {}).items():
         if isinstance(names, str):
             names = [names]
         if isinstance(names, (list, tuple)):
@@ -672,22 +684,22 @@ def key_prefix(manifest):
     carries it, and the deriver has to build a key for a socket no row mentions.
     """
     stated_manifest, _problems = stated((manifest or {}).get("id") or "")
-    prefix = (stated_manifest if isinstance(stated_manifest, dict) else {}).get("key_prefix")
+    prefix = (stated_manifest if isinstance(stated_manifest, dict) else {}).get("property_prefix")
     return prefix if isinstance(prefix, str) else ""
 
 
 def per_part_sockets(manifest):
-    """The group sockets a manifest sets itself: every `part_inputs` and texture-rule `set_inputs` name.
+    """The group sockets a manifest sets itself: every `bodypart_sockets` and map-rule `set_inputs` name.
 
     A socket set per part is not a per-character knob - `Toggle If Face [0=Off,1=On]` is 1 on the face and 0 on the
     body, and one value on the root empty drives both copies to the same number. Computed rather than listed, so a
     rule that stops setting a socket stops holding it back in the same edit.
     """
     names = set()
-    for rule in (manifest or {}).get("part_inputs") or []:
+    for rule in (manifest or {}).get("bodypart_sockets") or []:
         if isinstance(rule, dict) and rule.get("input"):
             names.add(rule["input"])
-    for rules in ((manifest or {}).get("textures") or {}).values():
+    for rules in maps_by_part(manifest).values():
         for rule in rules or []:
             for entry in (rule or {}).get("set_inputs") or []:
                 if isinstance(entry, dict) and entry.get("input"):
@@ -751,7 +763,7 @@ def derivation_problems(manifest, roles, rows, report):
     worn = {role for role, interface, _fed in roles or () if interface}
     for role, names in (sorted(groups_by_role(manifest).items()) if rows else ()):
         if role not in worn:
-            problems.append("'groups' gives the %s role the group %s, and no %s material wears it - that role's "
+            problems.append("'role_groups' gives the %s role the group %s, and no %s material wears it - that role's "
                             "controls are missing from the panel"
                             % (role, " or ".join(repr(name) for name in names), role))
     return problems
@@ -847,7 +859,7 @@ def expand(manifest, seen=()):
     # Settings are resolved before the loop and outside it: a shader that states none still *inherits* the
     # interface's rows, and those have to be flattened out of their section blocks and given their property names,
     # which is what reading the child's keys alone would miss.
-    prefix = manifest.get("key_prefix") or ""
+    prefix = manifest.get("property_prefix") or ""
     parent_rows = [normalise_row(row, prefix) for row in rows_from_settings(parent.get("settings"))]
     child_rows = [normalise_row(row, prefix) for row in rows_from_settings(manifest.get("settings"))]
     stated_settings = "settings" in manifest
@@ -865,11 +877,15 @@ def expand(manifest, seen=()):
                     table[entry] = name
             merged[key] = table
         elif key in PER_RECIPE_KEYS:
-            recipes = dict(parent.get(key) or {})
-            recipes.update(value or {})
-            merged[key] = recipes
+            # `maps` is one flat list of rules, each naming the bodypart it is for. The child's rules come first and
+            # the parent's follow for every bodypart the child did not write a rule for: a shader that restates the
+            # body's maps does not lose the shared half's eye rules, and a bodypart the child does cover is its own.
+            child_parts = {(rule.get("part") or "default") for rule in (value or []) if isinstance(rule, dict)}
+            merged[key] = [rule for rule in (value or []) if isinstance(rule, dict)] + \
+                          [rule for rule in (parent.get(key) or [])
+                           if isinstance(rule, dict) and (rule.get("part") or "default") not in child_parts]
         else:
-            # `parts`, `source_image_nodes`, `part_inputs` and anything added later: the child's list or table is
+            # `bodyparts`, `model_map_nodes`, `bodypart_sockets` and anything added later: the child's list or table is
             # behaviour of its own - a part list is ordered, first substring wins - so it is taken whole.
             merged[key] = value
     if manifest.get("settings") is False or (stated_settings and manifest.get("settings") is None):
@@ -882,12 +898,12 @@ def expand(manifest, seen=()):
         merged["settings"] = merge_settings(parent_rows, child_rows)
     # A part rule that names no material means the `default` role: the interface writes the shared table once without
     # repeating it on every row, and `validate` would otherwise refuse the expansion for naming `None`.
-    if isinstance(merged.get("parts"), list):
-        merged["parts"] = [dict(rule, material=rule.get("material", "default")) if isinstance(rule, dict) else rule
-                           for rule in merged["parts"]]
-    # `key_prefix` named the namespace the rows' keys were completed from; the expansion is the flat object a reader
+    if isinstance(merged.get("bodyparts"), list):
+        merged["bodyparts"] = [dict(rule, role=rule.get("role", "default")) if isinstance(rule, dict) else rule
+                           for rule in merged["bodyparts"]]
+    # `property_prefix` named the namespace the rows' keys were completed from; the expansion is the flat object a reader
     # knows, so it does not carry the field that built it.
-    merged.pop("key_prefix", None)
+    merged.pop("property_prefix", None)
     return merged, problems
 
 
@@ -961,7 +977,7 @@ def looks_like_a_manifest(manifest):
     for field in REQUIRED_DICT:
         if not isinstance(manifest.get(field), dict) or not manifest[field]:
             return False
-    materials = manifest.get("materials")
+    materials = manifest.get("role_materials")
     return isinstance(materials, dict) and bool(materials.get("default"))
 
 

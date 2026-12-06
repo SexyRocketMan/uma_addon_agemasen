@@ -1,39 +1,40 @@
 extends = "uma-shader.interface"
 name = "Example (diffuse only)"
-supports = ["big", "mini"]
-key_prefix = "example_"
-group_hints = ["Example Shader"]
-materials = { default = "Example Shader", eye = "Example Shader" }
-source_image_nodes = ["mmd_base_tex", "Image Texture"]
+uma_types = ["full-size", "mini"]
+property_prefix = "example_"
+shader_group = ["Example Shader"]
+role_materials = { default = "Example Shader", eye = "Example Shader" }
+model_map_nodes = ["mmd_base_tex", "Image Texture"]
 settings = false
 
-[[parts]]
+[[bodyparts]]
 id = "bdy"
-match = ["bdy", "body"]
+name_contains = ["bdy", "body"]
 
-[[parts]]
+[[bodyparts]]
 id = "hair"
-match = ["hair"]
+name_contains = ["hair"]
 
-[[parts]]
+[[bodyparts]]
 id = "face"
-match = ["face"]
+name_contains = ["face"]
 
-[[parts]]
+[[bodyparts]]
 id = "tail"
-match = ["tail"]
+name_contains = ["tail"]
 
-[[parts]]
+[[bodyparts]]
 id = "eye"
-match = ["eye"]
-material = "eye"
+name_contains = ["eye"]
+role = "eye"
 
-[[textures.default]]
+[[maps]]
 node = "Diffuse Map"
 replace = ["diff", "diff"]
 colorspace = "sRGB"
 
-[[textures.eye]]
+[[maps]]
+part = "eye"
 node = "Diffuse Map"
 replace = ["diff", "diff"]
 colorspace = "sRGB"

@@ -226,8 +226,8 @@ def part_rule(manifest, material_name):
     keyword search is given (`find_file_by_keywords(tex_dir, [part_type, "ctrl"])`).
     """
     lowered = material_name.lower()
-    for rule in manifest.get("parts") or []:
-        if any(needle in lowered for needle in rule.get("match") or []):
+    for rule in manifest.get("bodyparts") or []:
+        if any(needle in lowered for needle in rule.get("name_contains") or []):
             return rule
     return None
 
@@ -683,7 +683,7 @@ def apply_decal_material(manifest, masters, decal_names, meshes):
     master = (masters or {}).get("decal")
     if master is None:
         return report
-    recipes = manifest.get("textures") or {}
+    recipes = ShaderManifest.maps_by_part(manifest)
     recipe = recipes.get("decal") or recipes.get("default") or []
     # A master that cannot be drawn is worse than the material it would replace: every copy comes out as a lit,
     # untextured sheet lying over the art it was meant to show, and nothing raises because the copy was made. A library
@@ -1186,10 +1186,10 @@ def shader_group_names(manifest):
     recorded there: Spork ships both `Simple Diff + Shaded` and `Simple Diff + Shaded FACE`, and a substring test
     made one match the other.
     """
-    hints = [hint for hint in ((manifest or {}).get("group_hints") or []) if hint]
+    hints = [hint for hint in ((manifest or {}).get("shader_group") or []) if hint]
     if hints:
         return tuple(hints)
-    for part in (manifest or {}).get("parts") or []:
+    for part in (manifest or {}).get("bodyparts") or []:
         if part.get("group"):
             return (part["group"],)
     # One resolver, shared with the shading control: the two used to fall back differently, and the control - which
@@ -1233,7 +1233,7 @@ def base_map_node_name(manifest):
     the wrong socket, every slot resolved to no image, `cutout_mask_for` returned no mask, and `apply_cutout` returned
     before `bind_cutout` - so the cutout *and the whole exported-normal offset* did not apply.
     """
-    for recipes in ((manifest or {}).get("textures") or {}).values():
+    for recipes in ShaderManifest.maps_by_part(manifest or {}).values():
         for recipe in recipes or []:
             node = recipe.get("node")
             if node and "base" in (recipe.get("replace") or []):
@@ -1913,7 +1913,7 @@ def wire_outline_shell(operator, obj, blend_file, manifest, masters, steps=None,
         # the measurement and why the two copies were not interchangeable with the shader's own library).
         outline_group, outline_material = ensure_outline_library(
             outline_blend, group_name,
-            (manifest.get("materials") or {}).get(outline["material"]) if outline.get("material") else "",
+            (manifest.get("role_materials") or {}).get(outline["material"]) if outline.get("material") else "",
             manifest["id"])
         if outline_material is not None and outline.get("material"):
             outline_masters[outline["material"]] = outline_material
@@ -2677,7 +2677,7 @@ def library_masters(collection, manifest):
     which would hand back the first library's material whose name matches - Blender renames the second library's to
     `Uma Shader.001`, and that suffix is the only thing that tells the two apart by name.
     """
-    names = manifest.get("materials") or {}
+    names = manifest.get("role_materials") or {}
     found = {}
     for obj in collection.all_objects:
         for slot in obj.material_slots:
@@ -2759,10 +2759,10 @@ def ensure_library(manifest, blend_file, context):
 
     masters = library_masters(collection, manifest)
     notes = []
-    if len(masters) < len(manifest.get("materials") or {}):
+    if len(masters) < len(manifest.get("role_materials") or {}):
         notes.append("%r carries %d of the %d materials the manifest names (%s); the sphere is what holds them, so "
                      "a scene whose sphere was deleted shades from what is left"
-                     % (collection.name, len(masters), len(manifest.get("materials") or {}),
+                     % (collection.name, len(masters), len(manifest.get("role_materials") or {}),
                         ", ".join(sorted(masters))))
     return collection, masters, notes
 
@@ -2898,7 +2898,7 @@ def leave_mode_as_found(context, mode):
 def unsupported_class(manifest, context):
     """`(model class, classes the manifest supports)` when this shader cannot shade this model, else `None`.
 
-    A manifest declares what it was built for (`supports`, absent meaning `("big",)`), and the classes are not
+    A manifest declares what it was built for (`uma_types`, absent meaning `("full-size",)`), and the classes are not
     interchangeable: a mini's export carries `_diff` textures and none of the `_ctrl`/`_base`/`_shad_c`/`_emi` maps the
     shader reads, so the run does not fail - it produces nonsense. Both the button's `poll` and the run itself ask here,
     because a poll a keymap or a script can step around is not the whole answer.
@@ -3048,8 +3048,8 @@ class ApplyShader(bpy.types.Operator):
             return {'CANCELLED'}
 
         # 遍历选中模型的材质槽
-        source_nodes = manifest.get("source_image_nodes") or []
-        recipes = manifest.get("textures") or {}
+        source_nodes = manifest.get("model_map_nodes") or []
+        recipes = ShaderManifest.maps_by_part(manifest)
         # Only the slots this run will actually touch are counted, so the status line's "3 of 7" is true rather than
         # a number that includes slots the manifest skips.
         # The slots this run will touch: a material the manifest has a rule for *and* that is not a decal part
@@ -3157,12 +3157,12 @@ class ApplyShader(bpy.types.Operator):
                 tex_diff = os.path.basename(img_path)
 
                 # 找到该部位对应的 shader 材质：from *this* shader's library copy, not by name
-                role = rule.get("material")
+                role = rule.get("role")
                 uma_shader = masters.get(role)
                 if uma_shader is None:
                     problem = ("%s: the %s library carries no %r material (%s); that slot is left as it was"
                                % (old_mat.name, manifest["blend"], role,
-                                  (manifest.get("materials") or {}).get(role)))
+                                  (manifest.get("role_materials") or {}).get(role)))
                     problems_seen.append(problem)
                     self.report({'WARNING'}, problem)
                     continue
@@ -3227,8 +3227,8 @@ class ApplyShader(bpy.types.Operator):
                     bind_texture(nodes, texture_rule, tex_dir, tex_diff, img_path, part_type)
 
                 # 部位自己的开关（脸部的 Toggle If Face，等等）
-                for spec in manifest.get("part_inputs") or []:
-                    if spec.get("part") == part_type:
+                for spec in manifest.get("bodypart_sockets") or []:
+                    if spec.get("bodypart") == part_type:
                         set_group_input(nodes, spec)
         if steps:
             steps.mark("copy materials and bind textures")
@@ -3241,7 +3241,7 @@ class ApplyShader(bpy.types.Operator):
         if decal_report["materials"]:
             steps and steps.note("decal materials: %d unlit %r copy(ies), %d map(s) bound"
                                  % (decal_report["materials"],
-                                    (manifest.get("materials") or {}).get("decal"), decal_report["bound"]))
+                                    (manifest.get("role_materials") or {}).get("decal"), decal_report["bound"]))
         for note in decal_report["notes"]:
             print(f"[uma_addon] {note}")
 
@@ -3417,9 +3417,9 @@ class ApplyShader(bpy.types.Operator):
         # Looper leaving the tears alone is normal - so this is a note rather than a warning: the list is what to compare
         # `match` against when a part looks untouched.
         if unmatched_parts:
-            steps and steps.note("%d slot(s) matched no 'parts' rule and were left as they were: %s"
+            steps and steps.note("%d slot(s) matched no 'bodyparts' rule and were left as they were: %s"
                                  % (len(unmatched_parts), ", ".join(sorted(set(unmatched_parts))[:8])))
-            print("[uma_addon] shading: %d slot(s) matched no 'parts' rule - %s"
+            print("[uma_addon] shading: %d slot(s) matched no 'bodyparts' rule - %s"
                   % (len(unmatched_parts), ", ".join(sorted(set(unmatched_parts))[:8])))
 
         # Slots that were skipped rather than aborting the run, said once at the end where they cannot be missed.

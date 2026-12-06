@@ -1,53 +1,56 @@
 # The half of a shader manifest that every shader states the same way.
 #
 # A shader names this file with `extends` and keeps only what it does differently; the loader merges the two. Nothing
-# here belongs to one shader: the roles, the texture recipes they share, and the outline.
+# here belongs to one shader: the roles, the maps they share, and the outline.
 
-# role -> the library's master material. A shader's own `materials` extend this table, and `null` removes a role.
-materials = { brows = "Uma Brows", decal = "Uma Decal", outline = "Uma Outline Material" }
-# role -> the group that role's material wears, when it is not the shader's own group. The eye and the decal are graphs
-# of their own, so their controls sit on a group of their own.
-# role -> the group that role's material wears, when it is not the shader's own group. A role may wear several, in the
-# order here: the eye's cry controls are on one graph and its highlight colours on another.
-groups = { eye = ["Cry system", "NodeGroup"], decal = "Decal Shader" }
+# role -> the library's master material. A shader's own `role_materials` extend this table, and `null` removes a role.
+role_materials = { brows = "Uma Brows", decal = "Uma Decal", outline = "Uma Outline Material" }
+# role -> the group or groups that role's material wears, in the order its controls should read. A role may wear several.
+role_groups = { eye = ["Cry system", "NodeGroup"], decal = "Decal Shader" }
 # The collection `Shading` appends the library's materials into, and the light direction it brings with it.
 collection = "Icosphere of Materials Collection"
 sun = "Uma Sun [DO NOT DELETE]"
-# Images that ship with the add-on, so a texture recipe can bind one by name.
+# Images that ship with the add-on, so a map rule can bind one by name.
 shipped_textures = { blush = "shipped_textures/blush.png" }
 
-# The image nodes a role's material has, and what fills them. `source` takes the model's own map, `replace` looks one up
-# by filename keyword, and `optional` means the export may not carry that map. Add a block when a role's material gains
-# an image node.
-[[textures.brows]]
+# The image node a bodypart's material has, and what fills it. `part` names the bodypart (nothing means the fallback
+# every bodypart without rules of its own takes), `source` takes the model's own map, `replace` looks one up by filename
+# keyword, and `optional` means the export may not carry that map.
+[[maps]]
+part = "brows"
 node = "Diffuse Map"
 source = true
 colorspace = "sRGB"
 
-[[textures.eye]]
+[[maps]]
+part = "eye"
 node = "Iris Map"
 source = true
 colorspace = "sRGB"
 
-[[textures.eye]]
+[[maps]]
+part = "eye"
 node = "Highlight Map 0"
 replace = ["eye0", "eyehi00"]
 colorspace = "Non-Color"
 optional = true
 
-[[textures.eye]]
+[[maps]]
+part = "eye"
 node = "Highlight Map 1"
 replace = ["eye0", "eyehi01"]
 colorspace = "Non-Color"
 optional = true
 
-[[textures.eye]]
+[[maps]]
+part = "eye"
 node = "Highlight Map 2"
 replace = ["eye0", "eyehi02"]
 colorspace = "Non-Color"
 optional = true
 
-[[textures.decal]]
+[[maps]]
+part = "decal"
 node = "Decal Map"
 source = true
 colorspace = "sRGB"
