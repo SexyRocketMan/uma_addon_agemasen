@@ -1,6 +1,25 @@
 # Blender add-on 2.43.0
 
-Released 6 December 2026. Pairs with AgemaViewer **3.8**.
+I haven't done releases here in a while, so I'll note down all the major changes I remember since last one:
+- Added a unified shader control panel (so you don't have to change the values in each slot). It stores the shader values on the uma root empty as plain custom properties, and those are wired via drivers to each shader copy.
+- Shading setup reworked:
+-- Shaders are shipped as a directory - library file and a toml manifest. This should make adding user shaders actually viable.
+-- Looper's shader updated to 0.26 (@looperhonstropy)
+-- Added Sporks shader (@HoldsUpSpork)
+-- Added a simple unlit shader (example for users adding their own shaders)
+-- Added an automatic face normal transfer from a static donor as an optional step during the shading setup
+- MMR dropped as a dependency
+- Added a pregnancy toggle
+- Added an optional advanced morphs setup step to the shading setup - uv animations mostly
+- Added a morph control panel that allows you to select a subset using the morph prefix (Eye_, Mouth_), search the list and display only keyframed/driven morphs
+- Uma Outlines reworked to support transparency on the shell using the same texture channel as the shaders. The new version uses the outline normals by default (UV4). The outlines setup writes attrubutes for the geonode setup, keep that in mind
+- Shading and outlines setup decoupled 
+- Diffuse texture is now set as the active one so you can use solidview with textures enabled - make sure to enable backface culling so the outlines don't block the real geometry
+- Controller generation should work with chibis now
+
+---
+
+The release record.
 
 | | |
 |---|---|
