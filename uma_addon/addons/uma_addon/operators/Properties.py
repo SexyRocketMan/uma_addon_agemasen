@@ -426,8 +426,8 @@ class UmaScene(bpy.types.PropertyGroup):
     fix_outlines: BoolProperty(
         name="Contain the outline",
         default=True,
-        description="Not drawn any more: the shell is always contained, because with this off the outline offset from "
-                    "the model's origin and drew far too large. Kept so a file that carries the property still opens")
+        description="Point the outline at the scene camera and give the shell a usable width. Off leaves it "
+                    "offsetting from the model's origin, which draws it far too large")
 
     outline_in_viewport: BoolProperty(
         name="Outline in the viewport",

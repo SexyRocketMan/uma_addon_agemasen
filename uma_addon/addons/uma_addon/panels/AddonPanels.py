@@ -592,13 +592,16 @@ def _draw_shading_switches(layout, scene_props, context=None):
     how many controls a character has, and a row that reads the name without it raises `NameError` on every redraw -
     which `Tools/verify_face_rig.py`'s panel smoke test catches.
 
-    **Two rows are deliberately not here.** "Contain the outline" is gone because what it switched is no longer
-    optional: the shell has to be pointed at the camera, given the model's own width and given its material, and with
-    the switch off it offset from the model's origin and drew far too large. `Outlines` does all three unconditionally
-    now, and the property stays registered so a file that carries it still opens. The face rig is work in progress and
-    is drawn only when this add-on's preferences say to show such rows.
+    **One row is deliberately not here.** The face rig is work in progress, so it is drawn only when this add-on's
+    preferences say to show such rows.
+
+    "Contain the outline" stays, and it is load-bearing: it is what points the shell at the scene camera, writes the
+    model's own per-vertex width and gives the shell its material (`Umashader.contain_outline`). Off is a usable
+    state - a shell that keeps whatever the library's group was set to - not a broken one, so it is a switch a user
+    can mean.
     """
     context = context or bpy.context
+    layout.prop(scene_props, "fix_outlines")
     layout.prop(scene_props, "shader_control")
     layout.prop(scene_props, "advanced_morphs", text="Advanced morphs setup")
     layout.prop(scene_props, "share_identical_materials", text="Share identical materials")
