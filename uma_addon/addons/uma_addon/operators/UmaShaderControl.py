@@ -563,7 +563,7 @@ def interface_of(node):
         default = getattr(item, "default_value", None)
         try:
             default = tuple(float(component) for component in default)
-        except TypeError:
+        except (TypeError, ValueError):
             pass
         found[item.name] = {"type": getattr(item, "socket_type", "?"),
                             "default": default,
