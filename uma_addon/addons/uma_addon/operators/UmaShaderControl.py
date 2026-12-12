@@ -561,10 +561,19 @@ def interface_of(node):
         if getattr(item, "item_type", "SOCKET") != 'SOCKET' or getattr(item, "in_out", None) != 'INPUT':
             continue
         default = getattr(item, "default_value", None)
-        try:
-            default = tuple(float(component) for component in default)
-        except TypeError:
+        if isinstance(default, str):
+            # A menu socket's default is its chosen item's *name* and a string socket's is its text. Iterating one
+            # yields characters: `float('L')` raises `ValueError`, and an empty default silently gives `()` - neither
+            # is the value, and one of them took the whole panel down. Neither type is a knob (`SOCKET_KINDS`), so text
+            # is copied out as text.
             pass
+        else:
+            try:
+                default = tuple(float(component) for component in default)
+            except (TypeError, ValueError):
+                # No default value may take the panel down: this read is the first thing every derivation does, and a
+                # raise here reached `draw_shading_control` and `hook()` with nothing between them and the UI.
+                pass
         found[item.name] = {"type": getattr(item, "socket_type", "?"),
                             "default": default,
                             "min": getattr(item, "min_value", None),

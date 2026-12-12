@@ -463,6 +463,12 @@ def material_identity(material):
             if not hasattr(socket, "default_value"):
                 continue
             value = socket.default_value
+            if isinstance(value, str):
+                # A menu socket's default is the chosen item's name. It is part of the look, so it enters the identity
+                # - prefixed, so text can never collide with the rendering of a number that happens to read the same,
+                # and never through `float()`, which raises `ValueError` on it.
+                values.append("text:" + value)
+                continue
             try:
                 values.append(",".join("%.6f" % float(item) for item in value))
             except TypeError:
