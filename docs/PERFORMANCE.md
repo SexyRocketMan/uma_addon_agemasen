@@ -113,13 +113,39 @@ for the mode the object already had** — 171 of 172 at `super_face.make_constra
 evaluation per bone, which is the only reason any of this is slow.
 
 The groups of 31 above are that loop: each iteration of the binding loop set the active object, switched to `EDIT`
-twice and back to `POSE` — 74 ms of a press per iteration, for work that is three `bone.constraints.new` calls. A pose
-bone's constraints are editable in `OBJECT` mode, so the first of those to go is the `mode_set('POSE')` the binding loop
-carried at `Controller.py:1373`: **54 calls, every one of them decorative, 0.99-1.05 s of a press**. It leaves the
-boundary count at **1082** and the decorative count at **66**, on a rig identical by fingerprint
-(`Tools/verify_controller.py`, questions 6-8). Extending the same treatment to the rest of the loop and to `super_face`
-is the rest of the work: the constraints still have to be created after the edit session that makes their bones, so
-their creation is deferred per session rather than removed.
+twice and back to `POSE` — 74 ms of a press per iteration, for work that is three `bone.constraints.new` calls. That
+loop and the parent pass after it now share **one edit session each**: the MMD rest data the binding loop reads (head,
+tail and roll, which 5.3 only exposes through `edit_bones`) is read once into plain tuples, the bones are made in one
+session, the collection assign happens after it, and the parent pass reparents in one. A pose bone's constraints are
+editable in `OBJECT` mode, so the binding loop's `mode_set('POSE')` is gone outright. Both loops leave single calls
+where they had 54 and 52, and the rig is identical by fingerprint (`Tools/verify_controller.py`, questions 6-8).
+
+What is left to do is `super_face` (172 calls, 171 of them decorative, 1.5-2.0 s) and rigify's own sessions. Extending
+the same treatment there is a different change: those constraints still have to be created after the edit session that
+makes their bones, so their creation is deferred per session rather than removed.
+
+**Which path every number below belongs to.** A press reaches `uma.mmr_rig` two ways, and they are not comparable:
+
+* **`mmr-only`** - `uma.mmr_rig` called on its own, which is what `Tools/verify_controller.py` does by default and what
+  the numbers below were recorded on. rigify's 408 legacy copy switches are still in it (`bones.py:244` and `:246`,
+  204 calls each).
+* **`with-batcher`** - `uma.rigify_chains`, the button a user presses (`--button` in the gate). It installs
+  `RigifyCopyBatch.Batcher` before handing over, so those 408 calls are gone from the table and every remaining number
+  is smaller. `ModeProbe`'s summary line carries `path=`, and the gate keys its baseline by it, because a baseline from
+  one path is neither a floor nor a ceiling for the other.
+
+The same two changes measured on both, back to back on one machine (**measured**; the chibi is
+`1001_Special Week.pmx`, which is the chibi of the full-size reference model):
+
+| path | fixture | before | after | what was removed |
+|---|---|---|---|---|
+| `mmr-only` | `1001_00` (full-size) | 1136 calls, 10.4-11.8 s of a 11.0-12.4 s press | **875 calls**, 8.49 s of 9.05 s | the binding loop's `mode_set('POSE')` (54 calls, all decorative) |
+| `with-batcher` | `1001_Special Week` (chibi) | 501 calls, 5.59 s of a 6.32 s span | **382 calls**, 3.71 s of a 4.55 s span | the same, plus one edit session for each of the two parent loops |
+
+Both keep the rig identical by fingerprint, so the seconds are what moved: **−207 boundaries and −0.82 s** on the bare
+path, **−119 boundaries and −1.88 s** on the button path, where the same loops are a larger share because the batcher
+has already taken rigify's copies out. After them the Controller-side sites are single calls (43-63 ms each) and what is
+left of the table is rigify's own: `super_face.py:654` at 172 calls with 171 of them decorative.
 
 **These walls are upper bounds.** The machine was not idle during the run (~32% CPU with no Blender running, from other
 processes), so absolute seconds read high; the comparisons are back-to-back, and the add-on's own `timings:` lines agree

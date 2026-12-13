@@ -1120,6 +1120,19 @@ class MMRRig(bpy.types.Operator):
         rigify.matrix_world = RIG.matrix_world # 吸附位置
 
         # 设置父子级
+        # One session to read the MMD rest data and one to write the bones: a mode switch per iteration could not
+        # change anything the iteration then reads, and each one forced a dependency-graph evaluation
+        # (`docs/PERFORMANCE.md` §3.3).
+        bpy.context.view_layer.objects.active = mmd_arm
+        bpy.ops.object.mode_set(mode='EDIT')
+        mmd_rest = {name: (bone.head.copy(), bone.tail.copy(), bone.roll)
+                    for name, bone in mmd_arm.data.edit_bones.items()}
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+        bpy.context.view_layer.objects.active = rigify
+        bpy.ops.object.mode_set(mode='EDIT')
+        rigify_edit_bones = rigify.data.edit_bones
+        parents = []
         for key, value in config.items():
 
             # 原始矩阵
@@ -1131,29 +1144,20 @@ class MMRRig(bpy.types.Operator):
 
             value = 'ORG-' + value
 
-            # 进入RIG的编辑模式
-            bpy.context.view_layer.objects.active = rigify
-            bpy.ops.object.mode_set(mode='EDIT')
-            # 进入mmd_arm的编辑模式
-            bpy.context.view_layer.objects.active = mmd_arm
-            bpy.ops.object.mode_set(mode='EDIT')
-
-            mmd_edit_bones = mmd_arm.data.edit_bones
-            rigify_edit_bones = rigify.data.edit_bones
-
             if 'eye' in value:
                 continue
 
+            rest = mmd_rest.get(key)
+
             # 检查骨骼是否存在
-            if key in mmd_edit_bones and value in rigify_edit_bones:
+            if rest is not None and value in rigify_edit_bones:
                 # 获取骨骼对象
-                mmd_bone = mmd_edit_bones[key]
                 rigify_bone = rigify_edit_bones[value]
                 # 新建骨骼
                 new_bone = rigify_edit_bones.new(name=value + '_parent')
-                new_bone.head = mmd_bone.head  # 复制头位置
-                new_bone.tail = mmd_bone.tail  # 复制尾位置
-                new_bone.roll = mmd_bone.roll  # 复制旋转
+                new_bone.head = rest[0]  # 复制头位置
+                new_bone.tail = rest[1]  # 复制尾位置
+                new_bone.roll = rest[2]  # 复制旋转
                 new_bone.parent = rigify_bone  # 设置父级
 
                 # 获取骨骼矩阵
@@ -1174,13 +1178,16 @@ class MMRRig(bpy.types.Operator):
                 new_bone_matrix = new_bone_world_matrix @ rigify.matrix_world.inverted()
                 new_bone.matrix = new_bone_matrix
 
-                bpy.ops.object.mode_set(mode='POSE')
-
-                # 加入集合
-                bone = rigify.pose.bones.get(value + '_parent')
-                rigify.data.collections_all['ORG'].assign(bone)
+                parents.append(value + '_parent')
             else:
                 print(f"骨骼 {key} 或 {value} 不存在于骨架中")
+
+        # 加入集合, after the session that makes the bones
+        bpy.ops.object.mode_set(mode='POSE')
+        for name in parents:
+            bone = rigify.pose.bones.get(name)
+            if bone is not None:
+                rigify.data.collections_all['ORG'].assign(bone)
 
         # 设置捩骨
         Twist_bones = [
@@ -1266,21 +1273,22 @@ class MMRRig(bpy.types.Operator):
         bpy.ops.object.mode_set(mode='EDIT')
 
         if not mmr.ORG_mode:
+            # One session for every parent: the per-iteration switch this replaces could not change what an iteration
+            # reads (`docs/PERFORMANCE.md` §3.3).
+            bpy.context.view_layer.objects.active = rigify
+            bpy.ops.object.mode_set(mode='EDIT')
+            edit_bones = rigify.data.edit_bones
             for key, value in config.items():
                 if 'eye' in value:
                     continue
 
                 value1 = 'ORG-' + value + '_parent'
 
-                # 进入编辑模式
-                bpy.context.view_layer.objects.active = rigify
-                bpy.ops.object.mode_set(mode='EDIT')
+                bone = edit_bones.get(value1)
 
-                bone = rigify.data.edit_bones.get(value1)
-
-                if value1 in rigify.data.edit_bones:
+                if bone is not None:
                     # 父级
-                    bone.parent = deform_parent_bone(rigify.data.edit_bones, value, bone)
+                    bone.parent = deform_parent_bone(edit_bones, value, bone)
 
         eye_pt = ['eye.L', 'eye.R']
 
