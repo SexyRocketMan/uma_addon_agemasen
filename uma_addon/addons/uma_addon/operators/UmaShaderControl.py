@@ -1272,7 +1272,6 @@ def hook(context, roots=None, materials=None):
             # table here to derive and no fault to report.
             use_table(context, manifest=manifest, materials=group)
             seed_from_copies(root, group)
-            adopt_choices(root, group)
 
     # the property *order* Blender's own list shows: once per root over the union of the keys she wears (calling
     # `reorder_properties` per shader would move each shader's keys into their own order and undo the previous
@@ -2025,45 +2024,77 @@ def _choice_socket(material, name):
     return None
 
 
+def _copy_label(material):
+    """A short name for one of her copies: the part in brackets when the name carries one, else the material's name."""
+    name = material.name or ""
+    if " [" in name and name.endswith("]"):
+        return name.split(" [", 1)[1][:-1]
+    return name
+
+
 def _draw_choices(layout, materials):
-    """One dropdown per menu socket, drawn from a copy because that is where the value lives.
+    """One dropdown per menu socket **per copy**, because a choice lives on the material and nowhere else.
 
     Blender draws a menu socket's `default_value` as a dropdown - its RNA property is an `ENUM` whose items come from
     the group - so this module never states the item names, and a menu added to a shader appears here with no code.
 
-    One row rather than one per copy: a shaded character wears **one** graph on nine materials, all holding the same
-    value, so a row per copy would be nine dropdowns saying the same thing and changing one would move a ninth of the
-    look. `adopt_choices` is what puts the rest in step, on the same `Hook up` that writes the drivers.
+    A row per copy is the honest shape: a menu cannot be a property on her root and no driver can write one, so two
+    parts of one character are free to differ and this is the only place that is set. Measured on a shaded 1001/00, one
+    graph on nine materials holds the menu on six of them - body, face, face piece, hair, brows, tail - so six rows per
+    socket. `Match every copy` sets them all at once for the common case where one look is wanted; it is a button
+    rather than something `Hook up` does, because a run that silently flattened six parts into one would take away the
+    per-part control this draws.
     """
     if not CHOICES or not materials:
         return
+    ordered = sorted(materials, key=lambda item: item.name)
     rows = []
     for choice in CHOICES:
-        holders = []
-        for material in sorted(materials, key=lambda item: item.name):
-            socket = _choice_socket(material, choice["input"])
-            if socket is not None:
-                holders.append(socket)
+        holders = [(material, _choice_socket(material, choice["input"])) for material in ordered]
+        holders = [(material, socket) for material, socket in holders if socket is not None]
         if holders:
             rows.append((choice, holders))
     if not rows:
         return
-    column = layout.column(align=True)
-    column.label(text="Choices - Hook up puts every copy in step")
+    header = layout.row(align=True)
+    header.label(text="Choices - one per copy; a menu cannot be driven")
+    header.operator(ShaderControlChoicesSync.bl_idname, text="Match every copy", icon='DUPLICATE')
     for choice, holders in rows:
-        row = column.row(align=True)
-        row.prop(holders[0], "default_value", text=choice["name"])
-        differing = [socket for socket in holders[1:] if socket.default_value != holders[0].default_value]
-        if differing:
-            row.label(text="%d cop(ies) differ - Hook up" % len(differing), icon='ERROR')
+        column = layout.column(align=True)
+        column.label(text=choice["name"])
+        for material, socket in holders:
+            column.row(align=True).prop(socket, "default_value", text=_copy_label(material))
+
+
+class ShaderControlChoicesSync(bpy.types.Operator):
+    """Set every copy of this character's menu sockets to the first copy's value.
+
+    The one-look case, for a user who does not want to set six parts by hand. It is opt-in because the per-copy rows
+    are the point: flattening them on every `Hook up` would make per-part menus unreachable.
+    """
+    bl_idname = "uma.shader_choices_sync"
+    bl_label = "Match every copy"
+
+    def execute(self, context):
+        use_table(context)
+        character, materials = panel_character(context)
+        if character is None or not materials:
+            self.report({'WARNING'}, "select a uma first: the choices are her copies' own")
+            return {'CANCELLED'}
+        use_table(context, manifest=shader_of(sorted(materials, key=lambda item: item.name)[0], context),
+                  materials=materials)
+        changed = adopt_choices(character, materials)
+        self.report({'INFO'}, "%d menu value(s) matched across %d copy(ies)" % (changed, len(materials)))
+        return {'FINISHED'}
 
 
 def adopt_choices(root, materials):
-    """Put every copy's menu sockets on the first copy's value, so one dropdown is one look.
+    """Put every copy's menu sockets on the first copy's value - the "one look" button, not a run's default.
 
-    A choice cannot be driven, so it cannot be a property on her root the way a setting is - the value lives on each
-    copy's own socket. This is the half of "one place sets the look" that the driver cannot do for a menu, and it rides
-    on `Hook up` because that is already the operation that makes her materials agree with her values.
+    A choice cannot be driven, so it cannot be a property on her root the way a setting is: the value lives on each
+    copy's own socket, and the panel draws one row per copy so two parts can differ. This is what `uma.shader_choices_sync`
+    calls when a user asks for one look instead, and it is deliberately not part of `Hook up` - a run that flattened the
+    six parts on every character would make the per-copy rows above it pointless.
     """
     changed = 0
     for choice in CHOICES:
