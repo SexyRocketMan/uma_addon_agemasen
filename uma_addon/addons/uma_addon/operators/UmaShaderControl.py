@@ -674,6 +674,7 @@ def character_materials(objects):
     the whole control - no drivers, no verification, no panel row, and a `status()` that says "baked".
     """
     found = []
+    seen_slots = set()
     for obj in objects:
         if obj is None or is_library_object(obj) or not hasattr(obj, "material_slots"):
             continue
@@ -681,8 +682,20 @@ def character_materials(objects):
             material = slot.material
             if material is None or is_library_material(material) or material in found:
                 continue
+            seen_slots.add(material.name)
             if shader_nodes(material) or material.get(ShaderManifest.SOURCE_PROPERTY):
                 found.append(material)
+    # ...and the material the outline shells draw with, which is not always in a slot: a shell built with the
+    # mechanisms in the library takes it from the modifier's own input. Without this the outline's controls appeared
+    # only when something wearing that material happened to be selected, which is not how a user reaches them.
+    # A library master is excluded by the `is_library_material` test above, which is what keeps one character's run
+    # from driving the material every other character shares - re-running Outlines gives her a copy of her own.
+    from . import Umashader                                    # local: that module imports this one back
+    for material in Umashader.shell_materials_of(objects):
+        if material is None or material in found or is_library_material(material):
+            continue
+        if shader_nodes(material) or material.get(ShaderManifest.SOURCE_PROPERTY):
+            found.append(material)
     return found
 
 

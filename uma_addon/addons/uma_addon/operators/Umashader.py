@@ -1161,7 +1161,17 @@ def contain_outline(operator, modifier, mesh_obj, blend_file, manifest, masters=
                       f"{source_attribute} alone")
 
     # 3. the shell's own material, so it reads as a line rather than the character's shading flipped
-    material = (masters or {}).get(outline.get("material"))
+    template = (masters or {}).get(outline.get("material"))
+    material = template
+    if template is not None:
+        # Hers, not the library's copy: this step runs *after* the cutout and on every containment run, so writing the
+        # master here undid the per-character copy the shell had just been given - measured on 1001/00, where her copy
+        # sat in slot 26 and the modifier still answered `rating:shader outlines`, which is one outline colour for
+        # every character in the file. `character_shell_material` is idempotent per owner, so a re-run reuses hers.
+        from . import UmaShaderControl                     # local: that module imports this one back
+        root = UmaShaderControl.root_object(mesh_obj)
+        material = character_shell_material(template, (manifest or {}).get("id"),
+                                            root.name if root is not None else mesh_obj.name) or template
     material_input = inputs.get("material") or {}
     if material is not None and material_input:
         operator.report({'INFO'}, "outline camera, width and material set")
@@ -1594,6 +1604,39 @@ def short_mask_name(image):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
     return stem or image.name
+
+
+def shell_materials_of(objects):
+    """The materials these objects' outline shells draw with - the modifier's input and the group's `Set Material`.
+
+    The shell's material is **not always in a slot**. A shell built with the mechanisms in the library takes its
+    material from the modifier's own `Outline Material` input, and the group's `Set Material` node holds the one a shell
+    with no cut uses; either can be the material that ends up on screen. A panel that read only material slots could
+    not derive the outline's own controls for such a character - which is the report "the outline controls only appear
+    when an object with the outline material is selected".
+    """
+    found = []
+    for obj in objects or ():
+        if obj is None or getattr(obj, "type", "") != 'MESH':
+            continue
+        for modifier in obj.modifiers:
+            if modifier.type != 'NODES' or modifier.node_group is None:
+                continue
+            group = modifier.node_group
+            if not any(getattr(item, "item_type", "") == 'SOCKET' and getattr(item, "in_out", "") == 'INPUT'
+                       and item.name == "Outline Material" for item in group.interface.items_tree):
+                continue
+            material = modifier_input_value(modifier, "Outline Material")
+            if isinstance(material, bpy.types.Material) and material not in found:
+                found.append(material)
+            for node in group.nodes:
+                if node.type != 'SET_MATERIAL':
+                    continue
+                socket = node.inputs.get("Material")
+                value = getattr(socket, "default_value", None)
+                if isinstance(value, bpy.types.Material) and value not in found:
+                    found.append(value)
+    return found
 
 
 def character_shell_material(template, manifest_id, owner=""):
@@ -2668,11 +2711,16 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
         mine = character_shell_material(shell, manifest["id"],
                                         character_root.name if character_root is not None else mesh_obj.name)
         mine = mine or shell
-        set_modifier_material(modifier, mine)
         plain = shell_slot(mesh_obj, mine)
         write_shell_slots(mesh_obj, {}, plain)
         if bind_cutout(modifier, template, SHELL_SLOT_ATTRIBUTE, manifest["id"], mesh_obj, "") is None:
             return None
+        # **After** `bind_cutout`, and through a handle re-read from the object: that call repoints the modifier at a
+        # `[cutout]` copy of the group, so both the group and the modifier's input storage are new, and a value written
+        # through the old handle reads back as the library's default again. Measured: written before, the modifier still
+        # answered `rating:shader outlines` while her own copy sat in slot 26.
+        fresh = mesh_obj.modifiers.get(modifier.name) or modifier
+        set_modifier_material(fresh, mine)
         return "shell material: %s, and no face cut" % mine.name
 
     # one cutout material per distinct (mask, channel, threshold); several slots sharing a mask share the copy, and
