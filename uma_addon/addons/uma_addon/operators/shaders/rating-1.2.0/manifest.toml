@@ -1,8 +1,4 @@
 extends = "uma-shader.interface"
-
-# The author's own manifest for RatingShader 1.2.0, with one addition: `role_groups` below. Its bodyparts, map rules and
-# per-part socket are as they wrote them. The library file beside this is the same shader lifted out of their scene -
-# masters, groups, carrier and sun, with the two characters, the environment and the HDRI left behind.
 name = "rating:shader"
 property_prefix = "rs_"
 notes = "RatingShader 1.2.0, shipped with the add-on"
@@ -15,9 +11,6 @@ shader_group = [
     "Uma Texture Map Helper"
 ]
 role_materials = { default = "rating:shader", face = "rating:shader uma face", eye = "rating:shader uma eyes", brows = "rating:shader uma eyebrows", outline = "rating:shader outlines" }
-# The eye's own graph. The inherited table names `Cry system` and `NodeGroup`, which this library does not carry, so
-# without this line the eye role resolves to no group at all and its six controls are missing from the panel.
-# Stating the table also drops the inherited `decal` entry, which this shader needs no part of.
 role_groups = { eye = ["rating:shader uma eyes"] }
 model_map_nodes = ["mmd_base_tex", "Image Texture", "Diffuse Map", "Iris Map"]
 
