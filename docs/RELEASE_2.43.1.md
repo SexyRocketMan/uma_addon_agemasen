@@ -76,10 +76,10 @@ The release record.
 | | |
 |---|---|
 | release | `v2.43.1` |
-| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,545,694 B) |
-| sha256 | `A7D0305706A53EFCF1D44B45A79AD227CA86161EE1C943D8D6BF6A39A9C3D303` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,545,980 B) |
+| sha256 | `63CF8FC4B1E461C657E4792D50F74B21DD3CE3494F8CEBA809A8A7AEC74B75CB` |
 | version | 2.43.1, in both `blender_manifest.toml` files |
-| built from | commit `101e60b`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| built from | commit `0f88442`, staged with `git archive HEAD` so nothing uncommitted is inside |
 | validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
 
 **Built with:**
@@ -110,6 +110,7 @@ MANIFEST_PROBLEMS []
 | `Tools/verify_outline_aov.py -- --selftest` | 7 checks |
 | `Tools/verify_outline_aov.py -- <out.txt> BuildDev/fixtures/1001_00.pmx` | 15 checks, both shader arms |
 | `Tools/verify_menu_socket_panel.py -- --selftest` | 9 checks, and all four questions red against the 2.43.0 logic |
+| `Tools/verify_helper_groups.py -- --selftest` | 4 checks: a chibi's face classifier is not a shading control, and the data panel still reads it; red on the first two when the exclusion is emptied |
 | `Tools/verify_multichar.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 12 checks: two characters on one shader, one switched to another and back, both `Copy settings` operators; red on the stray copies and a cross-shader copy without the takeover |
 | `Tools/verify_colour_rows.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 4 checks; red on the description-only policy, drawing the colour as four numbers |
 | `Tools/verify_menu_choices.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 6 checks: two copies hold `Sharp` and `Smooth` through a run, and `Match every copy` joins them; first and third red with no choices derived |
@@ -146,3 +147,5 @@ MANIFEST_PROBLEMS []
    switching back should restore every row - including Looper's two decal ones.
 5. Pick `Outline Color` on a `rating:shader` character saved by an earlier build: it should be a colour swatch now, not
    four number boxes.
+6. On a **chibi** (after `Fix mini` and `Shading`): the shading panel should carry no `Face Index` or `Type` rows - those
+   belong to Object Data > Mini Uma Face, which should still draw them.
