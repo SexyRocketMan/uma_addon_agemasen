@@ -54,10 +54,10 @@ The release record.
 | | |
 |---|---|
 | release | `v2.43.1` |
-| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,542,366 B) |
-| sha256 | `97CD063A6D07B03C51FC9623D2AD716F89F612BE3298AD0CB086A227E146F7A9` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,544,299 B) |
+| sha256 | `BC04D068B25F76D4DA10C2ED3EDAD84193F4AB1424CB26570CB649B61547A515` |
 | version | 2.43.1, in both `blender_manifest.toml` files |
-| built from | commit `136b4a9`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| built from | commit `cac45ad`, staged with `git archive HEAD` so nothing uncommitted is inside |
 | validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
 
 **Built with:**
