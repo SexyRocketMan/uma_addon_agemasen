@@ -18,6 +18,7 @@ from ..utils import compat
 # settings are deliberately MMR's own: this file reads them in two dozen places, and only their container changed
 # (`object.uma_mmr`, ours, instead of `object.mmr`, MMR's, so the two add-ons can be installed side by side).
 from .ModeProbe import ModeProbe
+from .RigifySwitchBatch import SwitchBatcher
 from .RigOptions import TEMPLATE_OBJECT, RigOptions, fill_default_weight_bone_parent
 
 
@@ -126,12 +127,19 @@ class MMRRig(bpy.types.Operator):
         return context.active_object and context.active_object.type == 'ARMATURE'
 
     def execute(self, context: bpy.types.Context):
-        """Rig the active model, timed per operator boundary when `UMA_CONTROLLER_PROBE=1` (`ModeProbe`)."""
+        """Rig the active model, timed per operator boundary when `UMA_CONTROLLER_PROBE=1` (`ModeProbe`).
+
+        The probe is installed first, so it is outside `RigifySwitchBatch`'s filter: a switch the filter drops never
+        reaches the probe, and the table reports the boundaries the press actually crosses.
+        """
         with ModeProbe.watching() as probe:
-            result = self.rig(context)
+            with SwitchBatcher() as switches:
+                result = self.rig(context)
         if probe is not None:
             for line in probe.describe():
                 print(line)
+        if switches is not None:
+            print("[uma_addon] " + switches.describe())
         return result
 
     def rig(self, context: bpy.types.Context):

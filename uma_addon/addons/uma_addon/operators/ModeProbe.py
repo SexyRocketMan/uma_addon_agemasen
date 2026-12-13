@@ -17,11 +17,12 @@ Nothing here can change a result: the call is forwarded and its return value pas
 
 **Which path, and which wrapper wins.** A rig press reaches `uma.mmr_rig` two ways: straight from a script or gate
 (`mmr-only`), or through `uma.rigify_chains`, which installs `RigifyCopyBatch.Batcher` over `bpy.ops.object.mode_set`
-first (`with-batcher`). Whoever installs last is outermost, and this one installs inside `MMRRig.execute`, so it sits
-**above** the batcher: the batcher's flush runs inside the call this times, and every rigify copy switch the batcher
-collapses is one this probe never sees. The two paths are not comparable and `describe()` says which one it timed, so a
-number lifted out of a run carries the path it describes. A third wrapper added later must go above this one, or its
-own calls vanish from both tables.
+first (`with-batcher`). Whoever installs last is outermost, and this one installs first inside `MMRRig.execute`, so it
+sits **above** the batcher: the batcher's flush runs inside the call this times, and every rigify copy switch the
+batcher collapses is one this probe never sees. `RigifySwitchBatch` then installs inside this probe, so the switches it
+drops are invisible here in the same way and the table reports what the press really crosses. The two paths are not
+comparable and `describe()` says which one it timed, so a number lifted out of a run carries the path it describes. A
+further wrapper added later must go above this one, or its own calls vanish from both tables.
 """
 import contextlib
 import os
@@ -49,12 +50,12 @@ def _site():
     """`file:line in function` of the caller, skipping the proxies that sit between this and the real caller.
 
     `RigifyCopyBatch` installs its own `bpy.ops` proxy inside this window, so a press would attribute every call to
-    the batcher and the table would say nothing.
+    the batcher and the table would say nothing. `RigifySwitchBatch` sits there too and forwards the calls it keeps.
     """
     frame = sys._getframe(2)
     while frame is not None:
         name = os.path.basename(frame.f_code.co_filename).lower()
-        if name not in ("modeprobe.py", "rigifycopybatch.py"):
+        if name not in ("modeprobe.py", "rigifycopybatch.py", "rigifyswitchbatch.py"):
             return "%s:%d in %s" % (name, frame.f_lineno, frame.f_code.co_name)
         frame = frame.f_back
     return "<unknown>"

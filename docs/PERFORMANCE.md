@@ -120,9 +120,33 @@ session, the collection assign happens after it, and the parent pass reparents i
 editable in `OBJECT` mode, so the binding loop's `mode_set('POSE')` is gone outright. Both loops leave single calls
 where they had 54 and 52, and the rig is identical by fingerprint (`Tools/verify_controller.py`, questions 6-8).
 
-What is left to do is `super_face` (172 calls, 171 of them decorative, 1.5-2.0 s) and rigify's own sessions. Extending
-the same treatment there is a different change: those constraints still have to be created after the edit session that
-makes their bones, so their creation is deferred per session rather than removed.
+**`super_face`'s 172 switches are gone, and what removed them is a filter rather than a deferral** (**measured**,
+Blender 5.3, `operators/RigifySwitchBatch.py`). `Rig.make_constraints` opens with `mode_set('OBJECT')` and
+`Rig.constraints` calls it once per face constraint - 172 times, 171 of them asking for the mode the object already
+holds. A wrapper round that one method puts a filter over `bpy.ops` for the length of the pass and drops a `mode_set`
+that asks for the mode the active object is already in. The constraint is still made where it was made, so nothing is
+deferred and no separate flush point has to be found.
+
+The filter is a **window** for a reason. `RigifyCopyBatch.Batcher` uses `mode_set` as its only session-boundary signal,
+so a filter over the whole press would stop it batching without saying so; the pass opens with the `parent_bones` edit
+session still open, so its first call is EDIT -> OBJECT and is not redundant, it passes, and the batcher flushes exactly
+where it did before.
+
+| path | fixture | before | after | the site itself |
+|---|---|---|---|---|
+| `mmr-only` | `1001_00` (full-size) | 875 calls, 8.5 s of a 9.1 s press | **704 calls**, 5.4-6.8 s of 5.9-7.3 s | `super_face.py:654`: 172 calls, **2.04 s** -> **1 call**, 0.014 s |
+| `with-batcher` | `1001_Special Week` (chibi) | 382 calls, 3.7 s of a 4.6 s span | **211 calls**, 1.0-1.2 s of 1.7-2.0 s | the same 171 |
+
+Both rigs are the recorded ones (question 8), and that needed a tolerance named in the gate rather than a looser one
+applied quietly. **No line of the rig's 3081 hashed facts differs** between the two configurations, but two raw values
+do: one bone's **solved** rest basis component moves by 1e-5 (0.0006 of a degree), and one tail coordinate's residual
+changes sign below the fifth decimal. That is what `AXIS_DECIMALS` - four decimals, on the solved basis only - is for,
+and the case is in the gate's `--selftest` in both directions: the measured 1e-5 pair must read as one orientation and a
+thousandth must not. Each configuration repeats byte-identically, so the difference is the filter and not the machine.
+
+`UMA_CONTROLLER_SWITCHES=off` is the same press with the filter out, and it puts the symptom back: **`more boundaries
+875 against 704`** - with question 8 still green, so the boundaries and the rig are judged apart and a change that
+spends the seconds again cannot hide behind an identical rig.
 
 **Which path every number below belongs to.** A press reaches `uma.mmr_rig` two ways, and they are not comparable:
 
@@ -144,8 +168,10 @@ The same two changes measured on both, back to back on one machine (**measured**
 
 Both keep the rig identical by fingerprint, so the seconds are what moved: **−207 boundaries and −0.82 s** on the bare
 path, **−119 boundaries and −1.88 s** on the button path, where the same loops are a larger share because the batcher
-has already taken rigify's copies out. After them the Controller-side sites are single calls (43-63 ms each) and what is
-left of the table is rigify's own: `super_face.py:654` at 172 calls with 171 of them decorative.
+has already taken rigify's copies out. After them the Controller-side sites are single calls (43-63 ms each). On
+`mmr-only` the two largest sites left are rigify's own legacy copy switches - `bones.py:244` and `:246`, 204 calls each -
+which are exactly what `RigifyCopyBatch.Batcher` takes out on the button path; with `super_face`'s pass filtered, no
+loop is left in either table.
 
 **These walls are upper bounds.** The machine was not idle during the run (~32% CPU with no Blender running, from other
 processes), so absolute seconds read high; the comparisons are back-to-back, and the add-on's own `timings:` lines agree
