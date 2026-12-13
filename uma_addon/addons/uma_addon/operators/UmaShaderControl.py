@@ -514,6 +514,13 @@ def shader_nodes(material):
     return shader_groups_of(material, manifest, role=material_role(material))
 
 
+#: Groups this add-on injects into a material for its own reasons and that are **not** a shader. `Fix mini` appends
+#: `MiniUma Face Selector` inside each face material and its two sockets are read from the **data panel** (Object Data >
+#: Mini Uma Face); deriving rows from it put them in the shading panel as settings that drive nothing. Named here rather
+#: than filtered by shape because the add-on is the only thing that knows which groups it built.
+NOT_A_SHADER_GROUP = ("MiniUma Face Selector",)
+
+
 def shader_groups_of(material, manifest=None, role=None):
     """Every node this material wears as `manifest`'s shader for `role`, in the order the manifest declares them.
 
@@ -539,9 +546,11 @@ def shader_groups_of(material, manifest=None, role=None):
         # third-party shell is exactly this case (`Uma Outline Material` wears `Umaviewer Outline material`, which no
         # manifest lists). Derive from what the master itself wears, so a role needs no manifest line for the graph the
         # author never wrote down. Only for a role the manifest gives a master: otherwise a helper group would become
-        # a page of controls for the default role.
+        # a page of controls for the default role. And never a group this add-on injected for its own purposes - the
+        # chibi classifier is read from the data panel, and taking it here put its two sockets in the shading panel.
         found = [node for node in material.node_tree.nodes
-                 if node.type == 'GROUP' and node.node_tree is not None]
+                 if node.type == 'GROUP' and node.node_tree is not None
+                 and not node.node_tree.name.startswith(NOT_A_SHADER_GROUP)]
     return found
 
 
