@@ -1639,6 +1639,15 @@ def shell_materials_of(objects):
     return found
 
 
+def takeover_master(masters):
+    """The material a copy left by another shader is re-made from - `None` turns the takeover off entirely.
+
+    A named function rather than an inline `masters.get("default")` so a gate can disable the sweep and prove the check
+    guarding it can fail; nothing in the run passes anything but the real library's masters.
+    """
+    return (masters or {}).get("default")
+
+
 def character_shell_material(template, manifest_id, owner=""):
     """A copy of the shell's material for one character, so the outline's controls are hers rather than the library's.
 
@@ -3375,6 +3384,61 @@ class ApplyShader(bpy.types.Operator):
             steps and steps.note("rain/dirt wiring from an earlier build removed: %d node(s), %d group(s), "
                                  "%d knob(s)" % (old_weather["nodes"], old_weather["groups"],
                                                  old_weather["properties"]))
+
+        # **A copy made for another shader is still hers, and this run has to take it over.** A run visits only the
+        # parts its own manifest has a rule for, so re-shading a character with a different shader left the rest
+        # wearing the previous one: measured on 1001/00, a `rating:shader` run after a Looper one left **15** Looper
+        # copies in slots, and the panel reported "she also wears 1 other shader(s)" while deriving its rows from a
+        # material set spanning both. A character wears one shader, so a leftover takes this run's default look. Its
+        # presentation and its pmx comment come across first, because the copy is made from the library master.
+        converted = 0
+        default_master = takeover_master(masters)
+        if default_master is not None:
+            # One replacement per *original*, so slots that shared a material still share one - a copy per slot took
+            # this character from 36 materials to 66 on the first attempt.
+            replacements = {}
+            for mesh in character_meshes:
+                for slot in mesh.material_slots:
+                    material = slot.material
+                    if material is None or material is default_master:
+                        continue
+                    source = material.get(ShaderManifest.SOURCE_PROPERTY)
+                    if source is None or source == manifest["id"]:
+                        continue              # not ours, or already this run's - nothing to take over
+                    if material.name in replacements:
+                        slot.material = replacements[material.name]
+                        continue
+                    # **The role it played, not `default`.** Demoting every leftover to the default look lost the role,
+                    # and the next run of the *other* shader then had no eye or decal copy to address - measured, Looper
+                    # went from 28 rows to 26 after one rating run and stayed there.
+                    old_role = material.get(ShaderManifest.ROLE_PROPERTY) or "default"
+                    template = masters.get(old_role) or default_master
+                    old_presentation = presentation_of(material)
+                    old_comment = getattr(getattr(material, "mmd_material", None), "comment", "") or ""
+                    old_users = material.users
+                    old_name = material.name
+                    replacement = template.copy()
+                    carry_presentation(replacement, old_presentation)
+                    replacement[ShaderManifest.SOURCE_PROPERTY] = manifest["id"]
+                    # The role goes on **as it was**, even when this shader has no master for it: `rating-1.2.0`
+                    # states no `decal` role, and demoting those copies to `default` lost the identity for good - the
+                    # next Looper run had nothing to recognise, and Looper went from 28 rows to 26 permanently
+                    # (measured: `uma_shader_decal_opacity` and `uma_shader_decal_tint` never came back).
+                    replacement[ShaderManifest.ROLE_PROPERTY] = old_role
+                    replacement.name = base_material_name(old_name)
+                    if old_comment:
+                        try:
+                            replacement.mmd_material.comment = old_comment
+                        except AttributeError:
+                            pass
+                    slot.material = replacement
+                    replacements[material.name] = replacement
+                    if old_users <= 1:
+                        bpy.data.materials.remove(material)
+                    converted += 1
+        if converted:
+            steps and steps.note("%d material copy(ies) left by another shader re-shaded into %s"
+                                 % (converted, manifest["id"]))
 
         # **Every** material says what it is, not only the ones this run shapes. A part carries its part id
         # (`[face]`, `[hair]`), a decal carries `[decal]`, and anything the manifest has no rule for - the sub-parts
