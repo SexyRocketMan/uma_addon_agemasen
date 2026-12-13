@@ -853,10 +853,6 @@ def ensure_properties(obj, keys=None, seed=None):
             created.append(key)
     for key in keys:
         setting = SETTING_BY_KEY[key]
-        if key not in created and describe_property(obj, key) == setting.get("description", ""):
-            # already described: the panel calls this on every redraw, and a write that cannot change anything is
-            # a write worth not making
-            continue
         update = {"description": setting.get("description", "")}
         if setting["kind"] == "colour":
             # subtype alone leaves a colour property with no range at all, and Blender's picker then cannot
@@ -865,12 +861,35 @@ def ensure_properties(obj, keys=None, seed=None):
         else:
             update.update(min=setting.get("min", 0.0), max=setting.get("max", 8.0),
                           soft_min=setting.get("soft_min", 0.0), soft_max=setting.get("soft_max", 2.0))
+        if key not in created and _already_described(obj, key, update):
+            # nothing this call would write is missing, and the panel calls this on every redraw - a write that cannot
+            # change anything is a write worth not making. The test is the *whole* metadata it would write, not the
+            # description alone: a property first created by `write_value` carries no description **and no subtype**,
+            # so comparing descriptions alone skipped exactly the rows that needed it and left a colour drawing as four
+            # numbers (`Outline Color`, whose third-party socket has no description to differ by).
+            continue
         try:
             obj.id_properties_ui(key).update(**update)
         except (TypeError, AttributeError, KeyError):
             # a Blender without id_properties_ui keeps working, the properties just draw as plain numbers
             pass
     return created
+
+
+def _already_described(obj, key, update):
+    """True when `update` would change nothing about `key`'s UI metadata."""
+    try:
+        current = obj.id_properties_ui(key).as_dict()
+    except (TypeError, AttributeError, KeyError):
+        return False
+    for field, value in update.items():
+        if field in ("min", "max", "soft_min", "soft_max"):
+            other = current.get(field)
+            if other is None or abs(float(other) - float(value)) > 1e-6:
+                return False
+        elif current.get(field) != value:
+            return False
+    return True
 
 
 #: (object, keys) pairs whose properties a refused draw asked for and a timer is about to create.
