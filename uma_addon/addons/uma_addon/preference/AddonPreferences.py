@@ -25,6 +25,30 @@ except ImportError:                                                        # pra
 #: child panel its category is its own).
 UI_PANELS = [ModelProcessPanel, ControllerPanel, PhysicsandActionsPanel, ShadingLookPanel]
 
+#: The third-party shaders this add-on ships: whose work it is, under which terms, and where to find the author.
+#: `THIRD_PARTY.md` carries the whole table including the vendored rig; this is the part a user is looking at when they
+#: open the add-on's info, because three of the shaders are somebody else's work and nothing in the Shading panel says
+#: so. RatingShader is listed as modified because it is: CC BY-SA 4.0 requires an adaptation to say that it is one.
+SHIPPED_SHADERS = (
+    ("Looper (Umashaders 0.2.6)", "LooperHonstropy", "GPL-3.0", "https://x.com/honstropy"),
+    ("Spork's shader", "HoldsUpSpork", "CC BY-SA 4.0", "https://x.com/HoldsUpSpork3D"),
+    ("RatingShader 1.2.0 (modified)", "rating:sensitive", "CC BY-SA 4.0", "https://x.com/rs_lewd"),
+)
+
+
+def draw_shader_credits(layout):
+    """Whose shaders these are, under which terms, and the one that ships modified."""
+    box = layout.box()
+    box.label(text="Shaders shipped with this add-on", icon='SHADERFX')
+    for label, author, licence, link in SHIPPED_SHADERS:
+        row = box.row(align=True)
+        row.label(text="%s - %s" % (label, author))
+        row.label(text=licence)
+        row.operator("wm.url_open", text="open", icon='URL').url = link
+    box.label(text="RatingShader ships modified: the author's library with their scene removed.")
+    box.label(text="THIRD_PARTY.md carries the whole table, and every modification.")
+
+
 class AddonPreferences(AddonPreferences):
     # this must match the add-on name (the folder name of the unzipped file)
     bl_idname = __addon_name__
@@ -91,6 +115,13 @@ class AddonPreferences(AddonPreferences):
             box.operator(UninstallAddon.bl_idname, icon="TRASH")
         else:
             box.label(text="AddonUninstall.py is missing - uninstall from Preferences instead", icon='ERROR')
+
+        # Whose shaders ship inside this add-on. Here rather than in the Shading panel: it is not a setting, and that
+        # panel is the most expensive draw in the add-on.
+        try:
+            draw_shader_credits(layout)
+        except Exception as exc:                                            # noqa: BLE001 - report, never raise
+            layout.label(text="Shader credits failed: %s" % exc, icon='ERROR')
 
 class RefreshData(bpy.types.Operator):
     """Refresh addon data"""
