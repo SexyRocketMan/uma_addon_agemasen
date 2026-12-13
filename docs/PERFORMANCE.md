@@ -39,6 +39,12 @@ file holds, because each one flushes the dependency graph:
 | a finished rig in the file | 50-58 ms | **recorded**, same |
 | one chibi, no rig (above) | ~12 ms | **measured** |
 
+**Those three are three different files, and §3.3's second-character measurement is a fourth**: one switch on an
+armature costs **20.58 ms** with a finished character's rig elsewhere in the file and **3.5-4.0 ms** with that character
+parked. The 50-58 ms row was recorded on an earlier machine and model, so the figures are not a ladder - within one
+machine the ratio is the number to trust, and on this one the ratio between "another character present" and "not" is
+about 5x.
+
 That single fact explains the report "it takes a very long time" better than any other number here: a **second
 character generated in the same session** — so the file already contains the first rig — **measured 21.31 s**, with 554
 switches inside it costing **19.15 s**, i.e. **34.5 ms** each against 12.2 ms for the same switch on the first
@@ -148,6 +154,22 @@ thousandth must not. Each configuration repeats byte-identically, so the differe
 875 against 704`** - with question 8 still green, so the boundaries and the rig are judged apart and a change that
 spends the seconds again cannot hide behind an identical rig.
 
+**The same filter covers rigify's own generator** (**measured**, a second window in the same file). `Generator.generate`
+asks for `OBJECT` at eight stages rigify itself drives in object mode - `__run_object_stage` asserts it before running
+the stage - and `super_face.Rig.generate` enters `EDIT` six times for a mode it is already in. Those are dropped, and
+every real EDIT/OBJECT transition passes untouched, which matters because those transitions are how `RigifyCopyBatch`
+knows an edit session has been applied. Both paths, rigs identical by fingerprint:
+
+| path | fixture | before the window | after |
+|---|---|---|---|
+| `mmr-only` | `1001_00` (full-size) | 529 boundaries, 4.7-6.9 s | **514**, 4.25 s of 4.68 s |
+| `with-batcher` | `1001_Special Week` (chibi) | 105 boundaries | **87** |
+| `with-batcher` | the same, pressed **second** | 105 boundaries, 2.7 s | **87**, 1.26 s |
+
+The two windows report **186** and **189** switches dropped as redundant on the full-size and chibi presses. A window
+this rigify does not have is reported and the others still install, because a filter that only drops calls changing
+nothing is slower or faster, never different.
+
 ### The second character in the same session
 
 Rigging a second character is the case that feels endless, and **it is not the count of boundaries**: both presses
@@ -200,17 +222,19 @@ table asked the *same* armature for EDIT twice per entry, and asked for POSE aga
 it. Both are gone, and the gate's decorative-site count drops with them, 15 to 7.
 
 **What is left, and what blocks each** (a static survey of both the add-on and rigify's generator, so these are call
-sites rather than guesses):
+sites rather than guesses, and two of them were then measured rather than assumed):
 
-* the palm table's `pose.armature_apply` per entry (Controller.py `930`-`935`) - blocked by the operator needing to be
-  outside Edit Mode;
-* the weight-parent fix (Controller.py `954`-`976`): 12 boundaries to about 2, nothing blocking - the constraint removal
-  works on pose bones, which exist outside Edit Mode;
-* the twist loops (Controller.py `1218`-`1275`, `1354`-`1368`): 20 boundaries to about 4, blocked by
-  `collections_all['ORG'].assign()` needing applied bones rather than edit bones;
-* rigify's own eight redundant `mode_set('OBJECT')` calls in `Generator.generate` (`generate.py` `549`, `597`, `618`,
-  `628`, `638`, `645`, `660`, `679`), and its six in `super_face.Rig.generate` - a second filter window of the
-  `RigifySwitchBatch` kind, which has to keep every real EDIT/OBJECT transition for the batcher's sake;
+* **not worth doing, measured**: collapsing the palm table's eight `pose.armature_apply` calls to one. The applies cross
+  no `mode_set` at all - 127 calls either way and overlapping wall times - and each one bakes a ~1e-5 roundoff residual
+  into the rest pose which rigify cascades to 415 of 1319 bones. It is free to leave alone, so it is left;
+* **no effect on a press users run**: the weight-parent fix (`Controller.py` `956`-`982`) is 12 boundaries, but
+  `Weight_bone_parent_fix` defaults to off, so a default press never enters it. When it is on, one edit session plus a
+  constraint pass is 2 boundaries - the constraint strip works on pose bones, which exist outside Edit Mode;
+* **open, with the plan written down**: the twist loops (`Controller.py` `1227`-`1288`, `1363`-`1396`, and the eye loop
+  at `1341`-`1360` which is the same shape) are 24 boundaries and could be 2. They need one `rigify` edit pass, an
+  applied pass for `collections_all['ORG'].assign()`, and the created `ORG-*_parent` names carried between them; the
+  `mmd_arm` half needs no session at all, because `mmd_rest` (`Controller.py` `1145`) already holds the head/tail/roll
+  the loop re-enters `EDIT` to read;
 * the six `bpy.context.view_layer.update()` calls in the press, which cost what a switch costs and are covered by no
   batcher.
 

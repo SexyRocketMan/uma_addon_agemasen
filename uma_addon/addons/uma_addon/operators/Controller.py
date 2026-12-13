@@ -144,8 +144,9 @@ class MMRRig(bpy.types.Operator):
                 print(line)
         if switches is not None:
             print("[uma_addon] " + switches.describe())
-        if parked.parked:
-            print("[uma_addon] " + parked.describe())
+        # Always one line, including the refusals: a press that parked nothing and a press whose parking module
+        # failed to load have to be tellable apart from the log alone, which is the gate's only evidence for either.
+        print("[uma_addon] " + parked.describe())
         return result
 
     def rig(self, context: bpy.types.Context):

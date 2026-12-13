@@ -41,11 +41,13 @@ TAG = "switch-batch-1"
 #: Set it to `0`/`off` to run the press without the filter.
 ENV = "UMA_CONTROLLER_SWITCHES"
 
-#: The pass that holds every call site. rigify imports rig types lazily, so this module is imported here rather than
-#: assumed to be loaded.
-MODULE = "rigify.rigs.faces.super_face"
-OWNER = "Rig"
-METHOD = "constraints"
+#: The windows the filter covers, as `(module, class, method)`. Each is a span of rigify code whose redundant
+#: `mode_set` calls are provably pointless: `Rig.constraints` asks for OBJECT once per face constraint (172, 171
+#: redundant); `Generator.generate` does it at eight stages rigify drives in object mode (`__run_object_stage`
+#: asserts it) and `super_face.Rig.generate` enters EDIT six times for a mode it already has. Every real EDIT/OBJECT
+#: transition passes untouched - those are what `RigifyCopyBatch` counts as "that session has been applied".
+WINDOWS = (("rigify.rigs.faces.super_face", "Rig", "constraints"),
+           ("rigify.generate", "Generator", "generate"))
 
 
 def enabled():
@@ -119,47 +121,58 @@ class SwitchBatcher(object):
         self.error = None
         self.dropped = 0
         self.kept = 0
+        self.windows = 0
         self._counter = {"dropped": 0, "kept": 0}
-        self._owner = None
-        self._original = None
+        self._patched = []
 
     # --- lifecycle ----------------------------------------------------------------------------------------
     def install(self):
-        """Replace `Rig.constraints`. Returns True on success, False with `reason` set otherwise."""
+        """Replace each window's method. Returns True on success, False with `reason` set otherwise.
+
+        A window this rigify does not have is not fatal on its own - each filter only drops calls that change nothing,
+        so covering one window and not another is slower, never different - but it is reported, because a window that
+        stopped matching rigify is how this file quietly stops working.
+        """
         if not enabled():
             self.reason = "%s=0" % ENV
             return False
-        try:
-            module = importlib.import_module(MODULE)
-        except Exception as error:  # noqa: BLE001
-            self.reason = "rigify's %s is not importable (%s)" % (MODULE, error)
+        missing = []
+        for module_name, owner_name, method_name in WINDOWS:
+            try:
+                window_module = importlib.import_module(module_name)
+            except Exception as error:  # noqa: BLE001
+                missing.append("%s (%s)" % (module_name, error))
+                continue
+            owner = getattr(window_module, owner_name, None)
+            original = getattr(owner, method_name, None) if owner is not None else None
+            if not callable(original):
+                missing.append("%s.%s.%s" % (module_name, owner_name, method_name))
+                continue
+            try:
+                setattr(owner, method_name, self._make_patched(original))
+            except Exception as error:  # noqa: BLE001
+                missing.append("%s.%s (%s)" % (owner_name, method_name, error))
+                continue
+            self._patched.append((owner, method_name, original))
+        if not self._patched:
+            self.reason = ("this rigify has none of the windows this was written against (%s)"
+                           % "; ".join(missing))
             return False
-        owner = getattr(module, OWNER, None)
-        original = getattr(owner, METHOD, None) if owner is not None else None
-        if not callable(original):
-            self.reason = ("this rigify has no %s.%s.%s - it is not the implementation this was written against"
-                           % (MODULE, OWNER, METHOD))
-            return False
-        self._owner = owner
-        self._original = original
-        try:
-            setattr(owner, METHOD, self._make_patched())
-        except Exception as error:  # noqa: BLE001
-            self.reason = "%s.%s cannot be replaced (%s)" % (OWNER, METHOD, error)
-            self._owner = self._original = None
-            return False
+        if missing:
+            self.error = "not covered: %s" % "; ".join(missing)
+        self.windows = len(self._patched)
         self.installed = True
         self.reason = "installed"
         return True
 
     def uninstall(self):
-        """Put the method back, whatever happened inside it."""
-        if self._owner is not None and self._original is not None:
+        """Put every patched method back, whatever happened inside them."""
+        for owner, method_name, original in self._patched:
             try:
-                setattr(self._owner, METHOD, self._original)
+                setattr(owner, method_name, original)
             except Exception as error:  # noqa: BLE001
                 self.error = "%s: %s" % (type(error).__name__, error)
-        self._owner = self._original = None
+        self._patched = []
         self.installed = False
         return self.report()
 
@@ -172,8 +185,7 @@ class SwitchBatcher(object):
         return False
 
     # --- the patch itself ---------------------------------------------------------------------------------
-    def _make_patched(self):
-        original = self._original
+    def _make_patched(self, original):
         counter = self._counter
 
         def patched(rig, *args, **kwargs):
@@ -202,7 +214,7 @@ class SwitchBatcher(object):
     # --- reporting ----------------------------------------------------------------------------------------
     def report(self):
         return {"installed": self.installed, "reason": self.reason, "dropped": self.dropped, "kept": self.kept,
-                "error": self.error}
+                "windows": self.windows, "error": self.error}
 
     def describe(self):
         """One line for the console and the run's trace.
@@ -214,7 +226,7 @@ class SwitchBatcher(object):
         if self.reason != "installed":
             return "%s: skipped (%s)" % (TAG, counts["reason"])
         if not counts["dropped"] and not counts["kept"]:
-            return "%s: no switch crossed in the pass it watches" % TAG
-        return ("%s: %d mode switch(es) dropped as redundant, %d left to switch%s"
-                % (TAG, counts["dropped"], counts["kept"],
+            return "%s: no switch crossed in the %d window(s) it watches" % (TAG, counts["windows"])
+        return ("%s: %d mode switch(es) dropped as redundant in %d window(s), %d left to switch%s"
+                % (TAG, counts["dropped"], counts["windows"], counts["kept"],
                    " [%s]" % counts["error"] if counts["error"] else ""))
