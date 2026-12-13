@@ -14,11 +14,20 @@ which is the row that says whether a site is switching modes or only flushing.
 
 Nothing here can change a result: the call is forwarded and its return value passed back. It is inert unless
 `UMA_CONTROLLER_PROBE=1`, and a build whose `bpy.ops` cannot be wrapped is reported and left alone.
+
+**Which path, and which wrapper wins.** A rig press reaches `uma.mmr_rig` two ways: straight from a script or gate
+(`mmr-only`), or through `uma.rigify_chains`, which installs `RigifyCopyBatch.Batcher` over `bpy.ops.object.mode_set`
+first (`with-batcher`). Whoever installs last is outermost, and this one installs inside `MMRRig.execute`, so it sits
+**above** the batcher: the batcher's flush runs inside the call this times, and every rigify copy switch the batcher
+collapses is one this probe never sees. The two paths are not comparable and `describe()` says which one it timed, so a
+number lifted out of a run carries the path it describes. A third wrapper added later must go above this one, or its
+own calls vanish from both tables.
 """
 import contextlib
 import os
 import sys
 import time
+import types
 
 import bpy
 
@@ -118,6 +127,7 @@ class ModeProbe(object):
         self.seconds = 0.0
         self.reason = "not installed"
         self.installed = False
+        self.path = "unknown"
         self._original = None
         self._began = None
         self._wall = 0.0
@@ -143,6 +153,9 @@ class ModeProbe(object):
             self.reason = "bpy.ops cannot be wrapped in this build (%s)" % error
             return False
         self._original = real
+        # `bpy.ops` is a module until something replaces it. Anything else underneath means another wrapper got
+        # there first, and the only one that does in this pipeline is the batcher.
+        self.path = "mmr-only" if isinstance(real, types.ModuleType) else "with-batcher"
         self._began = time.perf_counter()
         self.installed = True
         self.reason = "installed"
@@ -203,8 +216,10 @@ class ModeProbe(object):
             return ["%s skipped (%s)" % (PREFIX, self.reason)]
         share = (100.0 * self.seconds / self._wall) if self._wall else 0.0
         already = sum(row["already"] for row in self.sites.values())
-        lines = ["%s %d call(s), %.2f s inside them of %.2f s (%.0f%%), %d already in the requested mode"
-                 % (PREFIX, self.calls, self.seconds, self._wall, share, already),
+        # The path leads, because a table from one path cannot be compared with a table from the other and the two
+        # differ by rigify's 408 copy switches.
+        lines = ["%s path=%s %d call(s), %.2f s inside them of %.2f s (%.0f%%), %d already in the requested mode"
+                 % (PREFIX, self.path, self.calls, self.seconds, self._wall, share, already),
                  "%s site | calls | seconds | median_ms | max_ms | already | seconds_in_those" % PREFIX]
         for row in self.rows():
             lines.append("%s %s | %d | %.3f | %.2f | %.2f | %d | %.3f"
