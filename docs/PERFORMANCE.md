@@ -148,6 +148,72 @@ thousandth must not. Each configuration repeats byte-identically, so the differe
 875 against 704`** - with question 8 still green, so the boundaries and the rig are judged apart and a change that
 spends the seconds again cannot hide behind an identical rig.
 
+### The second character in the same session
+
+Rigging a second character is the case that feels endless, and **it is not the count of boundaries**: both presses
+cross the same number of `mode_set` calls. What changes is what each one costs.
+
+**Measured**, one real `EDIT -> POSE` cycle on the second character's armature, in a file that already holds the
+first one: **20.58 ms**, against **3.5-4.0 ms** with the first character's objects out of the way. The cost is one
+*connected component* - the mesh, the armature that deforms it, and the generated rig whose controls that armature
+copies are evaluated together - so disabling any one of them buys nothing, and disabling all three buys everything:
+
+| disabled for the measurement | one switch |
+|---|---|
+| nothing | 20.58 ms |
+| the first character's armature alone | 20.69 ms |
+| its generated rig alone (723 bones) | 21.78 ms |
+| its mesh alone | 20.98 ms |
+| all 220 of its custom-shape widgets | 19.75 ms |
+| **armature + rig + mesh** | **3.95 ms** |
+| everything on its side, widgets included | 3.54 ms |
+| nothing again, later in the same session | 21.11 ms |
+
+`operators/ParkedCharacters.py` disables exactly that component for the length of a press - every armature but the one
+being rigged, and every mesh bound to one - and puts every flag back in a `finally`, so a press that raises cannot
+leave a character invisible. An object that was already hidden stays hidden. Widgets are deliberately left out: parking
+their 221 objects as well measured **4.08 s** against **3.89 s** without them, so they are not part of what a switch
+pays for. `UMA_CONTROLLER_PARK=off` runs the same press with none of it.
+
+**Two chibis in one session** (`1001_Special Week`, then `1002_Silence Suzuka`), with the rig each run built hashed
+from every armature in the file - **8151 lines, identical in all four rows below**, so nothing here trades a rig for
+seconds:
+
+| | first press | second press |
+|---|---|---|
+| alignments per bone, nothing parked | 233 calls, 2.73 s | 233 calls, **8.53 s** |
+| alignments in one session, nothing parked | 127 calls, 2.52 s | 127 calls, 6.31 s |
+| alignments per bone, the other character parked | 233 calls, 2.62 s | 233 calls, 3.89 s |
+| **both, which is what ships** | **127 calls, 2.60 s** | **127 calls, 3.73 s** |
+
+The two levers are independent: parking takes 4.64 s off the second press and nothing off the first, the alignment
+session takes 2.22 s off the second and 0.21 s off the first. Together the second press goes **8.53 s -> 3.73 s** and is
+no longer the slow one.
+
+**The alignment table is one edit session.** `align_bones` entered both armatures and left to POSE on the mmd armature
+once per bone - three boundaries per entry, 39 entries in a chibi's press and 62 in the full-size model's - for work
+that reads nothing but edit-bone data and `matrix_world`. It is now `align_bone_in_session`, called inside one session
+the loop owns; the single-bone `align_bones` survives for the palm table, which interleaves `pose.armature_apply` and so
+genuinely needs the round trip. On the full-size model that press goes **704 boundaries to 529** with the rig identical
+by fingerprint, and the split also exposed two boundary groups the old shape had hidden inside a mixed site: the palm
+table asked the *same* armature for EDIT twice per entry, and asked for POSE again immediately after leaving EDIT for
+it. Both are gone, and the gate's decorative-site count drops with them, 15 to 7.
+
+**What is left, and what blocks each** (a static survey of both the add-on and rigify's generator, so these are call
+sites rather than guesses):
+
+* the palm table's `pose.armature_apply` per entry (Controller.py `930`-`935`) - blocked by the operator needing to be
+  outside Edit Mode;
+* the weight-parent fix (Controller.py `954`-`976`): 12 boundaries to about 2, nothing blocking - the constraint removal
+  works on pose bones, which exist outside Edit Mode;
+* the twist loops (Controller.py `1218`-`1275`, `1354`-`1368`): 20 boundaries to about 4, blocked by
+  `collections_all['ORG'].assign()` needing applied bones rather than edit bones;
+* rigify's own eight redundant `mode_set('OBJECT')` calls in `Generator.generate` (`generate.py` `549`, `597`, `618`,
+  `628`, `638`, `645`, `660`, `679`), and its six in `super_face.Rig.generate` - a second filter window of the
+  `RigifySwitchBatch` kind, which has to keep every real EDIT/OBJECT transition for the batcher's sake;
+* the six `bpy.context.view_layer.update()` calls in the press, which cost what a switch costs and are covered by no
+  batcher.
+
 **Which path every number below belongs to.** A press reaches `uma.mmr_rig` two ways, and they are not comparable:
 
 * **`mmr-only`** - `uma.mmr_rig` called on its own, which is what `Tools/verify_controller.py` does by default and what

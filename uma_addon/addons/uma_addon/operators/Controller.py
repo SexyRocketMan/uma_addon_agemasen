@@ -18,6 +18,7 @@ from ..utils import compat
 # settings are deliberately MMR's own: this file reads them in two dozen places, and only their container changed
 # (`object.uma_mmr`, ours, instead of `object.mmr`, MMR's, so the two add-ons can be installed side by side).
 from .ModeProbe import ModeProbe
+from .ParkedCharacters import ParkedCharacters
 from .RigifySwitchBatch import SwitchBatcher
 from .RigOptions import TEMPLATE_OBJECT, RigOptions, fill_default_weight_bone_parent
 
@@ -130,16 +131,21 @@ class MMRRig(bpy.types.Operator):
         """Rig the active model, timed per operator boundary when `UMA_CONTROLLER_PROBE=1` (`ModeProbe`).
 
         The probe is installed first, so it is outside `RigifySwitchBatch`'s filter: a switch the filter drops never
-        reaches the probe, and the table reports the boundaries the press actually crosses.
+        reaches the probe, and the table reports the boundaries the press actually crosses. `ParkedCharacters`
+        disables the other characters for the same window and puts their flags back afterwards, which is what stops
+        a second press paying for the first one's rig on every switch (`docs/PERFORMANCE.md` §3.3).
         """
         with ModeProbe.watching() as probe:
-            with SwitchBatcher() as switches:
-                result = self.rig(context)
+            with ParkedCharacters() as parked:
+                with SwitchBatcher() as switches:
+                    result = self.rig(context)
         if probe is not None:
             for line in probe.describe():
                 print(line)
         if switches is not None:
             print("[uma_addon] " + switches.describe())
+        if parked.parked:
+            print("[uma_addon] " + parked.describe())
         return result
 
     def rig(self, context: bpy.types.Context):
@@ -285,57 +291,30 @@ class MMRRig(bpy.types.Operator):
             B_bone.roll = A_bone.roll
 
         # 对齐骨骼
-        def align_bones(A, D_armature_obj, B, C_armature_obj, Compare_Boolean=False, count = False, length = 0.0):
+        def align_bone_in_session(A, D_armature_obj, D_edit_bones, B, C_armature_obj, C_edit_bones, length = 0.0):
+            """Point bone `A` of D at bone `B` of C, with both armatures already in edit mode.
+
+            The caller owns the edit session. Entering and leaving one per bone is a dependency-graph flush per bone,
+            which is a third of a press's boundaries and the dearest site in a file that already holds a rig
+            (`docs/PERFORMANCE.md` §3.3). Only edit-bone data and `matrix_world` are read.
+            """
             # A骨骼(D骨架),B骨骼(C骨架)
-
-            if not D_armature_obj or not C_armature_obj:
-                print("未找到 D 骨架或 C 骨架对象，请检查名称。")
-                return
-
-            if D_armature_obj.type != 'ARMATURE' or C_armature_obj.type != 'ARMATURE':
-                print("D 或 C 对象不是骨架类型，请检查。")
-                return
-
-            # 进入 D 骨架的编辑模式
-            bpy.context.view_layer.objects.active = D_armature_obj
-            bpy.ops.object.mode_set(mode='EDIT')
-            D_edit_bones = D_armature_obj.data.edit_bones
-
-            # 进入 C 骨架的编辑模式
-            bpy.context.view_layer.objects.active = C_armature_obj
-            bpy.ops.object.mode_set(mode='EDIT')
-            C_edit_bones = C_armature_obj.data.edit_bones
-
-            # 获取 A 骨骼和 B 骨骼
             A_bone = D_edit_bones.get(A)
             B_bone = C_edit_bones.get(B)
 
             if not A_bone or not B_bone:
                 print(f"未找到 {A} 骨骼或 {B} 骨骼，请检查名称。")
-                bpy.ops.object.mode_set(mode='OBJECT')
                 return False
-            else:
-                if count:
-                    return True
 
-            # 转换 B 骨骼的头和尾坐标到世界空间
+            # 转换 B 骨骼的头和尾坐标到世界空间，再转到 D 骨架的局部空间
             world_matrix_C = C_armature_obj.matrix_world
             world_head_B = world_matrix_C @ B_bone.head
             world_tail_B = world_matrix_C @ B_bone.tail
 
-            # 转换世界空间坐标到 D 骨架的局部空间
-            world_matrix_D = D_armature_obj.matrix_world
-            local_matrix_D = world_matrix_D.inverted()
+            local_matrix_D = D_armature_obj.matrix_world.inverted()
             local_head_B = local_matrix_D @ world_head_B
             local_tail_B = local_matrix_D @ world_tail_B
 
-            if Compare_Boolean:
-                if local_head_B[2] < local_tail_B[2]:
-                    return False
-                else:
-                    return True
-
-            # 设置 A 骨骼的头和尾
             if A == 'spine':
                 if local_head_B[2] < local_tail_B[2]:
                     A_bone.head = local_head_B
@@ -350,10 +329,32 @@ class MMRRig(bpy.types.Operator):
             if length != 0.0:
                 A_bone.length = A_bone.length * length
 
+            return True
+
+        def align_bones(A, D_armature_obj, B, C_armature_obj, length = 0.0):
+            """One bone, with its own edit session - for the callers that align a bone at a time."""
+            if not D_armature_obj or not C_armature_obj:
+                print("未找到 D 骨架或 C 骨架对象，请检查名称。")
+                return
+
+            if D_armature_obj.type != 'ARMATURE' or C_armature_obj.type != 'ARMATURE':
+                print("D 或 C 对象不是骨架类型，请检查。")
+                return
+
+            bpy.context.view_layer.objects.active = D_armature_obj
+            bpy.ops.object.mode_set(mode='EDIT')
+            # The palm table aligns a bone of RIG to another bone of RIG, so asking the same armature for EDIT a
+            # second time is a boundary that changes nothing (`docs/PERFORMANCE.md` §3.3).
+            if C_armature_obj is not D_armature_obj:
+                bpy.context.view_layer.objects.active = C_armature_obj
+                bpy.ops.object.mode_set(mode='EDIT')
+
+            result = align_bone_in_session(A, D_armature_obj, D_armature_obj.data.edit_bones, B,
+                                           C_armature_obj, C_armature_obj.data.edit_bones, length)
+
             # 退出编辑模式
             bpy.ops.object.mode_set(mode='POSE')
-
-            return True
+            return result
 
         def move_bone_a_to_b(d_armature_name, c_armature_name, bone_a_name, bone_b_name, A_bone_Z_location = False):
 
@@ -771,14 +772,22 @@ class MMRRig(bpy.types.Operator):
                     "Ring_03_L": "f_ring.03.L"
                 }
 
+            # The whole table in one edit session. Each alignment used to enter both armatures and leave to POSE on
+            # the mmd armature - three boundaries per bone, and the mmd armature's own leave is what a press pays for
+            # once per entry (`docs/PERFORMANCE.md` §3.3). Nothing here reads an evaluated state.
+            bpy.context.view_layer.objects.active = RIG
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.context.view_layer.objects.active = mmd_arm
+            bpy.ops.object.mode_set(mode='EDIT')
+            rig_edit_bones = RIG.data.edit_bones
+            mmd_edit_bones = mmd_arm.data.edit_bones
+
             # 遍历字典的键值对
             for key, value in config.items():
-
-                # 调用函数
-                return_value = align_bones(value, RIG, key, mmd_arm)
-
-                if return_value:
+                if align_bone_in_session(value, RIG, rig_edit_bones, key, mmd_arm, mmd_edit_bones):
                     arm_number += 1
+
+            bpy.ops.object.mode_set(mode='POSE')
 
             # 遍历字典的键值
             for key, value in config.items():
@@ -828,10 +837,10 @@ class MMRRig(bpy.types.Operator):
             }
 
             for key, value in palm_aligs.items():
+                # Leaves the armature in pose mode itself, which is what `armature_apply` below needs.
                 align_bones(key, RIG, value, RIG, length=2)
                 finger_bone.append(key)
 
-                bpy.ops.object.mode_set(mode='POSE')  # 切到pose模式
                 bpy.ops.pose.armature_apply(selected=False)  # 应用
 
             finger_bone_L = []
