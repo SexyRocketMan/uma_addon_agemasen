@@ -11,10 +11,10 @@ The release record.
 | | |
 |---|---|
 | release | <https://github.com/SexyRocketMan/uma_addon_agemasen/releases/tag/v2.43.1> |
-| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,547,057 B) |
-| sha256 | `37B0D72B0B209F1BED98B1E5A9E4E86B245B8335D0235E71341B949F91BA7463` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,544,394 B) |
+| sha256 | `BEFE008101ED35B45E9663974E69E2CD8CF93ECCBDF8E02909888188AEE7BFF3` |
 | version | 2.43.1, in both `blender_manifest.toml` files; `maintainer` is RemoveChestnut alone, `website` the repository above, `blender_version_min` 5.2.0 in both |
-| built from | commit `94338e0`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| built from | commit `1471af3`, staged with `git archive HEAD` so nothing uncommitted is inside; that tree carries the README rewrite made on the web |
 | validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
 
 **Built with:**
