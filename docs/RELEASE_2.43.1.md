@@ -24,7 +24,12 @@ A shell material carries its own controls - `Outline Color` and `Strength` here,
 on Looper's - and none of them reached a user. The shell was drawn with the **library master**, which every character in
 a file shares, so the panel's two rows resolved to the shader's defaults and held nothing. Each character now gets her
 own copy, tagged with the `outline` role, so the rows derive from what she wears and the drivers reach it. Measured on
-two characters in one scene: two shell materials and two different outlines.
+two characters in one scene: two shell materials and two different outlines, on both shaders.
+
+Getting there took a second defect on Looper: `hook` found the graph to drive by a different rule than the panel used to
+derive the rows, and Looper's shell wears a group (`Umaviewer Outline material`) that no manifest lists. Her root got
+both keys and the table derived both rows while the material had **0 drivers**. The two paths now share one rule, and
+Looper's shell reads **5 drivers** - outline intensity and the tint's four channels.
 
 ## Two fixes behind those
 
@@ -47,10 +52,10 @@ The release record.
 | | |
 |---|---|
 | release | `v2.43.1` |
-| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,541,716 B) |
-| sha256 | `48AF3D61B1E4205DF190CD82CEBDDA59E1130370AAD8C360283C4B9B400CC566` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,541,857 B) |
+| sha256 | `D434DEB57C21113662938A6B42027EAD973CEA1B3FDAB922F2AB2A5631527DF0` |
 | version | 2.43.1, in both `blender_manifest.toml` files |
-| built from | commit `a03c7e6`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| built from | commit `b221849`, staged with `git archive HEAD` so nothing uncommitted is inside |
 | validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
 
 **Built with:**
@@ -82,7 +87,8 @@ MANIFEST_PROBLEMS []
 | `Tools/verify_outline_aov.py -- <out.txt> BuildDev/fixtures/1001_00.pmx` | 15 checks, both shader arms |
 | `Tools/verify_menu_socket_panel.py -- --selftest` | 9 checks, and all four questions red against the 2.43.0 logic |
 | `Tools/verify_menu_choices.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 6 checks; first and third red with no choices derived |
-| `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 5 checks; all three shell questions red on the shared-master route |
+| `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx rating-1.2.0 --selftest` | 5 checks; all three shell questions red on the shared-master route |
+| `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx umashader-0.2.6 --selftest` | the same, on Looper: `uma_shader_outline_intensity` and `uma_shader_outline_tint` of 30 rows |
 | `Tools/verify_setting_derivation.py --selftest` | all rules held |
 | `Tools/verify_setting_derivation.py --interfaces <dump>` | 99 checks, 0 failures |
 | `Tools/verify_shader_roles.py` | 11 checks |
