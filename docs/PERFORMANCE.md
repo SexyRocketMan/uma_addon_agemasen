@@ -94,11 +94,32 @@ So "the fix died" is false: it is running.
 | `operators/Controller.py:336` `align_bones` | 39 | 0.15 |
 | everything else (rigify generate/ui, skirt master, …) | ~190 | ~1.0 |
 
+The line numbers are the ones that run saw; `ModeProbe` adds ten lines near the top of `Controller.py`, so the same
+switches read ten lines later in a tree that carries the probe. The run below is a *different* path for the same
+reason: it presses `uma.mmr_rig` without the Batcher installed, so rigify's 408 legacy copy switches are still in it.
+
 So the same disease survives in two places the batcher does not patch: **rigify's own `super_face.make_constraints`**
 (one `mode_set('OBJECT')` per constraint) and **MMR's `Controller.py`**, whose `execute` bodies switch mode around each
 of the 31 matched bones. Those two are ~5.7 s of an 8.3 s run — and the `super_face` 172 calls cost 2.20 s whether the
-batcher is on or off, so it is not the batcher's business. Extending it to cover them is a change of its own: another
-deferred-property pass over code we did not write, gated the way the first one was — identical rig by fingerprint.
+batcher is on or off, so it is not the batcher's business.
+
+**What the switch costs is the flush, not the switch** (**measured**, Blender 5.3, `operators/ModeProbe.py`). A
+`mode_set` asking for the mode an object is already in returns in **0.03 ms** in a settled file, and the same call costs
+**~10 ms** once a bone or a constraint has been tagged since the previous call: every operator call flushes the
+dependency graph, and that evaluation is the seconds. On one full-size press (`uma.mmr_rig` straight from the gate,
+where no Batcher is installed): **1136 calls holding 10.4-11.8 s of an 11.0-12.4 s run (95%)**, of which **339 asked
+for the mode the object already had** — 171 of 172 at `super_face.make_constraints`, 54 of 54 at the binding loop's
+`mode_set('POSE')`, 52 of 52 at the parent pass. A loop that crosses one boundary per bone therefore pays a whole
+evaluation per bone, which is the only reason any of this is slow.
+
+The groups of 31 above are that loop: each iteration of the binding loop set the active object, switched to `EDIT`
+twice and back to `POSE` — 74 ms of a press per iteration, for work that is three `bone.constraints.new` calls. A pose
+bone's constraints are editable in `OBJECT` mode, so the first of those to go is the `mode_set('POSE')` the binding loop
+carried at `Controller.py:1373`: **54 calls, every one of them decorative, 0.99-1.05 s of a press**. It leaves the
+boundary count at **1082** and the decorative count at **66**, on a rig identical by fingerprint
+(`Tools/verify_controller.py`, questions 6-8). Extending the same treatment to the rest of the loop and to `super_face`
+is the rest of the work: the constraints still have to be created after the edit session that makes their bones, so
+their creation is deferred per session rather than removed.
 
 **These walls are upper bounds.** The machine was not idle during the run (~32% CPU with no Blender running, from other
 processes), so absolute seconds read high; the comparisons are back-to-back, and the add-on's own `timings:` lines agree

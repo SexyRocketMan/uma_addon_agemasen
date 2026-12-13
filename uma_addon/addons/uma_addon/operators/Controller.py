@@ -1380,7 +1380,9 @@ class MMRRig(bpy.types.Operator):
 
             bpy.context.view_layer.objects.active = mmd_arm
             mmd_arm.select_set(True)
-            bpy.ops.object.mode_set(mode='POSE')
+            # No mode switch here: a pose bone's constraints are editable in OBJECT mode, so a `mode_set` in this loop
+            # could not change anything it then reads - it only forced the dependency-graph flush that a press spends
+            # its time in (`docs/PERFORMANCE.md` §3.3).
 
             bone = mmd_arm.pose.bones.get(key)  # 获取骨骼
 
