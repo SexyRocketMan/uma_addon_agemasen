@@ -6,7 +6,7 @@ tagline = "Streamline the workflow for umamusume models"
 maintainer = "RemoveChestnut"
 type = "add-on"
 license = ["SPDX:GPL-3.0-or-later", "SPDX:CC-BY-SA-4.0"]
-blender_version_min = "4.2.0"
+blender_version_min = "5.2.0"
 website = "https://github.com/SexyRocketMan/uma_addon_agemasen"
 python_dependencies = ["Pillow"]
 [permissions]

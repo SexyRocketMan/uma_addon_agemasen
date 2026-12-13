@@ -256,6 +256,9 @@ def use_table(context=None, manifest=None, materials=None):
     else:
         MANIFEST = manifest
         MANIFEST_PROBLEMS = ShaderManifest.load((manifest or {}).get("id"))[1]
+    # A shader whose library was saved by a newer Blender is missing from the chooser on purpose, and the panel says so
+    # rather than leaving a list that is quietly one shorter than the folder.
+    MANIFEST_PROBLEMS = list(MANIFEST_PROBLEMS) + [reason for _id, _name, reason in ShaderManifest.unavailable()]
     # `None` is "nothing offered itself to derive from" - the import-time call, a scene the library has not reached
     # yet, or a character whose copies were made for another shader - which is the manifest's own table and not a
     # fault. An empty list is a derivation that ran and found no group, and `table_for` reports that one.

@@ -1023,15 +1023,66 @@ def looks_like_a_manifest(manifest):
 #: the top: once a shader is a directory, adding or editing `<id>/manifest.toml` changes nothing at the top level, so a
 #: cached answer would outlive the edit it was made from. `available(refresh=True)` remains for a probe that rewrites a
 #: manifest and asks again in the same process.
+def running_version():
+    """The Blender version this is running in, as a tuple, or `None` outside Blender."""
+    try:
+        import bpy                                                   # noqa: PLC0415 - only inside Blender
+        return tuple(bpy.app.version)
+    except ImportError:
+        return None
+
+
+def version_tuple(text):
+    """`"5.3"` -> `(5, 3)`. Anything unreadable is `()`, which asks for nothing."""
+    parts = []
+    for piece in str(text or "").split("."):
+        piece = piece.strip()
+        if not piece.isdigit():
+            break
+        parts.append(int(piece))
+    return tuple(parts)
+
+
+def needs_newer_blender(manifest):
+    """Why this manifest cannot be used here, or `""` when it can.
+
+    A shader's library is a `.blend`, and one saved by a **newer** Blender opens in an older one with a warning and
+    **undefined nodes**: `rating-1.2.0` is authored in 5.3 and loads in 5.2 with sixteen `NodeUndefined` - eight of them
+    in the main `rating:shader` group, the light-evaluation ones - so the shader draws without its lighting while every
+    count, material and socket still reads correctly. Silence is the expensive kind: the user sees a character shaded
+    wrongly and nothing names the cause. The manifest states the version it needs (`requires_blender`), and this is the
+    test the chooser and the panel share.
+    """
+    wanted = version_tuple((manifest or {}).get("requires_blender"))
+    if not wanted:
+        return ""
+    running = running_version()
+    if running is None:
+        return ""
+    if tuple(running[:len(wanted)]) >= wanted:
+        return ""
+    return ("%s needs Blender %s or newer for its library, and this is %s: it is not offered, because the nodes this "
+            "version lacks load as undefined and the shader draws without them"
+            % (manifest.get("name") or manifest.get("id"),
+               ".".join(str(part) for part in wanted),
+               ".".join(str(part) for part in running[:3])))
+
+
 _AVAILABLE = (None, None)
+#: The same stamp, for the manifests this Blender cannot use, and the reason each was left out.
+_UNAVAILABLE = (None, {})
 
 #: Library-less directories already reported, so the message below is said once per folder rather than on every redraw.
 _REPORTED_DIRECTORIES = set()
 
 
 def available(refresh=False):
-    """Every readable manifest in the folder, by id - what a shader chooser will list."""
-    global _AVAILABLE
+    """Every readable manifest in the folder **this Blender can use**, by id - what a shader chooser will list.
+
+    A manifest whose library was saved by a newer Blender is left out and keeps its reason in `unavailable()`, rather
+    than being offered and drawing wrongly.
+    """
+    global _AVAILABLE, _UNAVAILABLE
     ids = shader_ids()
     stamp_parts = [DIRECTORY]
     for manifest_id in ids:
@@ -1044,13 +1095,25 @@ def available(refresh=False):
     stamp = tuple(stamp_parts)
     if not refresh and _AVAILABLE[0] == stamp:
         return dict(_AVAILABLE[1])
-    found = {}
+    found, skipped = {}, {}
     for manifest_id in ids:
         manifest, _problems = load(manifest_id)
         if manifest is not None and looks_like_a_manifest(manifest):
+            reason = needs_newer_blender(manifest)
+            if reason:
+                skipped[manifest.get("id") or manifest_id] = (manifest, reason)
+                continue
             found[manifest.get("id") or manifest_id] = manifest
     _AVAILABLE = (stamp, dict(found))
+    _UNAVAILABLE = (stamp, dict(skipped))
     return found
+
+
+def unavailable():
+    """`[(id, name, reason)]` for the manifests this Blender cannot use, so the panel can say why they are missing."""
+    available()
+    return [(manifest_id, (manifest or {}).get("name") or manifest_id, reason)
+            for manifest_id, (manifest, reason) in sorted((_UNAVAILABLE[1] or {}).items())]
 
 
 def _report_stray_libraries(directory=None):

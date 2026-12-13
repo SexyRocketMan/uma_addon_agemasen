@@ -1,5 +1,8 @@
 extends = "uma-shader.interface"
 name = "rating:shader"
+# The library beside this file is saved by Blender 5.3, and an older Blender loads its light-evaluation nodes as
+# undefined - so it is offered only where it draws correctly. See `requires_blender` in the format document.
+requires_blender = "5.3"
 property_prefix = "rs_"
 notes = "RatingShader 1.2.0, shipped with the add-on"
 
