@@ -159,9 +159,14 @@ def table_for(manifest, roles=None):
         # manifest states overrides - so swapping to it would trade a panel with a red line for a blank one.
         settings, mode = tuple(derived), "derived"
     materials = manifest.get("role_materials") or {}
+    # Not settings: a menu's value is not animatable and no ID property can hold a choice, so these are drawn from the
+    # copies instead (`_draw_choices`). Derived in the same table so the two halves cannot disagree about which menu
+    # sockets a character's copies offer.
+    choices = ShaderManifest.derive_choices(manifest, roles) if roles is not None else []
     return {
         "id": manifest.get("id") or "",
         "settings": settings,
+        "choices": tuple(choices),
         "by_key": {row["key"]: row for row in settings},
         # a row either names a socket on the copy's shader group (`input`) or a node *inside* the copy (`target`), so
         # this index is built from the rows that do have an `input` rather than from all of them
@@ -244,7 +249,7 @@ def use_table(context=None, manifest=None, materials=None):
     neither in the scene the manifest's own rows are the table, which is what every build before the derivation did.
     """
     global MANIFEST, MANIFEST_PROBLEMS, TABLE_ID, TABLE_MODE, TABLE_PROBLEMS
-    global SETTINGS, SETTING_BY_KEY, SETTING_BY_INPUT, KEYS, SECTION_ORDER, NUMERIC_KEYS, COLOUR_KEYS
+    global SETTINGS, SETTING_BY_KEY, SETTING_BY_INPUT, KEYS, SECTION_ORDER, NUMERIC_KEYS, COLOUR_KEYS, CHOICES
     global SUN_NAME, GROUP_HINTS, LIBRARY_MATERIALS, LIBRARY_COLLECTION_HINT
     if manifest is None:
         MANIFEST, MANIFEST_PROBLEMS = ShaderManifest.active(context)
@@ -272,6 +277,7 @@ def use_table(context=None, manifest=None, materials=None):
     SECTION_ORDER = table["sections"]
     NUMERIC_KEYS = table["numeric"]
     COLOUR_KEYS = table["colours"]
+    CHOICES = table["choices"]
     SUN_NAME = table["sun"]
     GROUP_HINTS = table["group_hints"]
     LIBRARY_MATERIALS = table["library_materials"]
@@ -1265,6 +1271,7 @@ def hook(context, roots=None, materials=None):
             # table here to derive and no fault to report.
             use_table(context, manifest=manifest, materials=group)
             seed_from_copies(root, group)
+            adopt_choices(root, group)
 
     # the property *order* Blender's own list shows: once per root over the union of the keys she wears (calling
     # `reorder_properties` per shader would move each shader's keys into their own order and undo the previous
@@ -1995,7 +2002,91 @@ def _draw_character_row(layout, root, key, shader_id=""):
         reset.shader = shader_id
 
 
-def _draw_character_block(layout, root, scene_props, manifest=None):
+def _choice_socket(material, name):
+    """The unlinked menu input named `name` on a group node inside `material`, or None.
+
+    A choice's value lives on the copy - the group node's own input socket carries it - which is what makes a menu
+    settable per character at all, and why this reads the material rather than the root empty.
+    """
+    if material is None or material.node_tree is None:
+        return None
+    for node in material.node_tree.nodes:
+        if node.type != 'GROUP' or node.node_tree is None:
+            continue
+        socket = node.inputs.get(name)
+        if socket is None or socket.is_linked or not hasattr(socket, "default_value"):
+            continue
+        # Only a choice kind. A name that later collides with a string or a vector socket must not be drawn as a menu,
+        # and `derive_choices` is what decides that a socket is a choice - this only refuses to contradict it.
+        if getattr(socket, "bl_idname", "") not in ShaderManifest.CHOICE_KINDS:
+            continue
+        return socket
+    return None
+
+
+def _draw_choices(layout, materials):
+    """One dropdown per menu socket, drawn from a copy because that is where the value lives.
+
+    Blender draws a menu socket's `default_value` as a dropdown - its RNA property is an `ENUM` whose items come from
+    the group - so this module never states the item names, and a menu added to a shader appears here with no code.
+
+    One row rather than one per copy: a shaded character wears **one** graph on nine materials, all holding the same
+    value, so a row per copy would be nine dropdowns saying the same thing and changing one would move a ninth of the
+    look. `adopt_choices` is what puts the rest in step, on the same `Hook up` that writes the drivers.
+    """
+    if not CHOICES or not materials:
+        return
+    rows = []
+    for choice in CHOICES:
+        holders = []
+        for material in sorted(materials, key=lambda item: item.name):
+            socket = _choice_socket(material, choice["input"])
+            if socket is not None:
+                holders.append(socket)
+        if holders:
+            rows.append((choice, holders))
+    if not rows:
+        return
+    column = layout.column(align=True)
+    column.label(text="Choices - Hook up puts every copy in step")
+    for choice, holders in rows:
+        row = column.row(align=True)
+        row.prop(holders[0], "default_value", text=choice["name"])
+        differing = [socket for socket in holders[1:] if socket.default_value != holders[0].default_value]
+        if differing:
+            row.label(text="%d cop(ies) differ - Hook up" % len(differing), icon='ERROR')
+
+
+def adopt_choices(root, materials):
+    """Put every copy's menu sockets on the first copy's value, so one dropdown is one look.
+
+    A choice cannot be driven, so it cannot be a property on her root the way a setting is - the value lives on each
+    copy's own socket. This is the half of "one place sets the look" that the driver cannot do for a menu, and it rides
+    on `Hook up` because that is already the operation that makes her materials agree with her values.
+    """
+    changed = 0
+    for choice in CHOICES:
+        holders = []
+        for material in sorted(materials or (), key=lambda item: item.name):
+            socket = _choice_socket(material, choice["input"])
+            if socket is not None:
+                holders.append(socket)
+        if len(holders) < 2:
+            continue
+        source = holders[0].default_value
+        for socket in holders[1:]:
+            if socket.default_value == source:
+                continue
+            try:
+                socket.default_value = source
+                changed += 1
+            except (TypeError, ValueError):
+                # an item list that does not contain it: leave the copy alone rather than raise out of Hook up
+                continue
+    return changed
+
+
+def _draw_character_block(layout, root, scene_props, manifest=None, materials=None):
     """One character's own values for her own shader, grouped the way that shader groups them."""
     shader_id = (manifest or {}).get("id") or TABLE_ID
     for index, section in enumerate(SECTION_ORDER):
@@ -2003,6 +2094,7 @@ def _draw_character_block(layout, root, scene_props, manifest=None):
             continue
         for key in section_keys(section):
             _draw_character_row(layout, root, key, shader_id)
+    _draw_choices(layout, materials)
 
 
 def draw_shading_control(layout, context, switches=None):
@@ -2095,7 +2187,7 @@ def draw_shading_control(layout, context, switches=None):
         box.label(text="%s has no settings to edit" % TABLE_ID, icon='INFO')
         return
     seed_character_rows(character, materials)
-    _draw_character_block(box, character, scene_props, manifest)
+    _draw_character_block(box, character, scene_props, manifest, materials)
     buttons = layout.row(align=True)
     buttons.operator(UmaShaderCopyToAll.bl_idname, icon='DUPLICATE')
     buttons.operator(UmaShaderCopyToSelected.bl_idname, icon='RESTRICT_SELECT_OFF')

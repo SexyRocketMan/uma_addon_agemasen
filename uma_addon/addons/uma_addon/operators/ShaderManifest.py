@@ -526,6 +526,12 @@ def _sections(rows):
 SOCKET_KINDS = {"NodeSocketFloat": "number", "NodeSocketInt": "number", "NodeSocketBool": "toggle",
                 "NodeSocketColor": "colour"}
 
+#: The socket types that are a **choice** rather than a control. A menu's default is the chosen item's name, so it is a
+#: `str`: no ID property can hold one, and `driver_add`/`keyframe_insert` on a menu socket both raise
+#: `TypeError: ... not animatable`, so no driver can write one. They are drawn from the copies instead - see
+#: `derive_choices`, which keeps them out of the table on purpose.
+CHOICE_KINDS = {"NodeSocketMenu": "choice"}
+
 
 def maps_by_part(manifest):
     """`{bodypart id: [rule, ...]}` from the flat `maps` list, in the order the file states them.
@@ -731,6 +737,33 @@ def derive_table(manifest, roles):
     return derive_settings(roles, stated=manifest.get("settings") or [], prefix=key_prefix(manifest),
                            ignored=per_part_sockets(manifest),
                            default_section=manifest.get("name") or manifest.get("id") or "")
+
+
+def derive_choices(manifest, roles):
+    """`[{key, input, name, kind, section, default}]` - the menu sockets these role interfaces offer.
+
+    Kept out of `derive_table` deliberately, because a choice is not a setting. An ID property is a number, a string, a
+    bool or an array of those - never a choice - and a menu socket is not animatable, so a row in the table would be a
+    control whose property could not be written and whose driver could not be made. The panel draws these from the
+    copies instead, one dropdown each, which is where the value actually lives.
+    """
+    manifest = manifest or {}
+    ignored = set(per_part_sockets(manifest))
+    prefix = key_prefix(manifest)
+    default_section = manifest.get("name") or manifest.get("id") or ""
+    found, seen = [], set()
+    for _role, interface, fed in roles or ():
+        for name, socket in (interface or {}).items():
+            kind = CHOICE_KINDS.get(socket.get("type"))
+            if kind is None or name in ignored or name in (fed or ()) or name in seen:
+                continue
+            seen.add(name)
+            row = {"key": "%s%s" % (prefix, snake(name)), "input": name, "name": name, "kind": kind,
+                   "section": socket.get("panel") or default_section, "default": socket.get("default")}
+            if socket.get("description"):
+                row["description"] = socket["description"]
+            found.append(row)
+    return found
 
 
 def derivation_problems(manifest, roles, rows, report):
