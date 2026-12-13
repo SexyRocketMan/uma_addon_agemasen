@@ -1,0 +1,108 @@
+# Blender add-on 2.43.1
+
+What is in this build since 2.43.0, then the record.
+
+## A third shader ships, and it is not ours
+
+`rating-1.2.0`, the author's own library lifted out of their scene: 15,716,144 B -> 229,263 B, with their two
+characters, the environment, the 51 images and the HDRI left behind, and their manifest kept as they wrote it plus one
+`role_groups` line naming its eye graph - without which the eye role resolved to no group and its six controls were
+missing from the panel. `Shading` then `Hook up` on 1001/00 gives 26 materials, every slot's map bound, and 205 drivers
+against Looper's 302.
+
+## Its menu sockets are reachable
+
+A menu's default is the chosen item's name, so it is a string: no ID property can hold a choice, and both
+`driver_add` and `keyframe_insert` on a menu socket raise. The seven menu sockets the third-party shader carries were
+therefore skipped and drawn by nothing. They are now **choices**: one dropdown per menu socket, drawn from the copy the
+value lives on, and `Hook up` puts her other copies in step. 6 choices on 1001/00, none of them in the driven table's
+26 rows.
+
+## The outline's own controls are a character's
+
+A shell material carries its own controls - `Outline Color` and `Strength` here, `Outline Intensity` and `Outline Tint`
+on Looper's - and none of them reached a user. The shell was drawn with the **library master**, which every character in
+a file shares, so the panel's two rows resolved to the shader's defaults and held nothing. Each character now gets her
+own copy, tagged with the `outline` role, so the rows derive from what she wears and the drivers reach it. Measured on
+two characters in one scene: two shell materials and two different outlines.
+
+## Two fixes behind those
+
+- **A menu socket took the whole settings panel down.** Reading a menu socket's default as a number raised
+  `ValueError: could not convert string to float: 'L'` out of the first line of both the panel draw and `Hook up`.
+- **The outline AOV pass works on any shader.** It found its shell material by name prefix, and a shader names its own;
+  on a `rating:shader` character it found nothing and refused to run.
+
+## Licensing
+
+Both `blender_manifest.toml` files now declare `SPDX:CC-BY-SA-4.0` beside the GPL, because Looper's and Spork's
+libraries and `RatingShader` are all third-party and two of them are CC BY-SA. `THIRD_PARTY.md` carries the table and
+the modification notices, and the add-on's own **Preferences** now draws the same credits - author, licence and a link
+each - so a user sees whose work is inside without leaving Blender.
+
+---
+
+The release record.
+
+| | |
+|---|---|
+| release | `v2.43.1` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,541,716 B) |
+| sha256 | `48AF3D61B1E4205DF190CD82CEBDDA59E1130370AAD8C360283C4B9B400CC566` |
+| version | 2.43.1, in both `blender_manifest.toml` files |
+| built from | commit `a03c7e6`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
+
+**Built with:**
+
+```powershell
+git -C ../uma_addon_agemasen archive HEAD | tar -x -C BuildDev\stage-addon-2.43.1
+# drop docs/ and every __pycache__, then
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --factory-startup `
+    --command extension build --source-dir BuildDev\stage-addon-2.43.1 --output-dir BuildDev
+```
+
+**Install test, from an empty profile** (`BLENDER_USER_EXTENSIONS` and `BLENDER_USER_CONFIG` pointed at fresh folders,
+the extension folder being the unzipped archive and nothing else):
+
+```
+ENABLED True
+VERSION 2.43.1
+UMA_OPERATORS 63
+PREFS AddonPreferences draw
+SHADERS ['example-1.0', 'rating-1.2.0', 'spork-1.0', 'umashader-0.2.6']
+MANIFEST_PROBLEMS []
+```
+
+**Gates, all green** (`blender --background --factory-startup --python …`, Blender 5.3):
+
+| gate | result |
+|---|---|
+| `Tools/verify_outline_aov.py -- --selftest` | 7 checks |
+| `Tools/verify_outline_aov.py -- <out.txt> BuildDev/fixtures/1001_00.pmx` | 15 checks, both shader arms |
+| `Tools/verify_menu_socket_panel.py -- --selftest` | 9 checks, and all four questions red against the 2.43.0 logic |
+| `Tools/verify_menu_choices.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 6 checks; first and third red with no choices derived |
+| `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 5 checks; all three shell questions red on the shared-master route |
+| `Tools/verify_setting_derivation.py --selftest` | all rules held |
+| `Tools/verify_setting_derivation.py --interfaces <dump>` | 99 checks, 0 failures |
+| `Tools/verify_shader_roles.py` | 11 checks |
+| `Tools/verify_outline_cutout.py` | 17 checks |
+| `Tools/verify_outline_direction.py` | 11 checks |
+| `Tools/check_comment_style.py` | 10 errors repo-wide, all older than this work; 0 on the files this release changed |
+
+**Not run, and why:** `Tools/verify_static_outline_group.py` has no bare run - it needs three Blender processes, a
+`--compare`, and a `--blueprint <shaded.blend>` this tree does not carry. Its procedure is in
+`docs/STATIC_OUTLINE_GROUP.md` in the viewer repository.
+
+**What a tester should look at**, by name:
+
+1. `Shading`, then `Hook up`, on a full-size uma with `rating-1.2.0` chosen in the `Shader` dropdown. The panel should
+   list a **Choices** group under her values with `Lighting Color Source`, `Gloss Type`, `Gloss Color Source`,
+   `Highlights Type`, `Highlights Color Source` and `Rimlight Color Source`. Change `Gloss Type` and press `Hook up`:
+   the whole character's gloss should change together, not one material out of nine.
+2. The same character after `Outlines`: `Outline Color` and `Strength` should be rows under her values, and setting
+   `Outline Color` red should change **her** line and not a second character's standing beside her.
+3. `Looper` in the `Shader` dropdown, shaded again: `Outline Intensity` and `Outline Tint` should appear where they
+   were absent before.
+4. Preferences -> Add-ons -> UMA Addon (Agemasen edition): a **Shaders shipped with this add-on** box naming Looper,
+   Spork and RatingShader, each with a licence and an `open` button.
