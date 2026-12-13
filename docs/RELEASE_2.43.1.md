@@ -14,11 +14,11 @@ against Looper's 302.
 
 A menu's default is the chosen item's name, so it is a string: no ID property can hold a choice, and both
 `driver_add` and `keyframe_insert` on a menu socket raise. The seven menu sockets the third-party shader carries were
-therefore skipped and drawn by nothing. They are now **choices**: one dropdown per menu socket **per copy** - a menu
-cannot be driven, so the value lives on the material and two parts are free to differ - with a `Match every copy` button
-for the one-look case. Measured on 1001/00: **7 choices** - the six on the body graph plus the outline material's own
-`Color Source`, which only exists once she has a shell of her own - none of them in the driven table's 26 rows, and two
-copies hold different values through a `Hook up`.
+therefore skipped and drawn by nothing. They are now **choices**, one row each, drawn the way the shader's own menu
+draws them - the item names as buttons, read from the `Menu Switch` the socket feeds - and pressing one writes **every
+copy she wears**, so the unified panel keeps its promise of one place for every slot. The rows sit in the interface
+panel their siblings do, and the `Copy settings` buttons carry the values between characters. Measured on 1001/00:
+**7 choices**, 6 of 6 copies written by one press, none of them in the driven table's 26 rows.
 
 ## The outline's own controls are a character's
 
@@ -105,12 +105,14 @@ MANIFEST_PROBLEMS []
 **What a tester should look at**, by name:
 
 1. `Shading`, then `Hook up`, on a full-size uma with `rating-1.2.0` chosen in the `Shader` dropdown. The panel should
-   list a **Choices** group under her values with `Lighting Color Source`, `Gloss Type`, `Gloss Color Source`,
-   `Highlights Type`, `Highlights Color Source` and `Rimlight Color Source`, each with **one row per part** - body,
-   face, face piece, hair, brows, tail. Change `Gloss Type` on the body and confirm the other parts keep theirs; then
-   press `Match every copy` and confirm they all follow.
-2. The same character after `Outlines`: `Outline Color` and `Strength` should be rows under her values, and setting
-   `Outline Color` red should change **her** line and not a second character's standing beside her.
+   list **Choices** rows among her values - `Lighting Color Source`, `Gloss Type`, `Gloss Color Source`,
+   `Highlights Type`, `Highlights Color Source`, `Rimlight Color Source` - each drawn as a row of buttons like the
+   shader's own menu, sitting in its own group (`Color Source` under `Lighting`, and so on). Press one and **every
+   part** should change together.
+2. The same character after `Outlines`: `Outline Color` and `Strength` should be rows under her values **with the uma
+   selected and nothing else** - the panel reads the shell material from her outline modifiers, so no extra object
+   wearing that material is needed - and setting `Outline Color` red should change **her** line and not a second
+   character's standing beside her.
 3. `Looper` in the `Shader` dropdown, shaded again: `Outline Intensity` and `Outline Tint` should appear where they
    were absent before.
 4. Preferences -> Add-ons -> UMA Addon (Agemasen edition): a **Shaders shipped with this add-on** box naming Looper,

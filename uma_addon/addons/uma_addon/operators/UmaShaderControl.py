@@ -1739,12 +1739,35 @@ def _run_copy(operator, context, scope):
     # reads as None and is skipped, so the button copies its shared keys and reports the rest as nothing to do.
     operator_table(context, manifest_id)
     characters, values = copy_setting_values(root, targets)
+    choices = copy_choice_values(root, targets)
     _settle(context, root, *targets)
-    print("[uma_addon] %s: %d value(s) copied from %r to %d character(s) on %s: %s"
-          % (TAG, values, root.name, characters, manifest_id,
+    print("[uma_addon] %s: %d value(s) and %d choice value(s) copied from %r to %d character(s) on %s: %s"
+          % (TAG, values, choices, root.name, characters, manifest_id,
              ", ".join(sorted(target.name for target in targets))))
-    operator.report({'INFO'}, "Copied %d value(s) to %d uma(s)" % (values, characters))
+    operator.report({'INFO'}, "Copied %d value(s) and %d choice(s) to %d uma(s)"
+                    % (values, choices, characters))
     return {'FINISHED'}
+
+
+def copy_choice_values(source_root, targets):
+    """Write her menu values onto every `target` character's copies. Returns how many sockets took a value.
+
+    A choice is not an ID property on her root - it cannot be, since a menu's value is a string and no driver can write
+    one - so `copy_setting_values` cannot carry it and this is the step that does. It lives here rather than behind a
+    button of its own because moving a look from one character to another is this button's job, and a menu is part of
+    the look.
+    """
+    written = 0
+    for choice in CHOICES:
+        source = next((_choice_socket(material, choice["input"]) for material in
+                       sorted(character_materials_at(source_root, bpy.context), key=lambda item: item.name)
+                       if _choice_socket(material, choice["input"]) is not None), None)
+        if source is None:
+            continue
+        for target in targets or ():
+            written += set_choice(target, character_materials_at(target, bpy.context),
+                                  choice["input"], source.default_value)
+    return written
 
 
 class UmaShaderCopyToAll(bpy.types.Operator):
@@ -2037,97 +2060,140 @@ def _choice_socket(material, name):
     return None
 
 
-def _copy_label(material):
-    """A short name for one of her copies: the part in brackets when the name carries one, else the material's name."""
-    name = material.name or ""
-    if " [" in name and name.endswith("]"):
-        return name.split(" [", 1)[1][:-1]
-    return name
+def _choice_items(material, name):
+    """The item names a menu socket offers, read from the `Menu Switch` it feeds.
 
-
-def _draw_choices(layout, materials):
-    """One dropdown per menu socket **per copy**, because a choice lives on the material and nowhere else.
-
-    Blender draws a menu socket's `default_value` as a dropdown - its RNA property is an `ENUM` whose items come from
-    the group - so this module never states the item names, and a menu added to a shader appears here with no code.
-
-    A row per copy is the honest shape: a menu cannot be a property on her root and no driver can write one, so two
-    parts of one character are free to differ and this is the only place that is set. Measured on a shaded 1001/00, one
-    graph on nine materials holds the menu on six of them - body, face, face piece, hair, brows, tail - so six rows per
-    socket. `Match every copy` sets them all at once for the common case where one look is wanted; it is a button
-    rather than something `Hook up` does, because a run that silently flattened six parts into one would take away the
-    per-part control this draws.
+    5.3 exposes no item collection on a menu socket's own RNA - `default_value` and nothing else - so the labels come
+    from the node that consumes the socket: `Group Input.<name> -> Menu Switch`, whose `enum_items` is readable. An
+    empty list is a menu built from Python, which carries no items; the row then draws nothing rather than guessing.
     """
-    if not CHOICES or not materials:
-        return
-    ordered = sorted(materials, key=lambda item: item.name)
+    tree = getattr(material, "node_tree", None)
+    for node in (tree.nodes if tree is not None else ()):
+        if node.type != 'GROUP' or node.node_tree is None or node.inputs.get(name) is None:
+            continue
+        for group_input in node.node_tree.nodes:
+            if group_input.type != 'GROUP_INPUT':
+                continue
+            socket = group_input.outputs.get(name)
+            if socket is None:
+                continue
+            for link in socket.links:
+                items = getattr(link.to_node, "enum_items", None)
+                if items:
+                    return [entry.name for entry in items]
+    return []
+
+
+def set_choice(root, materials, name, value):
+    """Set one menu socket on every copy of this character that offers it, and say how many took the value.
+
+    A menu cannot be a property on her root and no driver can write one, so the value lives on each copy's socket and
+    "one setting, every slot" has to be written copy by copy. That is the whole of this function: the row is one
+    control, so setting it is one action over her copies rather than a per-slot edit.
+    """
+    changed = 0
+    for material in materials or ():
+        socket = _choice_socket(material, name)
+        if socket is None or socket.default_value == value:
+            continue
+        try:
+            socket.default_value = value
+            changed += 1
+        except (TypeError, ValueError):
+            continue                     # an item list that does not contain it: leave that copy alone
+    return changed
+
+
+def _draw_choices(layout, materials, section=None, sections=None):
+    """One row per menu socket, drawn as the shader's own menu draws it: the item names, as buttons.
+
+    The unified control's promise is one place to set every slot, and a choice keeps it the same way a number does -
+    one row, one value, every copy written (`set_choice`). A row per copy would have been the shape nobody asked for:
+    measured on a shaded 1001/00, one graph on nine materials holds the menu on six of them, so per-copy would be six
+    rows saying the same thing.
+
+    The buttons rather than a dropdown because that is how the group draws the same socket (`menu_expanded`), and
+    because a menu socket's RNA carries no item list a `prop` could build a dropdown from - the labels come from the
+    `Menu Switch` (`_choice_items`), so they are the shader's own words.
+
+    `section`/`sections` place the rows where the shader groups them: a menu socket sits in the interface panel its
+    siblings do, so `Color Source` follows the lighting numbers rather than trailing every setting in the panel.
+    """
     rows = []
     for choice in CHOICES:
-        holders = [(material, _choice_socket(material, choice["input"])) for material in ordered]
-        holders = [(material, socket) for material, socket in holders if socket is not None]
-        if holders:
-            rows.append((choice, holders))
+        if sections is not None:
+            if choice.get("section") not in sections:
+                continue
+        elif section is not None and choice.get("section") != section:
+            continue
+        holders = [socket for socket in (_choice_socket(material, choice["input"]) for material in
+                                         sorted(materials or (), key=lambda item: item.name))
+                   if socket is not None]
+        if not holders:
+            continue
+        items = _choice_items(_first_holder_material(materials, choice["input"]), choice["input"])
+        if not items:
+            continue
+        rows.append((choice, holders, items))
     if not rows:
         return
-    header = layout.row(align=True)
-    header.label(text="Choices - one per copy; a menu cannot be driven")
-    header.operator(ShaderControlChoicesSync.bl_idname, text="Match every copy", icon='DUPLICATE')
-    for choice, holders in rows:
-        column = layout.column(align=True)
-        column.label(text=choice["name"])
-        for material, socket in holders:
-            column.row(align=True).prop(socket, "default_value", text=_copy_label(material))
+    column = layout.column(align=True)
+    for choice, holders, items in rows:
+        row = column.row(align=True)
+        row.label(text=choice["name"])
+        current = holders[0].default_value
+        for item in items:
+            button = row.operator(ShaderControlChoice.bl_idname, text=item, depress=(item == current))
+            button.socket = choice["input"]
+            button.value = item
 
 
-class ShaderControlChoicesSync(bpy.types.Operator):
-    """Set every copy of this character's menu sockets to the first copy's value.
+def _first_holder_material(materials, name):
+    """The copy whose group supplies a menu's item list - any copy that offers the socket will do."""
+    for material in sorted(materials or (), key=lambda item: item.name):
+        if _choice_socket(material, name) is not None:
+            return material
+    return None
 
-    The one-look case, for a user who does not want to set six parts by hand. It is opt-in because the per-copy rows
-    are the point: flattening them on every `Hook up` would make per-part menus unreachable.
-    """
-    bl_idname = "uma.shader_choices_sync"
-    bl_label = "Match every copy"
+
+class ShaderControlChoice(bpy.types.Operator):
+    """Set one shader choice on every copy of this character - the menu socket's own value, into each copy."""
+    bl_idname = "uma.shader_choice"
+    bl_label = "Set a shader choice"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    socket: bpy.props.StringProperty(name="Socket")
+    value: bpy.props.StringProperty(name="Value")
 
     def execute(self, context):
         use_table(context)
         character, materials = panel_character(context)
         if character is None or not materials:
-            self.report({'WARNING'}, "select a uma first: the choices are her copies' own")
+            self.report({'WARNING'}, "select a uma first: a choice is set on her copies")
             return {'CANCELLED'}
-        use_table(context, manifest=shader_of(sorted(materials, key=lambda item: item.name)[0], context),
-                  materials=materials)
-        changed = adopt_choices(character, materials)
-        self.report({'INFO'}, "%d menu value(s) matched across %d copy(ies)" % (changed, len(materials)))
+        changed = set_choice(character, materials, self.socket, self.value)
+        if not changed:
+            self.report({'INFO'}, "%s is already %r on every copy" % (self.socket, self.value))
+            return {'FINISHED'}
+        self.report({'INFO'}, "%s set to %r on %d copy(ies)" % (self.socket, self.value, changed))
         return {'FINISHED'}
 
 
 def adopt_choices(root, materials):
-    """Put every copy's menu sockets on the first copy's value - the "one look" button, not a run's default.
+    """Set every one of her menu sockets from her first copy - what a "copy settings" carries.
 
-    A choice cannot be driven, so it cannot be a property on her root the way a setting is: the value lives on each
-    copy's own socket, and the panel draws one row per copy so two parts can differ. This is what `uma.shader_choices_sync`
-    calls when a user asks for one look instead, and it is deliberately not part of `Hook up` - a run that flattened the
-    six parts on every character would make the per-copy rows above it pointless.
+    A choice cannot be driven, so it cannot be a property on her root; copying her look to another character therefore
+    has to carry the menu values explicitly, and this is that step. It is not a button of its own: the panel draws one
+    row per choice, so a user sets it there, and the `Copy settings` operators are where a look moves.
     """
     changed = 0
     for choice in CHOICES:
-        holders = []
-        for material in sorted(materials or (), key=lambda item: item.name):
-            socket = _choice_socket(material, choice["input"])
-            if socket is not None:
-                holders.append(socket)
+        holders = [socket for socket in (_choice_socket(material, choice["input"]) for material in
+                                         sorted(materials or (), key=lambda item: item.name))
+                   if socket is not None]
         if len(holders) < 2:
             continue
-        source = holders[0].default_value
-        for socket in holders[1:]:
-            if socket.default_value == source:
-                continue
-            try:
-                socket.default_value = source
-                changed += 1
-            except (TypeError, ValueError):
-                # an item list that does not contain it: leave the copy alone rather than raise out of Hook up
-                continue
+        changed += set_choice(root, materials, choice["input"], holders[0].default_value)
     return changed
 
 
@@ -2139,7 +2205,13 @@ def _draw_character_block(layout, root, scene_props, manifest=None, materials=No
             continue
         for key in section_keys(section):
             _draw_character_row(layout, root, key, shader_id)
-    _draw_choices(layout, materials)
+        # her menu sockets in the same section, after its numbers - which is where the group puts them
+        _draw_choices(layout, materials, section=section)
+    # ...and a choice whose interface panel the settings table does not have at all - the outline material's, whose
+    # group is not the body's - at the end rather than nowhere
+    leftover = [row.get("section") for row in CHOICES if row.get("section") not in SECTION_ORDER]
+    if leftover:
+        _draw_choices(layout, materials, sections=set(leftover))
 
 
 def draw_shading_control(layout, context, switches=None):
