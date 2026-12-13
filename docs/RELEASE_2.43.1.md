@@ -14,9 +14,10 @@ against Looper's 302.
 
 A menu's default is the chosen item's name, so it is a string: no ID property can hold a choice, and both
 `driver_add` and `keyframe_insert` on a menu socket raise. The seven menu sockets the third-party shader carries were
-therefore skipped and drawn by nothing. They are now **choices**: one dropdown per menu socket, drawn from the copy the
-value lives on, and `Hook up` puts her other copies in step. 6 choices on 1001/00, none of them in the driven table's
-26 rows.
+therefore skipped and drawn by nothing. They are now **choices**: one dropdown per menu socket **per copy** - a menu
+cannot be driven, so the value lives on the material and two parts are free to differ - with a `Match every copy` button
+for the one-look case. Measured on 1001/00: 6 choices, none of them in the driven table's 26 rows, and two copies hold
+different values through a `Hook up`.
 
 ## The outline's own controls are a character's
 
@@ -52,10 +53,10 @@ The release record.
 | | |
 |---|---|
 | release | `v2.43.1` |
-| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,541,857 B) |
-| sha256 | `D434DEB57C21113662938A6B42027EAD973CEA1B3FDAB922F2AB2A5631527DF0` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,542,366 B) |
+| sha256 | `97CD063A6D07B03C51FC9623D2AD716F89F612BE3298AD0CB086A227E146F7A9` |
 | version | 2.43.1, in both `blender_manifest.toml` files |
-| built from | commit `b221849`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| built from | commit `136b4a9`, staged with `git archive HEAD` so nothing uncommitted is inside |
 | validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
 
 **Built with:**
@@ -73,7 +74,7 @@ the extension folder being the unzipped archive and nothing else):
 ```
 ENABLED True
 VERSION 2.43.1
-UMA_OPERATORS 63
+UMA_OPERATORS 64
 PREFS AddonPreferences draw
 SHADERS ['example-1.0', 'rating-1.2.0', 'spork-1.0', 'umashader-0.2.6']
 MANIFEST_PROBLEMS []
@@ -86,7 +87,7 @@ MANIFEST_PROBLEMS []
 | `Tools/verify_outline_aov.py -- --selftest` | 7 checks |
 | `Tools/verify_outline_aov.py -- <out.txt> BuildDev/fixtures/1001_00.pmx` | 15 checks, both shader arms |
 | `Tools/verify_menu_socket_panel.py -- --selftest` | 9 checks, and all four questions red against the 2.43.0 logic |
-| `Tools/verify_menu_choices.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 6 checks; first and third red with no choices derived |
+| `Tools/verify_menu_choices.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 6 checks: two copies hold `Sharp` and `Smooth` through a run, and `Match every copy` joins them; first and third red with no choices derived |
 | `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx rating-1.2.0 --selftest` | 5 checks; all three shell questions red on the shared-master route |
 | `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx umashader-0.2.6 --selftest` | the same, on Looper: `uma_shader_outline_intensity` and `uma_shader_outline_tint` of 30 rows |
 | `Tools/verify_setting_derivation.py --selftest` | all rules held |
@@ -104,8 +105,9 @@ MANIFEST_PROBLEMS []
 
 1. `Shading`, then `Hook up`, on a full-size uma with `rating-1.2.0` chosen in the `Shader` dropdown. The panel should
    list a **Choices** group under her values with `Lighting Color Source`, `Gloss Type`, `Gloss Color Source`,
-   `Highlights Type`, `Highlights Color Source` and `Rimlight Color Source`. Change `Gloss Type` and press `Hook up`:
-   the whole character's gloss should change together, not one material out of nine.
+   `Highlights Type`, `Highlights Color Source` and `Rimlight Color Source`, each with **one row per part** - body,
+   face, face piece, hair, brows, tail. Change `Gloss Type` on the body and confirm the other parts keep theirs; then
+   press `Match every copy` and confirm they all follow.
 2. The same character after `Outlines`: `Outline Color` and `Strength` should be rows under her values, and setting
    `Outline Color` red should change **her** line and not a second character's standing beside her.
 3. `Looper` in the `Shader` dropdown, shaded again: `Outline Intensity` and `Outline Tint` should appear where they
