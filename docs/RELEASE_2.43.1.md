@@ -16,8 +16,9 @@ A menu's default is the chosen item's name, so it is a string: no ID property ca
 `driver_add` and `keyframe_insert` on a menu socket raise. The seven menu sockets the third-party shader carries were
 therefore skipped and drawn by nothing. They are now **choices**: one dropdown per menu socket **per copy** - a menu
 cannot be driven, so the value lives on the material and two parts are free to differ - with a `Match every copy` button
-for the one-look case. Measured on 1001/00: 6 choices, none of them in the driven table's 26 rows, and two copies hold
-different values through a `Hook up`.
+for the one-look case. Measured on 1001/00: **7 choices** - the six on the body graph plus the outline material's own
+`Color Source`, which only exists once she has a shell of her own - none of them in the driven table's 26 rows, and two
+copies hold different values through a `Hook up`.
 
 ## The outline's own controls are a character's
 
