@@ -40,6 +40,28 @@ Looper's shell reads **5 drivers** - outline intensity and the tint's four chann
 - **The outline AOV pass works on any shader.** It found its shell material by name prefix, and a shader names its own;
   on a `rating:shader` character it found nothing and refused to run.
 
+## Re-shading into another shader
+
+A run visits only the parts its own manifest has a rule for, so re-shading a character with a different shader used to
+leave the rest wearing the previous one: measured on 1001/00, **15 Looper copies** survived a `rating:shader` run, the
+panel said *"she also wears 1 other shader(s)"* and, after a few runs, drew almost no rows at all. It also let a `Copy
+settings` operation cross shaders, because a two-shader character answers `shader_of` with the wrong one.
+
+A run now takes those copies over: each is re-made from **its own role's** master in the new shader's library (the
+default where that shader has no such role), the role tag is kept so a later run of the original shader recognises it,
+and one replacement is shared by every slot that shared the original. Measured: one shader's tag at every step, 36
+materials stable across repeated runs, and Looper's **28** rows intact after a round trip - which they were not when the
+leftovers were simply demoted to `default` (`rating-1.2.0` states no `decal` role, and Looper's two decal rows went for
+good).
+
+## A colour that drew as four numbers
+
+`ensure_properties` skipped its metadata write whenever a property's description already matched, which is exactly the
+case that needed it: a property created by a write has no description **and no `COLOR` subtype**, so an existing colour
+row drew as four number boxes rather than a picker. The skip now compares the whole metadata it would write, so such a
+property is repaired on the next draw. A fresh run was always correct, which is why the code read fine - the reported
+`Outline Color` is the property in a saved file.
+
 ## Licensing
 
 Both `blender_manifest.toml` files now declare `SPDX:CC-BY-SA-4.0` beside the GPL, because Looper's and Spork's
@@ -54,10 +76,10 @@ The release record.
 | | |
 |---|---|
 | release | `v2.43.1` |
-| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,544,299 B) |
-| sha256 | `BC04D068B25F76D4DA10C2ED3EDAD84193F4AB1424CB26570CB649B61547A515` |
+| archive | `BuildDev/uma_addon-2.43.1.zip` in the viewer repository (7,545,694 B) |
+| sha256 | `A7D0305706A53EFCF1D44B45A79AD227CA86161EE1C943D8D6BF6A39A9C3D303` |
 | version | 2.43.1, in both `blender_manifest.toml` files |
-| built from | commit `cac45ad`, staged with `git archive HEAD` so nothing uncommitted is inside |
+| built from | commit `101e60b`, staged with `git archive HEAD` so nothing uncommitted is inside |
 | validated | `blender --factory-startup --command extension validate BuildDev\uma_addon-2.43.1.zip` -> `Success parsing TOML` |
 
 **Built with:**
@@ -88,6 +110,8 @@ MANIFEST_PROBLEMS []
 | `Tools/verify_outline_aov.py -- --selftest` | 7 checks |
 | `Tools/verify_outline_aov.py -- <out.txt> BuildDev/fixtures/1001_00.pmx` | 15 checks, both shader arms |
 | `Tools/verify_menu_socket_panel.py -- --selftest` | 9 checks, and all four questions red against the 2.43.0 logic |
+| `Tools/verify_multichar.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 12 checks: two characters on one shader, one switched to another and back, both `Copy settings` operators; red on the stray copies and a cross-shader copy without the takeover |
+| `Tools/verify_colour_rows.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 4 checks; red on the description-only policy, drawing the colour as four numbers |
 | `Tools/verify_menu_choices.py -- BuildDev/fixtures/1001_00.pmx --selftest` | 6 checks: two copies hold `Sharp` and `Smooth` through a run, and `Match every copy` joins them; first and third red with no choices derived |
 | `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx rating-1.2.0 --selftest` | 5 checks; all three shell questions red on the shared-master route |
 | `Tools/verify_outline_controls.py -- BuildDev/fixtures/1001_00.pmx umashader-0.2.6 --selftest` | the same, on Looper: `uma_shader_outline_intensity` and `uma_shader_outline_tint` of 30 rows |
@@ -117,3 +141,8 @@ MANIFEST_PROBLEMS []
    were absent before.
 4. Preferences -> Add-ons -> UMA Addon (Agemasen edition): a **Shaders shipped with this add-on** box naming Looper,
    Spork and RatingShader, each with a licence and an `open` button.
+4. `Outlines`, then shade the same uma with a **different** `Shader` from the dropdown and press `Shading` again: the
+   panel should stop saying "she also wears 1 other shader(s)", her row count should look like the new shader's, and
+   switching back should restore every row - including Looper's two decal ones.
+5. Pick `Outline Color` on a `rating:shader` character saved by an earlier build: it should be a colour swatch now, not
+   four number boxes.
