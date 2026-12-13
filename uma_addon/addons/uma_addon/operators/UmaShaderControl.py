@@ -503,22 +503,15 @@ def shader_nodes(material):
     """
     if material is None or material.node_tree is None:
         return []
-    hints = GROUP_HINTS
     source = material.get(ShaderManifest.SOURCE_PROPERTY)
+    manifest = MANIFEST
     if source:
         manifest, _problems = ShaderManifest.load(source)
-        # A role may wear a group of its own, or several: the eye and decal materials are separate graphs from the
-        # body's, and the eye's controls sit on two of them (`groups = { eye = ["Cry system", "NodeGroup"] }`). The
-        # copy's role comes off its tag, so one expression answers for every material of a character.
-        role = material_role(material) if manifest is not None else None
-        per_role = ShaderManifest.groups_by_role(manifest).get(role or "") if role else None
-        if per_role:
-            hints = tuple(per_role)
-        elif manifest is not None and manifest.get("shader_group"):
-            hints = tuple(manifest["shader_group"])
-    return [node for node in material.node_tree.nodes
-            if node.type == 'GROUP' and node.node_tree is not None
-            and _hint_matches(node.node_tree.name, hints)]
+    # **One rule, both paths.** The derivation (`roles_for`) and the drivers (`hook`) have to agree about which graph a
+    # copy's role wears, or the panel draws a row that no driver ever reaches: measured on Looper's shell material,
+    # whose role wears `Umaviewer Outline material` - a name no manifest lists - where the rows derived from the copy
+    # and this function answered with nothing, so `hook` walked straight past it.
+    return shader_groups_of(material, manifest, role=material_role(material))
 
 
 def shader_groups_of(material, manifest=None, role=None):
@@ -541,6 +534,14 @@ def shader_groups_of(material, manifest=None, role=None):
             if node.type == 'GROUP' and node.node_tree is not None and _hint_matches(node.node_tree.name, (name,)):
                 if node not in found:
                     found.append(node)
+    if not found and role != "default" and (manifest.get("role_materials") or {}).get(role):
+        # The role has its own master material and the manifest's group list does not name that master's graph - a
+        # third-party shell is exactly this case (`Uma Outline Material` wears `Umaviewer Outline material`, which no
+        # manifest lists). Derive from what the master itself wears, so a role needs no manifest line for the graph the
+        # author never wrote down. Only for a role the manifest gives a master: otherwise a helper group would become
+        # a page of controls for the default role.
+        found = [node for node in material.node_tree.nodes
+                 if node.type == 'GROUP' and node.node_tree is not None]
     return found
 
 
