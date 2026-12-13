@@ -1,7 +1,7 @@
 # Blender add-on 2.43.1
 
 - Added Sensitive's shader (@rekyuu)
-- Outline controls exposed in the Unifed Shader Control panel
+- Outline controls exposed in the Unified Shader Control panel
 - USC adjusted to support menu types
 
 ---
