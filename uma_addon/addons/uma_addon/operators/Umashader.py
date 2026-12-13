@@ -415,6 +415,10 @@ SHARE_SWITCH = "share_identical_materials"
 
 #: The shell material's prefix: its copies are never a sharing candidate.
 SHELL_MATERIAL_PREFIX = "Uma Outline Material"
+#: The role a shell material plays. `Shading` writes it onto the copy it makes, so the outline's own controls are
+#: derived from *her* material instead of from the library's master - which is the difference between a row that drives
+#: something and a row that holds the shader's default.
+SHELL_ROLE = "outline"
 
 #: Node properties that are **not** sockets but do change the picture, so they belong in the identity - see the note
 #: where they are read. Missing attributes compare as "" rather than being skipped, so a node type that grows one of
@@ -1592,6 +1596,48 @@ def short_mask_name(image):
     return stem or image.name
 
 
+def character_shell_material(template, manifest_id, owner=""):
+    """A copy of the shell's material for one character, so the outline's controls are hers rather than the library's.
+
+    A shell that keeps the library master shares that material with every other character in the file: one
+    `Outline Color` for all of them, and no material of hers for the panel to derive the two rows from - they resolved
+    to the shader's defaults and held nothing (measured on `rating-1.2.0`: the master untagged, `users` 6, **0
+    drivers**). The cutout copies are already per character; this is the "no cut" case, which keeps no copy at all.
+
+    Reused by tag rather than by name, and the tag carries **whose** copy it is: matching on the shader alone gave the
+    second character the first one's material, which is the sharing this exists to end.
+    """
+    if template is None:
+        return None
+    if (template.get(ShaderManifest.SOURCE_PROPERTY) == manifest_id
+            and template.get(ShaderManifest.ROLE_PROPERTY) == SHELL_ROLE
+            and template.get("uma_shell_owner") == owner):
+        return template                     # already hers: a re-run must not copy the copy
+    for material in bpy.data.materials:
+        if (material.get(ShaderManifest.SOURCE_PROPERTY) == manifest_id
+                and material.get(ShaderManifest.ROLE_PROPERTY) == SHELL_ROLE
+                and material.get("uma_shell_owner") == owner):
+            return material
+    copy = template.copy()
+    copy.name = "%s [%s]" % (template.name.split(" [")[0], SHELL_ROLE)
+    copy[ShaderManifest.SOURCE_PROPERTY] = manifest_id
+    copy[ShaderManifest.ROLE_PROPERTY] = SHELL_ROLE
+    copy["uma_shell_owner"] = owner
+    return copy
+
+
+def set_modifier_material(modifier, material):
+    """Point the shell's `Set Material` at `material` through the modifier's own input, when the group offers one."""
+    group = getattr(modifier, "node_group", None)
+    if group is None or material is None:
+        return False
+    for item in group.interface.items_tree:
+        if (getattr(item, "item_type", "") == 'SOCKET' and getattr(item, "in_out", "") == 'INPUT'
+                and item.name == "Outline Material"):
+            return set_modifier_input(modifier, item.name, item.identifier, material)
+    return False
+
+
 def outline_cutout_material(template, image, manifest_id, channel=CUTOUT_CHANNEL, threshold=CUTOUT_THRESHOLD):
     """A copy of the shell's material that draws nothing where the mask says the surface is cut away.
 
@@ -1629,6 +1675,7 @@ def outline_cutout_material(template, image, manifest_id, channel=CUTOUT_CHANNEL
     copy = template.copy()
     copy.name = name
     copy[ShaderManifest.SOURCE_PROPERTY] = manifest_id
+    copy[ShaderManifest.ROLE_PROPERTY] = SHELL_ROLE
     tree = copy.node_tree
     if tree is None:
         return None
@@ -2613,11 +2660,20 @@ def apply_cutout(operator, modifier, mesh_obj, manifest, group_name, outline_mat
               f"so nothing is cut - the shell takes the plain material")
         if shell is None:
             return None
-        plain = shell_slot(mesh_obj, shell)
+        # Hers, not the library's: a shared master is one outline colour for every character in the file, and no
+        # material of hers for the panel to derive the outline's own two rows from. Scoped to the character, so her
+        # body and her face piece share one shell rather than making one each.
+        from . import UmaShaderControl                       # local: that module imports this one back
+        character_root = UmaShaderControl.root_object(mesh_obj)
+        mine = character_shell_material(shell, manifest["id"],
+                                        character_root.name if character_root is not None else mesh_obj.name)
+        mine = mine or shell
+        set_modifier_material(modifier, mine)
+        plain = shell_slot(mesh_obj, mine)
         write_shell_slots(mesh_obj, {}, plain)
         if bind_cutout(modifier, template, SHELL_SLOT_ATTRIBUTE, manifest["id"], mesh_obj, "") is None:
             return None
-        return "shell material: %s, and no face cut" % shell.name
+        return "shell material: %s, and no face cut" % mine.name
 
     # one cutout material per distinct (mask, channel, threshold); several slots sharing a mask share the copy, and
     # each face is pointed at the copy its own material's numbers built
