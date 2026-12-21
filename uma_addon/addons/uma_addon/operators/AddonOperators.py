@@ -926,14 +926,36 @@ def mini_outline_material():
     mat.diffuse_color = FIXMINI_OUTLINE_COLOR
     if mat.node_tree is not None:
         nodes = mat.node_tree.nodes
+        links = mat.node_tree.links
         emission = next((node for node in nodes if node.type == 'EMISSION'), None)
-        if emission is None:
+        if emission is None or nodes.get("mini_outline_cull") is None:
             nodes.clear()
             emission = nodes.new('ShaderNodeEmission')
-            emission.location = (0, 0)
+            geometry = nodes.new('ShaderNodeNewGeometry')
+            geometry.location = (-400, 320)
+            light_path = nodes.new('ShaderNodeLightPath')
+            light_path.location = (-400, 650)
+            hidden = nodes.new('ShaderNodeMath')
+            hidden.operation = 'SUBTRACT'
+            hidden.inputs[0].default_value = 1.0
+            hidden.location = (-200, 500)
+            factor = nodes.new('ShaderNodeMath')
+            factor.operation = 'MAXIMUM'
+            factor.location = (0, 400)
+            transparent = nodes.new('ShaderNodeBsdfTransparent')
+            transparent.location = (0, -140)
+            mix = nodes.new('ShaderNodeMixShader')
+            mix.name = "mini_outline_cull"
+            mix.location = (220, 0)
             output = nodes.new('ShaderNodeOutputMaterial')
-            output.location = (220, 0)
-            mat.node_tree.links.new(emission.outputs['Emission'], output.inputs['Surface'])
+            output.location = (440, 0)
+            links.new(light_path.outputs['Is Camera Ray'], hidden.inputs[1])
+            links.new(hidden.outputs[0], factor.inputs[0])
+            links.new(geometry.outputs['Backfacing'], factor.inputs[1])
+            links.new(factor.outputs[0], mix.inputs[0])
+            links.new(emission.outputs['Emission'], mix.inputs[1])
+            links.new(transparent.outputs['BSDF'], mix.inputs[2])
+            links.new(mix.outputs['Shader'], output.inputs['Surface'])
         emission.inputs['Color'].default_value = FIXMINI_OUTLINE_COLOR
         emission.inputs['Strength'].default_value = 1.0
     mat.use_backface_culling = True

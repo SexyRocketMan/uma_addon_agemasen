@@ -81,6 +81,9 @@ def compute_directions(obj):
         tree.insert(vertex.co, vertex.index)
     tree.balance()
 
+    # Each vertex's own surface normal: which side of a sheet it is on.
+    own = [(weighted[i] if weighted[i].length > 1e-12 else verts[i].normal).normalized() for i in range(count)]
+
     result = [None] * count
     for i in range(count):
         if result[i] is not None:
@@ -107,8 +110,28 @@ def compute_directions(obj):
             direction = Vector((0.0, 0.0, 1.0))
         direction.normalize()
         for m in members:
-            result[m] = direction
+            # One shared direction must not push a vertex into its own surface: on a doubled sheet (a frill, a skirt
+            # layer) that drives one side's shell through the other side and the line colour shows on the cloth.
+            if direction.dot(own[m]) > 0.0:
+                result[m] = direction
+            else:
+                result[m] = _side_direction(verts[m].co, m, members, own, weighted, centres, area, hits)
     return result
+
+
+def _side_direction(co, vertex, members, own, weighted, centres, area, hits):
+    """The direction for one side of a sheet: its side's normal, leaning outward in-plane at an open edge."""
+    side = [n for n in members if n == vertex or own[n].dot(own[vertex]) > 0.0]
+    normal = sum((weighted[n] for n in side), Vector((0.0, 0.0, 0.0)))
+    normal = normal.normalized() if normal.length > 1e-12 else own[vertex].copy()
+    touching = sum(hits[n] for n in side)
+    if touching:
+        outward = co - sum((centres[n] for n in side), Vector((0.0, 0.0, 0.0))) / touching
+        outward -= normal * outward.dot(normal)
+        # An inner vertex sits near the middle of its faces; only a real offset means an edge.
+        if outward.length > 0.2 * sum(area[n] for n in side) ** 0.5:
+            return (normal + outward.normalized()).normalized()
+    return normal
 
 
 def compute_widths(obj):
