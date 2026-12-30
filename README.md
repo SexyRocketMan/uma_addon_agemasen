@@ -7,6 +7,8 @@
 Agemasen Edition" fork of umaviewer).
 
 
+## Added Features
+
 ## Blender 5.x Port
 
 - Requires **Blender 5.2 or later** (the original 2.6.1 supported 4.2+)
@@ -17,9 +19,6 @@ Agemasen Edition" fork of umaviewer).
 
 - The metarig template and rig settings are included, so MikuMikuRig no longer needs to be installed
 - Credits and licenses: see `THIRD_PARTY.md`
-
-
-## Added Features
 
 ### Shading
 
