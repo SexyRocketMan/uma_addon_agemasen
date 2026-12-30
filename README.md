@@ -7,16 +7,6 @@
 Agemasen Edition" fork of umaviewer).
 
 
-
-# Blender-Uma-Addon
-
-## Agemasen edition
-
-**Agemasen edition** is the fork of this addon that goes with the
-[UmaViewer PMX Export Patch](https://github.com/SexyRocketMan/UmaViewer-PMX-Export-Patch) (the "Ultimate
-Agemasen Edition" fork of umaviewer).
-
-
 ## Added Features
 
 ### Shading
