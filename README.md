@@ -45,8 +45,6 @@ Agemasen Edition" fork of umaviewer).
 - `Set Up Advanced Morphs`: Set up animated decals such as `@_@` and tears
 - `Face rig`: Eyelid, pupil, and eyebrow controllers (in development; must be enabled in preferences to appear)
 - `Mini Uma Face` / `Mini Outline Color`: Adjust face detection and outline color for Mini Umas
-- `Copy model info`: Copy model info
-- `Uninstall`: Remove directly from add-on preferences
 
 ## Removed Features
 
