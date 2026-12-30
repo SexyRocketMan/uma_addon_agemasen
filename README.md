@@ -6,7 +6,68 @@
 [UmaViewer PMX Export Patch](https://github.com/SexyRocketMan/UmaViewer-PMX-Export-Patch) (the "Ultimate
 Agemasen Edition" fork of umaviewer).
 
+
+
+# Blender-Uma-Addon
+
+## Agemasen edition
+
+**Agemasen edition** is the fork of this addon that goes with the
+[UmaViewer PMX Export Patch](https://github.com/SexyRocketMan/UmaViewer-PMX-Export-Patch) (the "Ultimate
+Agemasen Edition" fork of umaviewer).
+
+
+## Added Features
+
+### Shading
+
+- `Shading - All Umas`: Adjust shading for all Umas in the scene from a single panel, with per-character overrides
+- `Shader` selection and switching: `Umashaders 0.2.6`, `Spork`, `RatingShader` (requires Blender 5.3), and example shaders
+- `Outlines` / `Shading + Outlines`: Generate outlines, applied together with or separately from shading
+- `Outline AOV`: Output an outline pass
+- `Set up face normal transfer`: Set up face normal transfer
+- `Copy settings`: Copy settings to the selected Uma or to all Umas using the same shader
+- `Bake into materials`: Bake current settings into materials and remove drivers
+
+### Rigging
+
+- `Pumpkin Rig Setup`: Generate a Rigify rig that includes hair, clothing, and tail chains in addition to the body
+- `Rigify Chain Rules`: Manage presets, rules, and display styles
+- `Skirt Master`: Adjust the entire skirt with a single control bone
+- `Collapse Rig`: Merge deform bones into the control rig and delete the MMD armature
+
+> [!WARNING]
+> `Collapse Rig` discards MMD bone data.
+
+### Expressions & Other
+
+- `Morphs` panel: View, search, and adjust morphs by category
+- `Set Up Advanced Morphs`: Set up animated decals such as `@_@` and tears
+- `Face rig`: Eyelid, pupil, and eyebrow controllers (in development; must be enabled in preferences to appear)
+- `Mini Uma Face` / `Mini Outline Color`: Adjust face detection and outline color for Mini Umas
+- `Copy model info`: Copy model info
+- `Uninstall`: Remove directly from add-on preferences
+
+## Removed Features
+
+- `Import`: Model import button in the processing panel (import directly from `mmd_tools`)
+- Entire `Change Head` panel: `Pretreat`, `Holdout`, `New`, `Copy`
+- `Tanuki Texture` / `Tanuki Switch`: GIF playback and image-switching nodes
+- `Install Pillow` / `Uninstall Pillow`
+
+## Common to Both Versions
+
+- Bone collection cleanup, structure optimization, and deleting selected collections
+- Mini Uma fixes and driving ear bones with shape keys
+- Ear, chest, and tail physics
+- UMA actions, action retargeting, and baking
+- MMR controllers, auto twist, simple IK, and FK→IK baking
+
+
+
 The rest of this file is the upstream documentation.
+<details>
+<summary><b>Upstream documentation</b></summary>
 
 本插件基于Blender 5.2开发，可用于简化处理从**umaviewer**导出的赛马娘模型的操作。其包含的功能有骨架分层、生成控制器、快速修复迷你赛马娘模型等。在以下版本中测试插件，功能正常。低于5.2的版本不受支持（原因见上文 "Blender 5.2 and later" 一节：随插件发布的shader库文件由5.2保存，4.2 无法打开，4.5 保存时会改写 `Uma Outlines` 分组）。  
 
@@ -92,3 +153,5 @@ mmd_tools的导入功能。
 
 ## 反馈  Feedback
 https://www.bilibili.com/opus/1101994702993883141?spm_id_from=333.1387.0.0
+
+</details>
