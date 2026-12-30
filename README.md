@@ -11,7 +11,7 @@ Agemasen Edition" fork of umaviewer).
 
 ### Blender 5.x Port
 
-- Requires **Blender 5.2 or later** (the original 2.6.1 supported 4.2+)
+- Requires **Blender 5.2 or later**
 - The bundled shader libraries are saved with Blender 5.2, so older versions are not supported
 
 ### Built-in MikuMikuRig
