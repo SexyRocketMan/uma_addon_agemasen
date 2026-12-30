@@ -9,13 +9,12 @@ Agemasen Edition" fork of umaviewer).
 
 ## Added Features
 
-## Blender 5.x Port
+### Blender 5.x Port
 
 - Requires **Blender 5.2 or later** (the original 2.6.1 supported 4.2+)
 - The bundled shader libraries are saved with Blender 5.2, so older versions are not supported
-- `RatingShader` requires Blender 5.3
 
-## Built-in MikuMikuRig
+### Built-in MikuMikuRig
 
 - The metarig template and rig settings are included, so MikuMikuRig no longer needs to be installed
 - Credits and licenses: see `THIRD_PARTY.md`
